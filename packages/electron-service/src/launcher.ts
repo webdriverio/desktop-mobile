@@ -277,10 +277,13 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           throw invalidElectronVersionError;
         }
 
+        const existingChromeArgs = cap['goog:chromeOptions']?.args;
+        const defaultAppArgs =
+          Array.isArray(existingChromeArgs) && existingChromeArgs.includes('--no-sandbox') ? [] : ['--no-sandbox'];
         let {
           appBinaryPath,
           appEntryPoint,
-          appArgs = ['--no-sandbox'],
+          appArgs = defaultAppArgs,
           apparmorAutoInstall: capApparmorAutoInstall,
           electronBuilderConfig,
         } = Object.assign({}, this.#globalOptions, cap[CUSTOM_CAPABILITY_NAME]);
