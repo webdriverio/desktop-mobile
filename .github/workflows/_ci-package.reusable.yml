@@ -272,7 +272,7 @@ jobs:
       # The workspace requires Node 24, so only the package tests switch, using the tarballs packed above.
       - name: 🛠️ Setup Node.js ${{ inputs.node-version }} for the Package Tests
         if: inputs.node-version != '24'
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ inputs.node-version }}
           check-latest: true
