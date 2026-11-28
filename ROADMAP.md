@@ -4,7 +4,7 @@ This document outlines the released services and the development sequencing for 
 
 ## Released Services
 
-Published packages, grouped by release maturity. Status reflects the npm dist-tag, not just "exists on npm".
+Published packages, grouped by release maturity. Status reflects the npm dist-tag, not just "exists on npm". The WebdriverIO v10 majors (Electron 11, Tauri 2, Dioxus 2 and Electrobun 0.4) are on `next` until they're cut in Q4 2026.
 
 ### ✅ Stable (`latest`)
 
@@ -20,13 +20,13 @@ Published packages, grouped by release maturity. Status reflects the npm dist-ta
 
 #### [@wdio/dioxus-service](./packages/dioxus-service) — v1.x
 
-**Platforms:** Windows, macOS, Linux (`'embedded'` provider); Windows only for `'external'`\
+**Platforms:** Windows, macOS, Linux (`'embedded'` provider; the `'external'` provider isn't implemented yet)\
 **Highlights:** Wry webview → CDP (shared patterns with the Tauri service); `execute`, mocking, log forwarding, browser mode, multiremote, standalone session.\
 [![npm downloads](https://img.shields.io/npm/dm/@wdio/dioxus-service)](https://npmjs.com/package/@wdio/dioxus-service)
 
 ### 🚧 Pre-release (`next`, `1.0.0-next.x`)
 
-> Feature-complete services published on the `next` dist-tag while the API and CI stabilise toward `1.0`.
+> Services published on the `next` dist-tag while the remaining features, the API and CI are finished for `1.0`, targeted for Q2 2027.
 
 #### [@wdio/react-native-service](./packages/react-native-service) — v1.0.0-next
 
@@ -44,7 +44,7 @@ Published packages, grouped by release maturity. Status reflects the npm dist-ta
 
 > Feature surface limited by upstream gaps; not yet at parity with the services above.
 
-#### [@wdio/electrobun-service](./packages/electrobun-service) — v0.1.x
+#### [@wdio/electrobun-service](./packages/electrobun-service) — v0.3.x
 
 **Platforms:** macOS 14+ (CEF), Windows 11+ (WebView2), Linux (WebKitGTK)\
 **Highlights:** drives three renderers — **macOS via CEF** (CDP), **Windows via the native WebView2** (Chromium over CDP, no CEF), and **Linux via the native WebKitGTK** (W3C WebDriver, electrobun ≥ 2.0.1, single-window); Windows also runs the multi-window suite that CEF can't on CI.\
@@ -75,7 +75,7 @@ The mobile services (React Native, Flutter, and future Capacitor) share a common
 
 Composition stays two-entry — `services: ['appium', '<framework>']`; the shared layer is inherited, not listed separately. See the [design spec](./docs/design/mobile-service-convergence.md) for the full model.
 
-**Sequencing:** the zero-config setup-automation track is in flight now (pre-release hardening of the mobile services). The generic `@wdio/mobile-service` + the React Native / Flutter convergence onto it is targeted **Q4 2026, ahead of Capacitor** — Capacitor is its first consumer and extends it rather than re-implementing the mobile scaffold.
+**Sequencing:** the zero-config setup-automation track is in flight now (pre-release hardening of the mobile services). The generic `@wdio/mobile-service` + the React Native / Flutter convergence onto it is targeted **Q2 2027, alongside React Native and Flutter 1.0 and ahead of Capacitor** — Capacitor is its first consumer and extends it rather than re-implementing the mobile scaffold.
 
 ---
 
@@ -99,17 +99,31 @@ The table below quantifies the key factors used to prioritise and sequence plann
 
 ---
 
+## Where Things Stand
+
+**2026 in review:** Dioxus desktop shipped as planned, Electrobun shipped early as an experimental service (it was planned for Q2 2027), and React Native and Flutter reached prerelease with most of their features. Two things took longer than planned. The Tauri service's embedded driver needed much more work after its release to behave like chromedriver, and the Dioxus service uses the same driver approach, so it needed the same work. Dioxus 1.0 also shipped with gaps that later releases have been filling, so what was meant to be a quick port of the Tauri service took much longer.
+
+**Next:**
+
+| Milestone                                                                                                                                                       | Target                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| WebdriverIO v10 majors cut                                                                                                                                      | Q4 2026                        |
+| [Tauri and Dioxus issues](https://github.com/webdriverio/desktop-mobile/issues?q=is%3Aopen+label%3Ascope%3Atauri%2Cscope%3Adioxus), mostly the embedded drivers | Ongoing, ahead of new services |
+| React Native and Flutter 1.0                                                                                                                                    | Q2 2027                        |
+
+Each planned service below moved back at least one quarter as a result.
+
 ## Planned Services
 
 Forward sequence, ordered by target window. Targets are aspirational (see the disclaimer at the end).
 
-### Generic Mobile Service — targeted Q4 2026
+### Generic Mobile Service — targeted Q2 2027
 
 **Priority:** High — unlocks Capacitor and any native / other-framework app
 
 Promote the shared `@wdio/native-mobile-core` layer into a concrete, publishable `@wdio/mobile-service` for any Appium-drivable app (plain native, NativeScript, MAUI, Capacitor shells), and converge React Native + Flutter onto it as thin extensions that add only their JS/Dart realm. See [Shared Mobile Infrastructure](#shared-mobile-infrastructure) and the [design spec](./docs/design/mobile-service-convergence.md).
 
-### Capacitor Mobile — Q1 2027
+### Capacitor Mobile — Q2 2027
 
 **Priority:** Medium — Ionic ecosystem coverage\
 **Prerequisite:** extends the generic [`@wdio/mobile-service`](#shared-mobile-infrastructure) base — Capacitor is its first consumer, not a re-implementation of the mobile scaffold.
@@ -127,7 +141,7 @@ Promote the shared `@wdio/native-mobile-core` layer into a concrete, publishable
 - Standard Appium WebView context switching
 - appPackage/appActivity capabilities
 
-### Neutralino Desktop — Q3 2027
+### Neutralino Desktop — Q4 2027
 
 **Priority:** Low — Niche use case
 
@@ -146,7 +160,7 @@ Promote the shared `@wdio/native-mobile-core` layer into a concrete, publishable
 - Electron service patterns (devtools endpoint detection)
 - Standard WebdriverIO parallelization
 
-### Dioxus Mobile (Experimental) — Q4 2027
+### Dioxus Mobile (Experimental) — Q1 2028
 
 **Priority:** Low — Experimental platform
 
@@ -158,7 +172,7 @@ Promote the shared `@wdio/native-mobile-core` layer into a concrete, publishable
 - Reuses established mobile scaffold
 - Completes Rust ecosystem coverage
 
-### React Native Desktop — Q1 2028
+### React Native Desktop — Q2 2028
 
 **Priority:** Low — Desktop expansion
 
@@ -170,6 +184,19 @@ Promote the shared `@wdio/native-mobile-core` layer into a concrete, publishable
 - Lower demand vs mobile priorities
 - Leverages the React Native mobile experience
 
+## Under Evaluation: Native-Rendering Frameworks
+
+These frameworks draw their own UI instead of rendering HTML in a webview, so there's no DOM for WebDriver to drive and the webview services' approach doesn't carry over. A service would need its own driver, most likely an in-process embedded driver like the Tauri and Dioxus ones, serving WebDriver over the framework's widget or accessibility tree. A spike per framework decides whether that works before any of them is scheduled. Stars are approximate as of November 2026.
+
+| Framework | GitHub Stars                   | Automation Surface                                                                   | Notes                                                                                                                                                                                                                                                                                      |
+| --------- | ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **GPUI**  | ~96k (Zed) / ~21.5k (GPUI Kit) | None found yet                                                                       | Zed's UI framework. Discord is rebuilding its desktop client on its own GPUI fork, which isn't public, and still uses the system webview for some embedded content. A spike would start from [GPUI Kit](https://github.com/longbridge/gpui-kit), Longbridge's component framework on GPUI. |
+| **Slint** | ~25k                           | System-testing protocol (protobuf over TCP), behind a `system-testing` build feature | A driver could speak Slint's own protocol instead of reading the widget tree.                                                                                                                                                                                                              |
+| **egui**  | ~33k                           | AccessKit tree, which `egui_kittest` tests against                                   | A driver could find widgets by the roles and names screen readers use.                                                                                                                                                                                                                     |
+| **iced**  | ~32k                           | No accessibility tree upstream yet                                                   | Needs the most investigation.                                                                                                                                                                                                                                                              |
+
+Discord is also replacing React Native on mobile with a shared Rust core and native iOS and Android UIs. Native apps like that are what the generic [`@wdio/mobile-service`](#shared-mobile-infrastructure) is for, so they wouldn't need a framework-specific service.
+
 ## Not Planned
 
 The following frameworks were evaluated and excluded from the roadmap:
@@ -178,7 +205,7 @@ The following frameworks were evaluated and excluded from the roadmap:
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | NW.js              | Declining popularity, overlaps with Electron                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Cordova / PhoneGap | Deprecated (2020), replaced by Capacitor                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Qt / QML           | Native rendering — no WebDriver fit                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Qt / QML           | Native rendering — no WebDriver fit; revisit if the [native-rendering evaluation](#under-evaluation-native-rendering-frameworks) finds an approach that carries over                                                                                                                                                                                                                                                                                                 |
 | .NET MAUI          | No _dedicated_ service planned (native UI needs no framework-specific channel) — but native MAUI apps are drivable via the generic [`@wdio/mobile-service`](#shared-mobile-infrastructure) over Appium (UiAutomator2 / XCUITest); MAUI is also the **generic service's E2E fixture** (it dogfoods this exact use case — spike [#508](https://github.com/webdriverio/desktop-mobile/issues/508) confirmed Appium drivability + a cheap ~1.7 min Android CI toolchain) |
 | Blazor             | Standard web needs no service; Hybrid WebView context switching is unreliable **only on Windows/WinAppDriver** — on Android/iOS `BlazorWebView`/`HybridWebView` are standard `android.webkit.WebView` / `WKWebView` and _are_ drivable with a Chromedriver-matched config (spike [#508](https://github.com/webdriverio/desktop-mobile/issues/508))                                                                                                                   |
 | Wails              | Go webview, no established automation patterns                                                                                                                                                                                                                                                                                                                                                                                                                       |
