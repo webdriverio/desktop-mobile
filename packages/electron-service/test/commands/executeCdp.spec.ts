@@ -215,6 +215,16 @@ describe('execute Command', () => {
     );
   });
 
+  it('should route a named function with a comment after the function keyword through recast', async () => {
+    await execute(globalThis.browser, client, 'function/* note */ named(electron) { return 42; }');
+    expect(client.send).toHaveBeenCalledWith(
+      'Runtime.callFunctionOn',
+      expect.objectContaining({
+        functionDeclaration: expect.stringMatching(/named\(\)/),
+      }),
+    );
+  });
+
   it('should route anonymous function expression strings through recast and strip the electron param', async () => {
     await execute(globalThis.browser, client, 'function(electron) { return 42; }');
     expect(client.send).toHaveBeenCalledWith(

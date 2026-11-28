@@ -204,6 +204,11 @@ describe('isFunctionSource', () => {
     expect(isFunctionSource('/* note */ async () => 1')).toBe(true);
   });
 
+  it('should recognise a function source with a comment after the function keyword', () => {
+    expect(isFunctionSource('function/* note */ named(tauri) { return 1; }')).toBe(true);
+    expect(isFunctionSource('async function/* note */ (tauri) { return 1; }')).toBe(true);
+  });
+
   it('should recognise an arrow whose parameter has a Unicode name or a comment before the arrow', () => {
     expect(isFunctionSource('τ => 42')).toBe(true);
     expect(isFunctionSource('tauri /* note */ => 42')).toBe(true);

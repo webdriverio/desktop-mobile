@@ -177,7 +177,7 @@ const IDENTIFIER = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200C\u200D]*/u;
 /** Whether a script is a function's source, which execute calls, rather than code to run as is. */
 export function isFunctionSource(script: string, options?: ScriptDetectOptions): boolean {
   const s = skipLeadingWhitespaceAndComments(script).trim();
-  const isFunction = /^function[\s(]/.test(s) || /^async\s+function(?![$\p{ID_Continue}\u200C\u200D])/u.test(s);
+  const isFunction = /^(?:async\s+)?function(?![$\p{ID_Continue}\u200C\u200D])/u.test(s);
   const param = IDENTIFIER.exec(s)?.[0];
   const looksLikeArrow =
     ((s.startsWith('(') || /^async[\s(]/.test(s)) && hasTopLevelArrow(s)) ||
