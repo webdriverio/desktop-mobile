@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Moves `uses:` pins to their newest tags, which closes Dependabot's github-actions PRs.
-// Skips releasekit (update:releasekit owns it) and commit pins, which guard jobs with secret access.
+// Skips releasekit (update:releasekit owns it). A commit pin moves only when its trailing `# vX.Y.Z` comment names the tag it was pinned from.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -50,10 +50,24 @@ export function formatActionUse(action: ActionUse, version: string): string {
 }
 
 export function parseLsRemoteTags(output: string): string[] {
-  return output.split('\n').flatMap((line) => {
-    const ref = line.split('\t')[1];
-    return ref?.startsWith('refs/tags/') ? [ref.slice('refs/tags/'.length)] : [];
-  });
+  return [...parseLsRemoteTagShas(output).keys()];
+}
+
+// An annotated tag lists its commit on a peeled `^{}` line, and that commit is what a `uses:` pin needs.
+export function parseLsRemoteTagShas(output: string): Map<string, string> {
+  const shas = new Map<string, string>();
+  for (const line of output.split('\n')) {
+    const [sha, ref] = line.split('\t');
+    if (!sha || !ref?.startsWith('refs/tags/')) {
+      continue;
+    }
+    const peeled = ref.endsWith('^{}');
+    const tag = ref.slice('refs/tags/'.length, peeled ? -3 : undefined);
+    if (peeled || !shas.has(tag)) {
+      shas.set(tag, sha);
+    }
+  }
+  return shas;
 }
 
 type VersionKey = [number, number, number];
@@ -104,7 +118,13 @@ export function nextPin(version: string, tags: string[]): string | undefined {
   return undefined;
 }
 
-export function planLine(line: string, tagsFor: (repo: string) => string[]): { line: string; change?: PinChange } {
+const PIN_COMMENT_RE = /^(\s*#\s*)(v?\d+(?:\.\d+\.\d+)?)(\s.*)?$/;
+
+export function planLine(
+  line: string,
+  tagsFor: (repo: string) => string[],
+  shaFor?: (repo: string, tag: string) => string | undefined,
+): { line: string; change?: PinChange } {
   if (line.trimStart().startsWith('#')) {
     return { line };
   }
@@ -115,14 +135,26 @@ export function planLine(line: string, tagsFor: (repo: string) => string[]): { l
   const quote = match[2].length > 1 && (match[2].startsWith('"') || match[2].startsWith("'")) ? match[2][0] : '';
   const token = quote && match[2].endsWith(quote) ? match[2].slice(1, -1) : match[2];
   const action = parseActionUse(token);
-  if (!action || action.repo === RELEASEKIT_REPO || SHA_RE.test(action.version)) {
+  if (!action || action.repo === RELEASEKIT_REPO) {
     return { line };
+  }
+  const label = action.subpath ? `${action.repo}/${action.subpath}` : action.repo;
+  if (SHA_RE.test(action.version)) {
+    const comment = match[3].match(PIN_COMMENT_RE);
+    const next = comment && shaFor ? nextPin(comment[2], tagsFor(action.repo)) : undefined;
+    const sha = next ? shaFor?.(action.repo, next) : undefined;
+    if (!comment || !next || !sha) {
+      return { line };
+    }
+    return {
+      line: `${match[1]}uses: ${quote}${formatActionUse(action, sha)}${quote}${comment[1]}${next}${comment[3] ?? ''}`,
+      change: { label, from: comment[2], to: next, major: majorOf(comment[2]) !== majorOf(next) },
+    };
   }
   const next = nextPin(action.version, tagsFor(action.repo));
   if (!next) {
     return { line };
   }
-  const label = action.subpath ? `${action.repo}/${action.subpath}` : action.repo;
   return {
     line: `${match[1]}uses: ${quote}${formatActionUse(action, next)}${quote}${match[3]}`,
     change: { label, from: action.version, to: next, major: majorOf(action.version) !== majorOf(next) },
@@ -137,10 +169,11 @@ function majorOf(version: string): number | undefined {
 export function updateSource(
   content: string,
   tagsFor: (repo: string) => string[],
+  shaFor?: (repo: string, tag: string) => string | undefined,
 ): { content: string; changes: PinChange[] } {
   const changes: PinChange[] = [];
   const lines = content.split('\n').map((line) => {
-    const planned = planLine(line, tagsFor);
+    const planned = planLine(line, tagsFor, shaFor);
     if (planned.change) {
       changes.push(planned.change);
     }
@@ -178,29 +211,31 @@ export function summarize(changes: PinChange[]): string[] {
   return [...grouped].map(([key, entry]) => `${key}${entry.major ? ' (major)' : ''} (${entry.count})`);
 }
 
-function fetchTags(repo: string): string[] {
-  const output = execFileSync('git', ['ls-remote', '--tags', '--refs', `https://github.com/${repo}.git`], {
+function fetchTagShas(repo: string): Map<string, string> {
+  const output = execFileSync('git', ['ls-remote', '--tags', `https://github.com/${repo}.git`], {
     encoding: 'utf8',
   });
-  return parseLsRemoteTags(output);
+  return parseLsRemoteTagShas(output);
 }
 
 function main() {
   const dryRun = process.argv.includes('--dry-run');
-  const cache = new Map<string, string[]>();
-  const tagsFor = (repo: string) => {
+  const cache = new Map<string, Map<string, string>>();
+  const shasFor = (repo: string) => {
     const cached = cache.get(repo);
     if (cached) {
       return cached;
     }
-    const tags = fetchTags(repo);
-    cache.set(repo, tags);
-    return tags;
+    const shas = fetchTagShas(repo);
+    cache.set(repo, shas);
+    return shas;
   };
+  const tagsFor = (repo: string) => [...shasFor(repo).keys()];
+  const shaFor = (repo: string, tag: string) => shasFor(repo).get(tag);
 
   const changes: PinChange[] = [];
   for (const file of filesToUpdate(root)) {
-    const updated = updateSource(readFileSync(file, 'utf8'), tagsFor);
+    const updated = updateSource(readFileSync(file, 'utf8'), tagsFor, shaFor);
     if (updated.changes.length === 0) {
       continue;
     }

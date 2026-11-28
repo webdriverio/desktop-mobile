@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isUpdateTarget,
   nextPin,
+  parseLsRemoteTagShas,
   parseLsRemoteTags,
   planLine,
   summarize,
@@ -16,6 +17,16 @@ describe('parseLsRemoteTags', () => {
   it('should list tag names and skip other refs', () => {
     const output = ['abc\trefs/tags/v1.0.0', 'def\trefs/heads/main', 'aaa\trefs/tags/v1.1.0', ''].join('\n');
     expect(parseLsRemoteTags(output)).toEqual(['v1.0.0', 'v1.1.0']);
+  });
+});
+
+describe('parseLsRemoteTagShas', () => {
+  it('should prefer the peeled commit of an annotated tag', () => {
+    const output = ['tag\trefs/tags/v1.0.0', 'commit\trefs/tags/v1.0.0^{}', 'light\trefs/tags/v1.1.0', ''].join('\n');
+    expect([...parseLsRemoteTagShas(output)]).toEqual([
+      ['v1.0.0', 'commit'],
+      ['v1.1.0', 'light'],
+    ]);
   });
 });
 
@@ -75,6 +86,51 @@ describe('planLine', () => {
   it('should leave a commit pin', () => {
     const line = `        uses: subosito/flutter-action@${'a'.repeat(40)} # v2.23.0`;
     expect(planLine(line, () => commits)).toEqual({ line });
+  });
+
+  it('should move a commit pin and its version comment when a newer tag exists', () => {
+    const next = 'b'.repeat(40);
+    const line = `        uses: subosito/flutter-action@${'a'.repeat(40)} # v2.23.0`;
+    const planned = planLine(
+      line,
+      () => commits,
+      (_repo, tag) => (tag === 'v2.24.0' ? next : undefined),
+    );
+    expect(planned.line).toBe(`        uses: subosito/flutter-action@${next} # v2.24.0`);
+    expect(planned.change).toMatchObject({ label: 'subosito/flutter-action', from: 'v2.23.0', to: 'v2.24.0' });
+  });
+
+  it('should leave a commit pin without a version comment', () => {
+    const line = `        uses: subosito/flutter-action@${'a'.repeat(40)}`;
+    expect(
+      planLine(
+        line,
+        () => commits,
+        () => 'b'.repeat(40),
+      ),
+    ).toEqual({ line });
+  });
+
+  it('should leave a commit pin whose tag has no resolved commit', () => {
+    const line = `        uses: subosito/flutter-action@${'a'.repeat(40)} # v2.23.0`;
+    expect(
+      planLine(
+        line,
+        () => commits,
+        () => undefined,
+      ),
+    ).toEqual({ line });
+  });
+
+  it('should keep the releasekit commit pin for update:releasekit', () => {
+    const line = `        uses: goosewobbler/releasekit@${'a'.repeat(40)} # v0.43.0`;
+    expect(
+      planLine(
+        line,
+        () => ['v0.44.0'],
+        () => 'b'.repeat(40),
+      ),
+    ).toEqual({ line });
   });
 
   it('should keep surrounding quotes', () => {
