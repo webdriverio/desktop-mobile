@@ -231,6 +231,21 @@ describe('isFunctionSource', () => {
     expect(isFunctionSource('function foo(a) { return a }')).toBe(true);
   });
 
+  it('should take a called or chained function expression for an expression, not a function source', () => {
+    expect(isFunctionSource('function () { return 42 }()')).toBe(false);
+    expect(isFunctionSource('function/* note */() { return 42 }()')).toBe(false);
+    expect(isFunctionSource('async function () { return 42 }()')).toBe(false);
+    expect(isFunctionSource('function named() { return 42 }.call()')).toBe(false);
+    expect(isFunctionSource('function* () { yield 42 }().next()')).toBe(false);
+    expect(isFunctionSource('function/* note */() { return 42 }')).toBe(true);
+    expect(isFunctionSource('function* () { yield 42 }')).toBe(true);
+  });
+
+  it('should not take an escaped identifier after the function keyword for a function source', () => {
+    expect(isFunctionSource('function\\u004eame()')).toBe(false);
+    expect(isFunctionSource('async function\\u004eame()')).toBe(false);
+  });
+
   it("should keep an arrow function source this runtime can't compile, which the app's engine may", () => {
     expect(isFunctionSource('(a) => a b')).toBe(true);
   });
@@ -289,6 +304,7 @@ describe('wrapStringScriptBody', () => {
     expect(evalBody('classé', { classé: 42 })).toBe(42);
     expect(evalBody('functioné', { functioné: 42 })).toBe(42);
     expect(evalBody('functionÄ.x', { functionÄ: { x: 42 } })).toBe(42);
+    expect(evalBody('class\\u0065', { classe: 42 })).toBe(42);
   });
 
   it('should evaluate function and class expressions instead of emitting them as declarations', async () => {
@@ -363,6 +379,7 @@ describe('detecting without compiling', () => {
       const options = { compile: false };
       expect(detect.wrapStringScriptBody('window.title', options)).toBe('return (window.title\n);');
       expect(detect.wrapStringScriptBody('a(); b()', options)).toBe('a(); b()\n');
+      expect(detect.wrapStringScriptBody('return\\u0061', options)).toBe('return (return\\u0061\n);');
       expect(detect.isFunctionSource('(a) => a', options)).toBe(true);
       expect(detect.isFunctionSource('function foo() {}\nreturn foo()', options)).toBe(true);
       expect(compileAttempts).toBe(0);

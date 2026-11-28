@@ -173,11 +173,26 @@ const compilerFor = (options?: ScriptDetectOptions): Compile =>
   options?.compile === false ? () => undefined : compiles;
 
 const IDENTIFIER = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200C\u200D]*/u;
+// Ends a keyword. A backslash continues the name, as in `function\u004eame`, which is the identifier `functionName`.
+const KEYWORD_END = String.raw`(?![$\\\p{ID_Continue}\u200C\u200D])`;
+const FUNCTION_KEYWORD = new RegExp(`^(?:async\\s+)?function${KEYWORD_END}`, 'u');
+const DECLARATION_KEYWORD = new RegExp(`^(?:async\\s+function|function|class)${KEYWORD_END}`, 'u');
+const STATEMENT_KEYWORD = new RegExp(`^(?:const|let|var|if|for|while|switch|throw|try|do|return)${KEYWORD_END}`, 'u');
+
+// Names an anonymous function, so it compiles as a declaration only when nothing, such as a call, follows it.
+function asDeclaration(s: string): string {
+  const skipFrom = (i: number) => s.length - skipLeadingWhitespaceAndComments(s.slice(i)).length;
+  let nameAt = skipFrom(FUNCTION_KEYWORD.exec(s)?.[0].length ?? 0);
+  if (s[nameAt] === '*') {
+    nameAt = skipFrom(nameAt + 1);
+  }
+  return s[nameAt] === '(' ? `${s.slice(0, nameAt)} anonymous${s.slice(nameAt)}` : s;
+}
 
 /** Whether a script is a function's source, which execute calls, rather than code to run as is. */
 export function isFunctionSource(script: string, options?: ScriptDetectOptions): boolean {
   const s = skipLeadingWhitespaceAndComments(script).trim();
-  const isFunction = /^(?:async\s+)?function(?![$\p{ID_Continue}\u200C\u200D])/u.test(s);
+  const isFunction = FUNCTION_KEYWORD.test(s);
   const param = IDENTIFIER.exec(s)?.[0];
   const looksLikeArrow =
     ((s.startsWith('(') || /^async[\s(]/.test(s)) && hasTopLevelArrow(s)) ||
@@ -191,8 +206,12 @@ export function isFunctionSource(script: string, options?: ScriptDetectOptions):
     // Statements after the function, as in `function foo() {}\nreturn foo()`, make the script a body.
     return compile(`${s}\n`) !== true;
   }
-  if (asExpression === undefined || isFunction) {
+  if (asExpression === undefined) {
     return true;
+  }
+  if (isFunction) {
+    // A called or chained function, as in `function () {}()`, is an expression to run, not a source to call.
+    return compile(`${asDeclaration(s)}\n`) !== false;
   }
   // `hasTopLevelArrow` also finds an arrow in a comment. An arrow function can't follow `void` unparenthesized,
   // so `void (1 + 2) // =>` compiles and `void (a) => a` doesn't.
@@ -210,21 +229,14 @@ function isExpression(script: string, compiles: Compile): boolean {
     }
     if (inBrackets === true) {
       // A lone declaration is a statement in a function body, so it returns undefined, as in chromedriver.
-      return !(
-        /^(?:async\s+function|function|class)(?![$\p{ID_Continue}\u200C\u200D])/u.test(s) &&
-        compiles(`${script}\n`) === true
-      );
+      return !(DECLARATION_KEYWORD.test(s) && compiles(`${script}\n`) === true);
     }
   }
   if (inParens === false && compiles(`${script}\n`) === true) {
     return false;
   }
   // Compiling is blocked, or failed both ways on syntax the app's engine may parse: check keywords and semicolons.
-  return (
-    s.length > 0 &&
-    !/^(?:const|let|var|if|for|while|switch|throw|try|do|return)(?![$\p{ID_Continue}\u200C\u200D])/u.test(s) &&
-    !hasSemicolonOutsideQuotes(s)
-  );
+  return s.length > 0 && !STATEMENT_KEYWORD.test(s) && !hasSemicolonOutsideQuotes(s);
 }
 
 /**

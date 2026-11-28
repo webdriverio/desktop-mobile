@@ -225,6 +225,26 @@ describe('execute Command', () => {
     );
   });
 
+  it('should route an anonymous function with a comment after the function keyword through recast', async () => {
+    await execute(globalThis.browser, client, 'function/* note */(electron) { return 42; }');
+    expect(client.send).toHaveBeenCalledWith(
+      'Runtime.callFunctionOn',
+      expect.objectContaining({
+        functionDeclaration: expect.stringContaining('(function() {'),
+      }),
+    );
+  });
+
+  it('should run a called anonymous function with a comment after the function keyword as an expression', async () => {
+    await execute(globalThis.browser, client, 'function/* note */() { return 42 }()');
+    expect(client.send).toHaveBeenCalledWith(
+      'Runtime.callFunctionOn',
+      expect.objectContaining({
+        functionDeclaration: 'async function() { return (function/* note */() { return 42 }()\n);}',
+      }),
+    );
+  });
+
   it('should route anonymous function expression strings through recast and strip the electron param', async () => {
     await execute(globalThis.browser, client, 'function(electron) { return 42; }');
     expect(client.send).toHaveBeenCalledWith(
