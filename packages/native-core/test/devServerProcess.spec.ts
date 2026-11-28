@@ -63,6 +63,30 @@ describe('DevServerProcess.start', () => {
     );
   });
 
+  it('should replace process.env keys case-insensitively on Windows without duplicates', async () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('WDIO_DEVSERVER_CASE_TEST', 'from-process');
+    try {
+      const proc = fakeProc();
+      const spawn = vi.fn(() => proc) as never;
+      const dsp = new DevServerProcess({ spawn, probe: async () => true });
+      await dsp.start({
+        command: 'pnpm dev',
+        url: URL,
+        env: { wdio_devserver_case_test: 'from-user' },
+        timeoutMs: 1000,
+        pollMs: 10,
+      });
+      const spawnedEnv = ((spawn as ReturnType<typeof vi.fn>).mock.calls[0][1] as { env: NodeJS.ProcessEnv }).env;
+      expect(spawnedEnv.wdio_devserver_case_test).toBe('from-user');
+      expect('WDIO_DEVSERVER_CASE_TEST' in spawnedEnv).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('should throw when the server never becomes reachable', async () => {
     const dsp = new DevServerProcess({ spawn: vi.fn(() => fakeProc()) as never, probe: async () => false });
     await expect(dsp.start({ command: 'x', url: URL, timeoutMs: 40, pollMs: 10 })).rejects.toThrow(

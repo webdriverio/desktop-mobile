@@ -186,6 +186,41 @@ describe('startEmbeddedDriver', () => {
     const lastCall = calls[calls.length - 1];
     expect(lastCall[2]?.env?.[EMBEDDED_PORT_ENV_VAR]).toBe('7777');
   });
+
+  it('merges user env case-insensitively on Windows without duplicate keys', async () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('WDIO_DIOXUS_CASE_TEST', 'from-process');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ value: { ready: true } }),
+      }),
+    );
+
+    try {
+      await startEmbeddedDriver('/app/dioxus-app', 7777, {
+        env: {
+          wdio_dioxus_case_test: 'from-user',
+          wdio_embedded_port: '9999',
+          dioxus_webview_automation: 'false',
+        },
+      } as DioxusServiceOptions);
+
+      const calls = vi.mocked(spawn).mock.calls;
+      const spawnedEnv = calls[calls.length - 1][2]?.env ?? {};
+      expect(spawnedEnv.wdio_dioxus_case_test).toBe('from-user');
+      expect('WDIO_DIOXUS_CASE_TEST' in spawnedEnv).toBe(false);
+      expect(spawnedEnv[EMBEDDED_PORT_ENV_VAR]).toBe('7777');
+      expect('wdio_embedded_port' in spawnedEnv).toBe(false);
+      expect(spawnedEnv.DIOXUS_WEBVIEW_AUTOMATION).toBe('true');
+      expect('dioxus_webview_automation' in spawnedEnv).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe('stopEmbeddedDriver', () => {

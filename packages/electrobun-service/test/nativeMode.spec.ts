@@ -402,6 +402,49 @@ describe('nativeMode', () => {
       const opts = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
       expect(opts.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--remote-debugging-port=9444 --lang=en-GB');
     });
+
+    it('merges user env and injected WebView2 keys case-insensitively on Windows', () => {
+      mockPlatform('win32');
+      vi.stubEnv('WDIO_ELECTROBUN_WV2_CASE', 'from-process');
+
+      spawnElectrobunApp({
+        app: winApp,
+        appArgs: [],
+        port: 9444,
+        options: {
+          env: {
+            wdio_electrobun_wv2_case: 'from-user',
+            localappdata: 'C:\\custom-local',
+            webview2_additional_browser_arguments: '--lang=fr-FR',
+          },
+        } as ElectrobunServiceOptions,
+      });
+
+      const opts = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
+      expect(opts.env.wdio_electrobun_wv2_case).toBe('from-user');
+      expect('WDIO_ELECTROBUN_WV2_CASE' in opts.env).toBe(false);
+      expect(opts.env.LOCALAPPDATA).toBe(USER_HOME);
+      expect('localappdata' in opts.env).toBe(false);
+      expect(opts.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--remote-debugging-port=9444 --lang=fr-FR');
+      expect('webview2_additional_browser_arguments' in opts.env).toBe(false);
+    });
+
+    it('merges CEF user env case-insensitively on Windows without duplicate keys', () => {
+      mockPlatform('win32');
+      vi.stubEnv('WDIO_ELECTROBUN_CEF_CASE', 'from-process');
+      const cefApp: ResolvedElectrobunApp = { ...winApp, renderer: 'cef' };
+
+      spawnElectrobunApp({
+        app: cefApp,
+        appArgs: [],
+        port: 9333,
+        options: { env: { wdio_electrobun_cef_case: 'from-user' } } as ElectrobunServiceOptions,
+      });
+
+      const opts = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
+      expect(opts.env.wdio_electrobun_cef_case).toBe('from-user');
+      expect('WDIO_ELECTROBUN_CEF_CASE' in opts.env).toBe(false);
+    });
   });
 
   describePosixPaths('stopElectrobunApp', () => {
