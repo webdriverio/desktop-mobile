@@ -92,12 +92,8 @@ jobs:
         run: pnpm --filter @wdio/dioxus-bridge build
         shell: bash
 
-      # Without a version the action installs the latest binstall. github.action_ref is a
-      # SHA now, so keep this in step with the action's tag by hand.
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@3be4ad2b146f3302f92e5956c54fedbb6ae8cccc # v1.25.3
-        with:
-          version: v1.25.3
+        uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
 
       - name: Install Dioxus CLI
         run: bash scripts/install-dx.sh
