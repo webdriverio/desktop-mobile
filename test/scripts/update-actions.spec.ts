@@ -7,6 +7,7 @@ import {
   parseLsRemoteTagShas,
   parseLsRemoteTags,
   planLine,
+  releaseTagsFor,
   summarize,
   type Upstream,
   updateSource,
@@ -188,7 +189,7 @@ describe('planLine', () => {
     it('should hold a tag whose publish date is unknown', () => {
       const planned = planLine(line, upstream(shas, { 'v2.24.0': '2026-11-01T00:00:00Z' }), cooldown);
       expect(planned.change?.to).toBe('v2.24.0');
-      expect(planned.warnings).toEqual([expect.stringContaining("v2.25.0: held, its publish date couldn't be read")]);
+      expect(planned.warnings).toEqual([expect.stringContaining('v2.25.0: held, no GitHub release dates it')]);
     });
 
     it('should leave the pin when every newer tag is held', () => {
@@ -203,6 +204,24 @@ describe('planLine', () => {
       expect(planned.change?.to).toBe('v2.25.0');
       expect(planned.warnings).toBeUndefined();
     });
+  });
+});
+
+describe('releaseTagsFor', () => {
+  it('should date a release tag by its own release', () => {
+    expect(releaseTagsFor('v2.24.0', NEW, new Map([['v2.24.0', NEW]]))).toEqual(['v2.24.0']);
+  });
+
+  it('should date a major tag by the newest release in that major on the same commit', () => {
+    const shas = new Map([
+      ['v4', NEW],
+      ['v4.2.0', OLD],
+      ['v4.3.0', NEW],
+      ['v4.3.1', NEW],
+      ['v5.0.0', NEW],
+      ['4.3.1', NEW],
+    ]);
+    expect(releaseTagsFor('v4', NEW, shas)).toEqual(['v4.3.1', 'v4.3.0']);
   });
 });
 

@@ -2,8 +2,8 @@
 
 // Moves `uses:` pins to their newest tags, which closes Dependabot's github-actions PRs.
 // Skips releasekit (update:releasekit owns it). A commit pin moves only when its trailing `# vX.Y.Z` comment names the
-// tag it was pinned from, and that tag still points at the pinned commit. Tags newer than --cooldown-days (default 7)
-// wait. Publish dates come from `gh api`.
+// tag it was pinned from, and that tag still points at the pinned commit. Tags whose GitHub release is newer than
+// --cooldown-days (default 7) wait, and so do tags with no release. Releases are read with `gh api`.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -152,7 +152,9 @@ function pickTag(
     const published = upstream.publishedAt?.(repo, tag, sha);
     if (options && options.cooldownDays > 0) {
       if (!published) {
-        warnings.push(`${repo} ${tag}: held, its publish date couldn't be read (--cooldown-days=0 skips the check)`);
+        warnings.push(
+          `${repo} ${tag}: held, no GitHub release dates it (or gh couldn't read one); --cooldown-days=0 skips the check`,
+        );
         continue;
       }
       if (options.now.getTime() - published.getTime() < options.cooldownDays * DAY_MS) {
@@ -338,14 +340,30 @@ function ghApi(path: string, jq: string): string | undefined {
   }
 }
 
-// The later of the commit and release dates, so an old commit released today still waits out the cooldown.
-function fetchPublishedAt(repo: string, tag: string, sha: string): Date | undefined {
-  const committed = ghApi(`repos/${repo}/commits/${sha}`, '.commit.committer.date');
-  if (!committed) {
-    return undefined;
+// The tags whose GitHub release can date a tag's commit: the tag itself, or for a major tag such as v4, which has no
+// release of its own, the tags in that major that point at the same commit, newest first.
+export function releaseTagsFor(tag: string, sha: string, shas: Map<string, string>): string[] {
+  const major = tag.match(MAJOR_RE);
+  if (!major) {
+    return [tag];
   }
-  const released = ghApi(`repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, '.published_at');
-  return new Date(Math.max(...[committed, released].filter((date) => date !== undefined).map(Date.parse)));
+  const inMajor = [...shas]
+    .filter(([name, tagSha]) => tagSha === sha && name !== tag && versionKey(name)?.[0] === Number(major[1]))
+    .map(([name]) => name);
+  return inMajor
+    .filter((name) => name.startsWith('v') === tag.startsWith('v'))
+    .sort((a, b) => compareKeys(versionKey(b) ?? [], versionKey(a) ?? []));
+}
+
+// A release's publish time is set by GitHub. A commit's date isn't, since whoever writes the commit picks it.
+function fetchPublishedAt(repo: string, tags: string[]): Date | undefined {
+  for (const tag of tags) {
+    const published = ghApi(`repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, '.published_at');
+    if (published) {
+      return new Date(published);
+    }
+  }
+  return undefined;
 }
 
 export function parseCooldownDays(argv: string[]): number {
@@ -380,7 +398,7 @@ function main() {
     publishedAt: (repo, tag, sha) => {
       const key = `${repo}@${sha}#${tag}`;
       if (!dateCache.has(key)) {
-        dateCache.set(key, fetchPublishedAt(repo, tag, sha));
+        dateCache.set(key, fetchPublishedAt(repo, releaseTagsFor(tag, sha, shasFor(repo))));
       }
       return dateCache.get(key);
     },
