@@ -100,19 +100,21 @@ describe('ElectronLaunchService — browser mode', () => {
       });
     });
 
-    it('should preserve launch flags from createElectronCapabilities when switching to browser mode', async () => {
-      const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER });
-      const caps: any[] = [
+    it("should keep the app's appArgs out of system Chrome's args", async () => {
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER, appArgs: ['--global-flag'] });
+      const caps: WebdriverIO.Capabilities[] = [
         createElectronCapabilities({
           appBinaryPath: '/path/to/Electron.app/Contents/MacOS/Electron',
-          appArgs: ['--headless', '--input', 'a.txt', '--output', 'a.txt'],
+          appArgs: ['--input', 'a.txt'],
         }),
+        {
+          browserName: 'electron',
+          'goog:chromeOptions': { binary: '/path/to/electron', args: ['--disable-gpu'] },
+          'wdio:electronServiceOptions': { appArgs: ['--input', 'b.txt'] },
+        },
       ];
-      await launcher.onPrepare({} as any, caps);
-      expect(caps[0].browserName).toBe('chrome');
-      expect(caps[0]['goog:chromeOptions']).toEqual({
-        args: ['--headless', '--input', 'a.txt', '--output', 'a.txt'],
-      });
+      await launcher.onPrepare({} as never, caps);
+      expect(caps.map((cap) => cap['goog:chromeOptions'])).toEqual([{ args: [] }, { args: ['--disable-gpu'] }]);
     });
 
     it('throws SevereServiceError when devServerUrl is missing', async () => {

@@ -74,14 +74,14 @@ createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneC
 
 Common fields:
 
-| Field                    | Type       | Description                                              |
-| ------------------------ | ---------- | -------------------------------------------------------- |
-| `appBinaryPath`          | `string`   | Path to the compiled Electron app binary                 |
-| `appEntryPoint`          | `string`   | Path to the unpackaged app entry point (e.g., `main.js`) |
-| `appArgs`                | `string[]` | Command-line arguments passed to the app                 |
-| `captureMainProcessLogs` | `boolean`  | Enable main process log capture                          |
-| `captureRendererLogs`    | `boolean`  | Enable renderer process log capture                      |
-| `logDir`                 | `string`   | Directory for standalone mode logs                       |
+| Field                    | Type       | Description                                                                     |
+| ------------------------ | ---------- | ------------------------------------------------------------------------------- |
+| `appBinaryPath`          | `string`   | Path to the compiled Electron app binary                                        |
+| `appEntryPoint`          | `string`   | Path to the unpackaged app entry point (e.g., `main.js`)                        |
+| `appArgs`                | `string[]` | Command-line arguments passed to the app, kept in `wdio:electronServiceOptions` |
+| `captureMainProcessLogs` | `boolean`  | Enable main process log capture                                                 |
+| `captureRendererLogs`    | `boolean`  | Enable renderer process log capture                                             |
+| `logDir`                 | `string`   | Directory for standalone mode logs                                              |
 
 See [Configuration](./configuration.md) for the full list of `ElectronServiceOptions` fields.
 
