@@ -2,8 +2,8 @@
 
 // Moves `uses:` pins to their newest tags, which closes Dependabot's github-actions PRs.
 // Skips releasekit (update:releasekit owns it). A commit pin moves only when its trailing `# vX.Y.Z` comment names the
-// tag it was pinned from, and that tag still points at the pinned commit. Tags whose GitHub release is newer than
-// --cooldown-days (default 7) wait, and so do tags with no release. Releases are read with `gh api`.
+// tag it was pinned from, and that tag still points at the pinned commit. Tags published within --cooldown-days
+// (default 7) wait, and so do tags with no GitHub release. Releases are read with `gh api`.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -355,12 +355,33 @@ export function releaseTagsFor(tag: string, sha: string, shas: Map<string, strin
     .sort((a, b) => compareKeys(versionKey(b) ?? [], versionKey(a) ?? []));
 }
 
-// A release's publish time is set by GitHub. A commit's date isn't, since whoever writes the commit picks it.
-function fetchPublishedAt(repo: string, tags: string[]): Date | undefined {
+export interface Release {
+  publishedAt: string;
+  immutable: boolean;
+}
+
+// GitHub sets a release's publish time, and an immutable release's tag can't move, so that time dates its commit.
+// A mutable release's tag can be moved to a new commit later, so the commit must be past the cooldown too. Its date
+// is the author's to pick, so this catches a moved tag only when the new commit isn't backdated.
+export function cooldownDate(release: Release, committedAt: () => string | undefined): Date | undefined {
+  if (release.immutable) {
+    return new Date(release.publishedAt);
+  }
+  const committed = committedAt();
+  return committed ? new Date(Math.max(Date.parse(release.publishedAt), Date.parse(committed))) : undefined;
+}
+
+function fetchPublishedAt(repo: string, tags: string[], sha: string): Date | undefined {
   for (const tag of tags) {
-    const published = ghApi(`repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, '.published_at');
-    if (published) {
-      return new Date(published);
+    const release = ghApi(
+      `repos/${repo}/releases/tags/${encodeURIComponent(tag)}`,
+      '[.published_at, .immutable] | @tsv',
+    );
+    if (release) {
+      const [publishedAt, immutable] = release.split('\t');
+      return cooldownDate({ publishedAt, immutable: immutable === 'true' }, () =>
+        ghApi(`repos/${repo}/commits/${sha}`, '.commit.committer.date'),
+      );
     }
   }
   return undefined;
@@ -398,7 +419,7 @@ function main() {
     publishedAt: (repo, tag, sha) => {
       const key = `${repo}@${sha}#${tag}`;
       if (!dateCache.has(key)) {
-        dateCache.set(key, fetchPublishedAt(repo, releaseTagsFor(tag, sha, shasFor(repo))));
+        dateCache.set(key, fetchPublishedAt(repo, releaseTagsFor(tag, sha, shasFor(repo)), sha));
       }
       return dateCache.get(key);
     },

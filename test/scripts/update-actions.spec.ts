@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  cooldownDate,
   isUpdateTarget,
   nextPin,
   type PlanOptions,
@@ -222,6 +223,29 @@ describe('releaseTagsFor', () => {
       ['4.3.1', NEW],
     ]);
     expect(releaseTagsFor('v4', NEW, shas)).toEqual(['v4.3.1', 'v4.3.0']);
+  });
+});
+
+describe('cooldownDate', () => {
+  const publishedAt = '2026-11-01T00:00:00Z';
+
+  it("should date an immutable release's commit by the release alone", () => {
+    const committedAt = vi.fn(() => '2026-11-27T00:00:00Z');
+    expect(cooldownDate({ publishedAt, immutable: true }, committedAt)).toEqual(new Date(publishedAt));
+    expect(committedAt).not.toHaveBeenCalled();
+  });
+
+  it("should date a mutable release's commit by its commit when that's newer, since the tag may have moved", () => {
+    expect(cooldownDate({ publishedAt, immutable: false }, () => '2026-11-27T00:00:00Z')).toEqual(
+      new Date('2026-11-27T00:00:00Z'),
+    );
+    expect(cooldownDate({ publishedAt, immutable: false }, () => '2026-10-01T00:00:00Z')).toEqual(
+      new Date(publishedAt),
+    );
+  });
+
+  it("should give no date for a mutable release whose commit date can't be read", () => {
+    expect(cooldownDate({ publishedAt, immutable: false }, () => undefined)).toBeUndefined();
   });
 });
 
