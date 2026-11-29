@@ -31,6 +31,7 @@ vi.mock('@wdio/native-core', async (importOriginal) => ({
 
 import { startManagedDevServer } from '@wdio/native-core';
 import ElectronLaunchService from '../src/launcher.js';
+import { createElectronCapabilities } from '../src/session.js';
 
 const DEV_SERVER = 'http://localhost:5173';
 
@@ -96,6 +97,21 @@ describe('ElectronLaunchService — browser mode', () => {
       expect(caps[0]['goog:chromeOptions']).toEqual({
         args: ['--disable-features=IsolateOrigins', '--no-sandbox'],
         prefs: { 'profile.default_content_setting_values.notifications': 2 },
+      });
+    });
+
+    it('should preserve launch flags from createElectronCapabilities when switching to browser mode', async () => {
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER });
+      const caps: any[] = [
+        createElectronCapabilities({
+          appBinaryPath: '/path/to/Electron.app/Contents/MacOS/Electron',
+          appArgs: ['--headless', '--input', 'a.txt', '--output', 'a.txt'],
+        }),
+      ];
+      await launcher.onPrepare({} as any, caps);
+      expect(caps[0].browserName).toBe('chrome');
+      expect(caps[0]['goog:chromeOptions']).toEqual({
+        args: ['--headless', '--input', 'a.txt', '--output', 'a.txt'],
       });
     });
 

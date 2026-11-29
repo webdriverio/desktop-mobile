@@ -210,7 +210,7 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           };
         });
         // Rewrite every cap to a system-Chrome session.
-        for (const cap of caps) {
+        for (const [index, cap] of caps.entries()) {
           cap.browserName = 'chrome';
           // Preserve user-supplied goog:chromeOptions (args, extensions, prefs, etc.) but strip
           // `binary` — browser mode wants system Chrome, not the Electron binary passed for native mode.
@@ -219,6 +219,13 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
             | undefined;
           if (chromeOpts && 'binary' in chromeOpts) {
             delete chromeOpts.binary;
+            // createElectronCapabilities() keeps appArgs in wdio:electronServiceOptions so native
+            // mode does not duplicate them; carry those flags over to Chrome when stripping binary.
+            const capAppArgs = (capOptsList[index] as { appArgs?: string[] } | undefined)?.appArgs;
+            if (Array.isArray(capAppArgs) && capAppArgs.length > 0) {
+              const existingArgs = Array.isArray(chromeOpts.args) ? (chromeOpts.args as string[]) : [];
+              chromeOpts.args = [...existingArgs, ...capAppArgs];
+            }
           }
           delete (cap as Record<string, unknown>)['wdio:enforceWebDriverClassic'];
           // an Electron browserVersion means nothing to system Chrome; a full Chromium version still picks that build
