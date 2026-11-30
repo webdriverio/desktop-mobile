@@ -132,6 +132,12 @@ Build with `dx` rather than `cargo build`. `dx` bundles the files your app loads
 npm install --save-dev @wdio/cli @wdio/dioxus-service
 ```
 
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
+
+```bash
+npm install --save-dev @wdio/dioxus-service webdriverio
+```
+
 ### 2. Create Configuration
 
 Create `wdio.conf.ts`:

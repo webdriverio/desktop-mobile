@@ -314,11 +314,7 @@ describe('Multiremote — Multiple App Instances', () => {
 
 ## Standalone Session
 
-Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Without the test runner, install `webdriverio` (9.33.0+ or 10.2.0+) next to the service:
-
-```bash
-npm install --save-dev @wdio/dioxus-service webdriverio
-```
+Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
 
 ```typescript
 import { cleanupWdioSession, startWdioSession } from '@wdio/dioxus-service';

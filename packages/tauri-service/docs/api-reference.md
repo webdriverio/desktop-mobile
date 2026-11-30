@@ -537,8 +537,6 @@ These functions are exported from `@wdio/tauri-service` for use in standalone mo
 
 Initialize the Tauri service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
 
-Standalone mode needs `webdriverio` and `@wdio/globals` (9.33.0+ or 10.2.0+) installed next to the service: `npm install --save-dev @wdio/tauri-service webdriverio @wdio/globals`.
-
 **Parameters:**
 
 - `capabilities` (Capabilities) - WebdriverIO capabilities with Tauri options
@@ -561,6 +559,8 @@ const browser = await startWdioSession({
 // Use browser...
 await cleanupWdioSession(browser);
 ```
+
+See [Standalone Session](./usage-examples.md#standalone-session) for installing and using it.
 
 ### `cleanupWdioSession(browser)`
 

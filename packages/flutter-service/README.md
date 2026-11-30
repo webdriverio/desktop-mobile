@@ -30,6 +30,12 @@ The service **composes with `@wdio/appium-service`** — install that too:
 npm install --save-dev @wdio/appium-service
 ```
 
+To use the service standalone (without the test runner), also install `webdriverio`:
+
+```sh
+npm install --save-dev @wdio/flutter-service webdriverio
+```
+
 Native find/tap needs the Appium Flutter driver:
 
 ```sh
@@ -348,7 +354,7 @@ single-device run.
 
 ## Standalone / session mode
 
-Use `startWdioSession` to drive sessions outside the WDIO runner:
+Use `startWdioSession` to drive sessions outside the WDIO runner. Appium must already be running:
 
 ```ts
 import { startWdioSession, cleanupWdioSession } from '@wdio/flutter-service';

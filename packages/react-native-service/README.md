@@ -27,6 +27,12 @@ The service **composes with `@wdio/appium-service`** — install that too:
 npm install --save-dev @wdio/appium-service
 ```
 
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
+
+```sh
+npm install --save-dev @wdio/react-native-service webdriverio
+```
+
 ## Quick start
 
 ```ts
@@ -352,7 +358,7 @@ Appium picks whatever is connected.
 
 ## Standalone / session mode
 
-Use `startWdioSession` to drive sessions outside of the WDIO runner. It takes a
+Use `startWdioSession` to drive sessions outside of the WDIO runner, after installing `webdriverio` as [Installation](#installation) describes. It takes a
 `ReactNativeCapabilities` object and resolves to the `browser`; pass the same
 browser to `cleanupWdioSession` to tear the session down. Appium must already be
 running (the standalone path does not spawn it).

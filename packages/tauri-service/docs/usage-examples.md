@@ -428,6 +428,30 @@ export const config = {
 
 ---
 
+## Standalone Session
+
+Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
+
+```typescript
+import { cleanupWdioSession, startWdioSession } from '@wdio/tauri-service';
+
+const browser = await startWdioSession({
+  browserName: 'tauri',
+  'tauri:options': {
+    application: './src-tauri/target/debug/my-app',
+  },
+});
+
+const heading = await browser.$('h1');
+console.log(await heading.getText());
+
+await cleanupWdioSession(browser);
+```
+
+End the session with `cleanupWdioSession(browser)`. `browser.deleteSession()` skips the service's cleanup and doesn't stop what the launcher started.
+
+---
+
 ## Common Testing Patterns
 
 ### Wait for Async Operations

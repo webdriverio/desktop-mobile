@@ -8,7 +8,7 @@ The following methods are available on the `browser.dioxus` object when connecte
 
 ### `browser.dioxus.execute(script, ...args)`
 
-Execute JavaScript code in the Dioxus webview context with access to Dioxus IPC APIs. Requires `wdio_dioxus::install(config)` in your app. See [App Setup](./app-setup.md).
+Run JavaScript in the app's webview, with access to the app's Rust commands through `invoke`. A function script is serialised and runs in the app, not in the test process, so it can't read the test's variables or call WebdriverIO commands; pass values in as `args`. Requires the bridge, which `wdio_dioxus::install(config)` installs in your app. See [App Setup](./app-setup.md).
 
 **Parameters:**
 
@@ -21,13 +21,14 @@ Execute JavaScript code in the Dioxus webview context with access to Dioxus IPC 
 
 ```typescript
 interface DioxusAPIs {
-  invoke: (command: string, args?: unknown) => Promise<unknown>;
+  invoke<T = unknown>(command: string, args?: unknown): Promise<T>;
+  // Present when the bridge's log forwarding is wired in
   log?: {
-    trace: (msg: string) => void;
-    debug: (msg: string) => void;
-    info: (msg: string) => void;
-    warn: (msg: string) => void;
-    error: (msg: string) => void;
+    trace?: (msg: string) => Promise<void>;
+    debug?: (msg: string) => Promise<void>;
+    info?: (msg: string) => Promise<void>;
+    warn?: (msg: string) => Promise<void>;
+    error?: (msg: string) => Promise<void>;
   };
 }
 ```
@@ -36,7 +37,7 @@ interface DioxusAPIs {
 
 ```typescript
 // Execute with destructured DioxusAPIs
-const result = await browser.dioxus.execute(({ invoke }) => {
+const platform = await browser.dioxus.execute(({ invoke }) => {
   return invoke('get_platform_info');
 });
 
@@ -46,15 +47,11 @@ const greeting = await browser.dioxus.execute(async (dx) => {
 });
 
 // Execute with arguments
-const result = await browser.dioxus.execute((dx, name) => dx.invoke('greet', { name }), 'World');
+const greetingFor = await browser.dioxus.execute((dx, name) => dx.invoke('greet', { name }), 'World');
 
 // Execute string of code
 const href = await browser.dioxus.execute('window.location.href');
 ```
-
-**Note:** Requires the bridge, which `wdio_dioxus::install(config)` installs in the app. See [App Setup](./app-setup.md).
-
-**Note:** A function script is serialised and runs in the app's webview, not in the test process. It can't read the test's variables or call WebdriverIO commands. Pass values in as `args`.
 
 **Multiremote:** On the root, `execute` runs the script in every instance and resolves with their results, in instance order. If any instance fails, it waits for the others, then rejects with an error naming each instance that failed, e.g. `execute failed on app2: …`. To run it in one app, call it on that instance: `browser.getInstance('app1').dioxus.execute(...)`.
 
@@ -95,19 +92,26 @@ Check whether a command is mocked, or whether a value is a Dioxus mock.
 
 **Returns:** `boolean`
 
-- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister it. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister commands. In multiremote, an instance checks its own mocks, and the root checks every instance's.
 - With any other value, `true` if it's a Dioxus mock. This form is a TypeScript type guard: the type narrows to `DioxusMockInstance`.
 
 **Example:**
 
 ```typescript
-const mock = await browser.dioxus.mock('clipboard_read');
-
+await browser.dioxus.mock('clipboard_read');
 expect(browser.dioxus.isMockFunction('clipboard_read')).toBe(true);
 
-if (browser.dioxus.isMockFunction(mock)) {
-  // TypeScript knows mock is DioxusMockInstance here
-  expect(mock.mock.calls).toHaveLength(0);
+await browser.dioxus.restoreAllMocks();
+expect(browser.dioxus.isMockFunction('clipboard_read')).toBe(false);
+```
+
+As a type guard:
+
+```typescript
+function clearIfMock(value: unknown) {
+  if (browser.dioxus.isMockFunction(value)) {
+    return value.mockClear(); // value is a DioxusMockInstance here
+  }
 }
 ```
 
@@ -214,11 +218,11 @@ console.log(windows); // ['main', 'window-1']
 
 ### `browser.dioxus.triggerDeeplink(url)`
 
-Trigger a deeplink to the Dioxus application for testing protocol handlers. Uses platform-specific commands (`open` on macOS, `xdg-open` on Linux, `cmd /c start` on Windows).
+Open a deeplink through the OS, so it reaches the app through the protocol handler it registered, as in production: `open` on macOS, `gio open` on Linux and `rundll32 url.dll,FileProtocolHandler` on Windows. The URL must use a custom scheme; `http`, `https` and `file` URLs are rejected.
 
 **Parameters:**
 
-- `url` (string) - The deeplink URL to trigger (e.g., `'myapp://open?file=test.txt'`)
+- `url` (string) - The deeplink URL, e.g. `'myapp://open?file=test.txt'`
 
 **Returns:** `Promise<void>`
 
@@ -238,10 +242,6 @@ await browser.waitUntil(async () => {
 See [Deeplink Testing](./deeplink-testing.md) for the full usage guide.
 
 **Multiremote:** Throws, on every instance and on the root, in a session where two instances run the same app. See [Multiremote](./deeplink-testing.md#multiremote).
-
----
-
-> **Note:** `emitEvent` is deferred to v1.1.
 
 ---
 
@@ -428,7 +428,7 @@ console.log(after); // 'default'
 
 - `mock.mock.calls` - Array of call arguments
 - `mock.mock.results` - Array of call results
-- `__isDioxusMock` - Boolean flag identifying Dioxus mocks
+- `__isDioxusMock` - Marks Dioxus mocks; check with `isMockFunction()` instead
 
 ---
 
@@ -437,8 +437,6 @@ console.log(after); // 'default'
 ### `startWdioSession(capabilities, globalOptions?)`
 
 Initialize the Dioxus service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
-
-Standalone mode needs `webdriverio` (9.33.0+ or 10.2.0+) installed next to the service: `npm install --save-dev @wdio/dioxus-service webdriverio`.
 
 **Parameters:**
 
@@ -463,72 +461,39 @@ const browser = await startWdioSession({
 await cleanupWdioSession(browser);
 ```
 
-End the session with `cleanupWdioSession(browser)`, not `browser.deleteSession()`. It runs the service's `after` and `afterSession` hooks, deletes the session, then runs the launcher's `onComplete` to shut down what it started.
+See [Standalone Session](./usage-examples.md#standalone-session) for installing and using it.
+
+### `cleanupWdioSession(browser)`
+
+End a standalone session. Use it instead of `browser.deleteSession()`: it runs the service's `after` and `afterSession` hooks, deletes the session, then runs the launcher's `onComplete` to shut down what it started.
+
+**Returns:** `Promise<void>`
+
+### `createDioxusCapabilities(appBinaryPath, options?)`
+
+Build a capability for `startWdioSession`.
+
+**Parameters:**
+
+- `appBinaryPath` (string) - Path to the app's debug binary
+- `options?` - `appArgs`, `driverProvider`, `embeddedPort`, `captureBackendLogs` and `captureFrontendLogs`
+
+**Returns:** `DioxusCapabilities`
+
+```typescript
+const browser = await startWdioSession(createDioxusCapabilities('./target/debug/my_app', { appArgs: ['--test'] }));
+```
 
 ---
 
 ## Exported Types
 
-### `DioxusCapabilities`
-
-```typescript
-interface DioxusCapabilities extends WebdriverIO.Capabilities {
-  browserName?: 'dioxus';
-  'dioxus:options'?: {
-    application: string;
-    args?: string[];
-  };
-  'wdio:dioxusServiceOptions'?: DioxusServiceOptions;
-}
-```
-
-### `DioxusServiceOptions`
-
-```typescript
-interface DioxusServiceOptions {
-  mode?: 'native' | 'browser';
-  devServerUrl?: string;
-  embeddedPort?: number;
-  appBinaryPath?: string;
-  appArgs?: string[];
-  env?: Record<string, string>;
-  windowLabel?: string;
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  startTimeout?: number;
-  statusPollTimeout?: number;
-  clearMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocks?: boolean;
-  resetMocksPrefix?: string;
-  restoreMocks?: boolean;
-  restoreMocksPrefix?: string;
-}
-```
-
-### `DioxusResult<T>`
-
-Uses the standard Result pattern:
-
-```typescript
-type DioxusResult<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
-
-// Usage
-if (result.ok) {
-  console.log(result.value);
-} else {
-  console.error(result.error);
-}
-```
+The package exports the `DioxusCapabilities`, `DioxusServiceOptions`, `DioxusServiceGlobalOptions` and `DioxusDriverProvider` types. [Configuration](./configuration.md) describes every option.
 
 ---
 
 ## Notes
 
-- All `browser.dioxus.*` methods require the bridge, which `wdio_dioxus::install(config)` installs in the Dioxus app. See [App Setup](./app-setup.md).
-- Mocking requires the bridge for invoke interception to work.
-- `triggerDeeplink` requires your app to register a custom URL scheme.
-- `emitEvent` is deferred to v1.1.
-- For detailed configuration examples, see [Configuration](./configuration.md).
+- Every `browser.dioxus.*` method needs the bridge, which `wdio_dioxus::install(config)` installs in the app. See [App Setup](./app-setup.md).
+- `triggerDeeplink` needs the app to register its custom URL scheme. See [Deeplink Testing](./deeplink-testing.md).
+- The Dioxus service has no `emitEvent` yet.
