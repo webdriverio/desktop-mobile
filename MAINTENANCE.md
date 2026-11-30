@@ -1,6 +1,6 @@
 # Maintenance Policy
 
-How long each package and WebdriverIO version is supported in this monorepo.
+This document describes the maintenance and support policy for the WebdriverIO Desktop & Mobile Testing monorepo.
 
 ## Supported Versions
 
@@ -12,7 +12,7 @@ The current majors support WebdriverIO v9 (9.33.0+) and v10 (10.2.0+); their pee
 
 ### Node.js
 
-The packages need Node.js 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+), as their `engines` field says. Node.js 23 and 25 aren't supported. The range matches WebdriverIO's, and changes only in a major.
+The packages need a currently supported LTS version of Node.js, as stated in their `engines` field. The range matches WebdriverIO's, and changes only in a major.
 
 ### Previous Majors
 
@@ -38,8 +38,8 @@ To pin a version, use an exact version (no `^` or `~`) in your `package.json`.
 
 Report vulnerabilities privately, as [SECURITY.md](./SECURITY.md) describes.
 
-## Questions
+## Further Information
 
-- [CONTRIBUTING.md](./CONTRIBUTING.md)
-- [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions)
-- [WebdriverIO Discord](https://discord.webdriver.io)
+- See [CONTRIBUTING.md](./CONTRIBUTING.md) for general contribution guidelines
+- Ask in [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions)
+- Join [WebdriverIO Discord](https://discord.webdriver.io)

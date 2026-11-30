@@ -22,8 +22,13 @@
 
 <!-- Put an `x` in all boxes that apply -->
 
-- [ ] `scope:electron` - Electron service and CDP bridge
-- [ ] `scope:tauri` - Tauri service and plugin
+- [ ] `scope:electron`
+- [ ] `scope:tauri`
+- [ ] `scope:dioxus`
+- [ ] `scope:electrobun`
+- [ ] `scope:react-native`
+- [ ] `scope:flutter`
+- [ ] Shared packages (`scope:native-*`)
 
 ## Checklist
 
@@ -32,7 +37,7 @@
 - [ ] I have read the [CONTRIBUTING](https://github.com/webdriverio/desktop-mobile/blob/main/CONTRIBUTING.md) guidelines
 - [ ] My code follows the code style of this project (passes `pnpm lint`)
 - [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] All new and existing tests pass (`pnpm test`)
+- [ ] All new and existing tests pass (`pnpm turbo run test --filter=./packages/*`)
 - [ ] I have updated the documentation (if appropriate)
 - [ ] I have added TypeScript type definitions (if appropriate)
 - [ ] My changes generate no new TypeScript errors (`pnpm typecheck`)

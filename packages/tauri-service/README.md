@@ -35,7 +35,7 @@ Or with pnpm:
 pnpm add -D @wdio/tauri-service
 ```
 
-The service supports WebdriverIO 9.33.0+ and 10.2.0+. To use it without the test runner ([standalone mode](./docs/api-reference.md#startwdiosessioncapabilities-globaloptions)), also install `webdriverio` and `@wdio/globals`:
+The service supports the current and maintenance versions of WebdriverIO (currently v9 and v10). To use it without the test runner ([standalone mode](./docs/api-reference.md#startwdiosessioncapabilities-globaloptions)), also install `webdriverio` and `@wdio/globals`:
 
 ```bash
 npm install --save-dev webdriverio @wdio/globals
@@ -91,7 +91,6 @@ See [Configuration Reference](./docs/configuration.md) for all options.
 **Help & Support**
 
 - [Troubleshooting](./docs/troubleshooting.md) - Common issues and solutions
-- [Development](./docs/development.md) - Contributing guide
 
 ## Platform Support
 
@@ -122,29 +121,7 @@ Having trouble? Here are some resources:
 
 ## Contributing
 
-We welcome contributions! Please see our [Development Guide](./docs/development.md) for:
-
-- Setting up your development environment
-- Running tests
-- Code style guidelines
-- Pull request process
-
-Quick start for contributors:
-
-```bash
-# Clone and install
-git clone https://github.com/webdriverio/desktop-mobile.git
-cd desktop-mobile
-pnpm install
-
-# Make your changes
-# ...
-
-# Run tests
-pnpm test
-
-# Submit a pull request
-```
+See [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## License
 

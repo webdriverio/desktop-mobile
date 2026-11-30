@@ -281,6 +281,13 @@ services: [
 npx wdio run wdio.conf.ts --logLevel debug
 ```
 
+The service also logs through the [`debug`](https://github.com/debug-js/debug) package. Set `DEBUG` to see its internal steps, for all areas or only some:
+
+```bash
+DEBUG=wdio-dioxus-service:* npx wdio run wdio.conf.ts
+DEBUG=wdio-dioxus-service:launcher npx wdio run wdio.conf.ts
+```
+
 ---
 
 ## Getting Help

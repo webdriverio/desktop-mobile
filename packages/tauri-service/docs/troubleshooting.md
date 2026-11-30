@@ -542,6 +542,13 @@ npx wdio run wdio.conf.ts --logLevel debug
 
 The service's own `logLevel` option only filters `tauri-driver` output.
 
+The service also logs through the [`debug`](https://github.com/debug-js/debug) package. Set `DEBUG` to see its internal steps, for all areas or only some:
+
+```bash
+DEBUG=wdio-tauri-service:* npx wdio run wdio.conf.ts
+DEBUG=wdio-tauri-service:launcher npx wdio run wdio.conf.ts
+```
+
 ### Check Service Status
 
 ```typescript

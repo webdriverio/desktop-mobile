@@ -60,10 +60,11 @@
 
 ## Requirements
 
-- **WebdriverIO:** 9.33.0+ or 10.2.0+. The services' peer range is `^9.33.0 || ^10.2.0`.
-- **Node.js:** 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+). Node.js 23 and 25 aren't supported.
+- **WebdriverIO:** v9 or v10
+- **Node.js:** LTS versions - 22, 24 or 26
 
-These are what you need to run the services. To work on this repo, see [Development](#development).
+To see exact version ranges, check the `peerDependency` and `engines` values in each service's `package.json`.
+These versions are what you need to run the services. To work on this repo, see [Development](#development).
 
 ## Planned Support
 
@@ -110,7 +111,7 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for deta
 
 Monorepo built with **Turborepo**, **pnpm workspaces**, and **TypeScript**. Each service integrates with WebdriverIO's test runner and provides framework-specific automation capabilities.
 
-See [docs/architecture.md](./docs/architecture.md) for detailed architecture documentation and [docs/package-structure.md](./docs/package-structure.md) for package conventions.
+See [docs/architecture/](./docs/architecture/README.md) for how the services fit together, and [package-structure](./docs/architecture/package-structure.md) for package conventions.
 
 ## Documentation
 
@@ -122,11 +123,11 @@ See [docs/architecture.md](./docs/architecture.md) for detailed architecture doc
 | [MAINTENANCE.md](./MAINTENANCE.md)                                                                                                                                                          | Version support and maintenance policy                |
 | [SECURITY.md](./SECURITY.md)                                                                                                                                                                | Security policy and vulnerability reporting           |
 | [docs/setup.md](./docs/setup.md)                                                                                                                                                            | Detailed setup instructions                           |
-| [docs/architecture.md](./docs/architecture.md)                                                                                                                                              | Service architecture overview                         |
+| [docs/architecture/](./docs/architecture/README.md)                                                                                                                                         | Service architecture overview and shared patterns     |
+| [docs/releasing.md](./docs/releasing.md)                                                                                                                                                    | How packages are versioned and released               |
 | [docs/e2e-testing.md](./docs/e2e-testing.md)                                                                                                                                                | E2E testing guide                                     |
 | [Electron browser mode](./packages/electron-service/docs/browser-mode.md), [Tauri](./packages/tauri-service/docs/browser-mode.md), [Dioxus](./packages/dioxus-service/docs/browser-mode.md) | Browser-only test mode guides                         |
 | [docs/visual-testing.md](./docs/visual-testing.md)                                                                                                                                          | Visual regression testing with `@wdio/visual-service` |
-| [docs/package-structure.md](./docs/package-structure.md)                                                                                                                                    | Package conventions                                   |
 
 ## License
 

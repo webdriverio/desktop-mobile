@@ -20,6 +20,7 @@ Husky runs Biome and ESLint on staged files when you commit. When you push, it r
 - The package tests install `fixtures/package-tests/*` in isolation, where `catalog:` doesn't resolve, so those fixtures use explicit versions, never `catalog:`.
 - The package-test fixtures pin `@electron-forge/*` and `electron-builder` to exact versions. Bump those in their own PR.
 - `packages/dioxus-bridge/dist-js/index.js` is a committed build of `guest-js/`. After editing `guest-js/`, run `pnpm --filter @wdio/dioxus-bridge build` and commit the result.
+- `@wdio/dioxus-bridge` and the `wdio-dioxus-bridge` crate must share a core `X.Y.Z` version; the crate's `build.rs` fails the build otherwise. `pnpm version:dioxus-bridge:check` checks them.
 - releasekit versions and releases the packages from conventional commits on `main`, so don't edit versions or changelogs by hand. A breaking change (a `!` after the commit type, or a `BREAKING CHANGE:` footer) merged to `main` makes that package's next release a major, so breaking PRs stay open until a major is planned. The exceptions are 0.x packages, where it makes a minor, and `-next` prereleases, where it only advances the prerelease number.
 
 ## How the services fit together
