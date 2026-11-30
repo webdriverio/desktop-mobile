@@ -863,6 +863,17 @@ describe('ElectrobunWorkerService', () => {
       expect(result).toBeUndefined();
     });
 
+    it('should warn once that captureBackendLogs has no effect on Linux', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureBackendLogs: true }, {});
+
+      await service.before(w3cCap, [], makeW3CBrowser());
+      await service.before(w3cCap, [], makeW3CBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureBackendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
     it('should not install the console shim without captureFrontendLogs', async () => {
       const browser = makeW3CBrowser();
       const service = new ElectrobunWorkerService({}, {});

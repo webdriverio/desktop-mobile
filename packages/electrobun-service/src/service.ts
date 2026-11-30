@@ -56,7 +56,7 @@ export default class ElectrobunWorkerService {
   private mockOwners: MockOwner[] = [];
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
-  private warnedFrontendLogsUnsupported = false;
+  private warnedOptions = new Set<string>();
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
     const capOptions = (capabilities as { 'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions })[
@@ -144,11 +144,11 @@ export default class ElectrobunWorkerService {
       | undefined;
     const debuggerAddress = caps?.['goog:chromeOptions']?.debuggerAddress ?? caps?.['ms:edgeOptions']?.debuggerAddress;
 
-    if (this.instanceOptions(context).captureFrontendLogs && !this.warnedFrontendLogsUnsupported) {
-      this.warnedFrontendLogsUnsupported = true;
-      log.warn(
-        'captureFrontendLogs only captures the webview console on Linux for now; on macOS and Windows it has no ' +
-          'effect. See https://github.com/webdriverio/desktop-mobile/issues/1166',
+    if (this.instanceOptions(context).captureFrontendLogs) {
+      this.warnOnce(
+        'captureFrontendLogs',
+        'captureFrontendLogs has no effect on macOS and Windows yet. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
       );
     }
 
@@ -199,11 +199,25 @@ export default class ElectrobunWorkerService {
     log.info('Installing browser.electrobun.* over W3C WebDriver (WebKitGTK)');
     const evalBridge = createWebDriverEvalBridge(browser);
     const mockStore = this.addMockStore(context);
-    const { captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
+    const { captureBackendLogs, captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
     if (captureFrontendLogs) {
       this.consoleDrains.push(await installConsoleShim(browser, frontendLogLevel));
     }
+    if (captureBackendLogs) {
+      this.warnOnce(
+        'captureBackendLogs',
+        'captureBackendLogs has no effect on Linux, where WebKitWebDriver starts the app. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
     installApiW3C(browser, evalBridge, mockStore);
+  }
+
+  private warnOnce(option: string, message: string): void {
+    if (!this.warnedOptions.has(option)) {
+      this.warnedOptions.add(option);
+      log.warn(message);
+    }
   }
 
   private addMockStore(context: InstanceContext): ElectrobunMockStore {

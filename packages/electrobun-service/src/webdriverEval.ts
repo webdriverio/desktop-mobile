@@ -109,8 +109,7 @@ export function createWebDriverEvalBridge(browser: WebdriverIO.Browser): WebDriv
  * Frontend log capture without CDP console events. Unlike the eval channel above, these scripts
  * never throw, so plain `browser.execute` is fine.
  *
- * NOTE: the shim is per-document — a full-page navigation resets `window`, so entries logged
- * before a navigation are lost.
+ * The shim is per document: a full-page navigation resets `window`, so entries logged before it are lost.
  */
 export async function installConsoleShim(
   browser: WebdriverIO.Browser,

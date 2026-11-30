@@ -111,8 +111,8 @@ type ElectrobunCapability = ElectrobunCapabilities & {
 const electrobunServiceOptions: ElectrobunServiceOptions = {
   appBinaryPath,
   appArgs: ['foo', 'bar=baz'],
-  // Capture the Bun backend's stdout/stderr and, on Linux, the webview's console for the logging spec.
-  captureBackendLogs: true,
+  // For the logging spec: the Bun backend's output on macOS and Windows, and the webview console on Linux.
+  captureBackendLogs: process.platform !== 'linux',
   captureFrontendLogs: process.platform === 'linux',
 };
 

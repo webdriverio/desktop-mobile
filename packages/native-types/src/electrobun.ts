@@ -109,8 +109,8 @@ export interface ElectrobunServiceAPI<Target extends ServiceApiTarget = 'instanc
   triggerDeeplink(url: string): Promise<void>;
 }
 
-// Base options the Electrobun service doesn't act on: its backend output carries no levels to filter on,
-// and it has no startup timeout to apply.
+// Shared options Electrobun can't honour: Bun's backend output has no levels to filter on, and the service
+// has no startup wait to time out.
 type UnsupportedBaseOptions = 'backendLogLevel' | 'startTimeout';
 
 /**
