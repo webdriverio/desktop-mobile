@@ -190,8 +190,10 @@ export default class ElectrobunWorkerService {
     log.info('Installing browser.electrobun.* over W3C WebDriver (WebKitGTK)');
     const evalBridge = createWebDriverEvalBridge(browser);
     const mockStore = this.addMockStore(context);
-    const drain = await installConsoleShim(browser);
-    this.consoleDrains.push(drain);
+    const { captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
+    if (captureFrontendLogs) {
+      this.consoleDrains.push(await installConsoleShim(browser, frontendLogLevel));
+    }
     installApiW3C(browser, evalBridge, mockStore);
   }
 

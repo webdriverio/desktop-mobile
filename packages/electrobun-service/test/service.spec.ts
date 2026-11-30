@@ -832,9 +832,18 @@ describe('ElectrobunWorkerService', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should install the console shim and drain it on teardown', async () => {
+    it('should not install the console shim without captureFrontendLogs', async () => {
       const browser = makeW3CBrowser();
       const service = new ElectrobunWorkerService({}, {});
+      await service.before(w3cCap, [], browser);
+
+      const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
+      expect(installed).toBe(false);
+    });
+
+    it('should install the console shim with captureFrontendLogs and drain it on teardown', async () => {
+      const browser = makeW3CBrowser();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
       await service.before(w3cCap, [], browser);
 
       const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
@@ -886,7 +895,7 @@ describe('ElectrobunWorkerService', () => {
             args: ['--automation'],
           },
         };
-        const service = new ElectrobunWorkerService({}, {});
+        const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
         await service.before(cap, [], browser);
         execFileSyncMock.mockClear();
         browser.execute.mockReturnValueOnce(new Promise(() => {}));

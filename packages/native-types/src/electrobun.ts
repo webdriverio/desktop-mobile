@@ -4,7 +4,6 @@ import type {
   BaseServiceGlobalOptions,
   BaseServiceOptions,
   BrowserBase,
-  LogLevel,
   MockOverride,
   MockResult,
   PerInstance,
@@ -116,7 +115,11 @@ export interface ElectrobunServiceAPI<Target extends ServiceApiTarget = 'instanc
  * there is no driver-provider config — the launcher spawns the app binary and
  * the worker attaches over CDP.
  */
-export interface ElectrobunServiceOptions extends BaseServiceOptions {
+// Base options the Electrobun service doesn't act on: its backend output carries no levels to filter on,
+// and it has no startup timeout to apply.
+type UnsupportedBaseOptions = 'backendLogLevel' | 'startTimeout';
+
+export interface ElectrobunServiceOptions extends Omit<BaseServiceOptions, UnsupportedBaseOptions> {
   /** Test mode: `'native'` runs against a built Electrobun binary; `'browser'` runs the frontend against a dev server in plain Chrome. */
   mode?: 'native' | 'browser';
   /** When `mode === 'browser'`, the URL of the running dev server. */
@@ -137,11 +140,9 @@ export interface ElectrobunServiceOptions extends BaseServiceOptions {
   cdpConnectionRetryCount?: number;
   /** Interval in ms between CDP connection retries once the port is open. @default 100 */
   cdpConnectionRetryInterval?: number;
-  /** Default window/target label for execute/mock calls. */
-  windowLabel?: string;
 }
 
-export interface ElectrobunServiceGlobalOptions extends BaseServiceGlobalOptions {
+export interface ElectrobunServiceGlobalOptions extends Omit<BaseServiceGlobalOptions, UnsupportedBaseOptions> {
   mode?: 'native' | 'browser';
   devServerUrl?: string;
   env?: Record<string, string>;
@@ -149,9 +150,6 @@ export interface ElectrobunServiceGlobalOptions extends BaseServiceGlobalOptions
   cdpConnectionTimeout?: number;
   cdpConnectionRetryCount?: number;
   cdpConnectionRetryInterval?: number;
-  windowLabel?: string;
-  backendLogLevel?: LogLevel;
-  frontendLogLevel?: LogLevel;
 }
 
 /**

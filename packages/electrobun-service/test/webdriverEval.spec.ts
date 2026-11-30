@@ -74,7 +74,7 @@ describe('installConsoleShim', () => {
     const execute = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(buffer);
     const browser = { execute } as unknown as WebdriverIO.Browser;
 
-    const drain = await installConsoleShim(browser);
+    const drain = await installConsoleShim(browser, 'debug');
     await drain();
 
     expect(logSpies.info).toHaveBeenCalledWith('[webview] hello world');
@@ -86,6 +86,28 @@ describe('installConsoleShim', () => {
 
     // Drain reads and clears the per-document buffer.
     expect(String(execute.mock.calls[1][0])).toContain('window.__WDIO_ELECTROBUN_LOGS__ = []');
+  });
+
+  it('should drop entries below frontendLogLevel', async () => {
+    for (const spy of Object.values(logSpies)) {
+      spy.mockClear();
+    }
+    const buffer = [
+      { level: 'debug', args: ['noise'] },
+      { level: 'log', args: ['chatter'] },
+      { level: 'warn', args: ['careful'] },
+      { level: 'error', args: ['boom'] },
+    ];
+    const execute = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(buffer);
+    const browser = { execute } as unknown as WebdriverIO.Browser;
+
+    const drain = await installConsoleShim(browser, 'warn');
+    await drain();
+
+    expect(logSpies.debug).not.toHaveBeenCalled();
+    expect(logSpies.info).not.toHaveBeenCalled();
+    expect(logSpies.warn).toHaveBeenCalledWith('[webview] careful');
+    expect(logSpies.error).toHaveBeenCalledWith('[webview] boom');
   });
 
   it('should emit nothing when the buffer is empty', async () => {

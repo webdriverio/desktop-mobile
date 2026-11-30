@@ -14,6 +14,8 @@
 import http from 'node:http';
 import https from 'node:https';
 
+import { shouldLog } from '@wdio/native-core';
+import type { LogLevel } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 
 import { SERVICE_NAME } from './constants.js';
@@ -111,7 +113,10 @@ export function createWebDriverEvalBridge(browser: WebdriverIO.Browser): WebDriv
  * before a navigation are lost from the buffer. Cross-navigation frontend logs still surface via
  * the driver's stdout (electrobun forwards `console.*` there), which the launcher pipes to the logger.
  */
-export async function installConsoleShim(browser: WebdriverIO.Browser): Promise<() => Promise<void>> {
+export async function installConsoleShim(
+  browser: WebdriverIO.Browser,
+  minLevel: LogLevel = 'info',
+): Promise<() => Promise<void>> {
   const installScript =
     '(function () {' +
     '  if (window.__WDIO_ELECTROBUN_LOGS_INSTALLED__) { return true; }' +
@@ -140,9 +145,11 @@ export async function installConsoleShim(browser: WebdriverIO.Browser): Promise<
         'var l = window.__WDIO_ELECTROBUN_LOGS__ || []; window.__WDIO_ELECTROBUN_LOGS__ = []; return l;',
       )) as unknown as Array<{ level: string; args: string[] }>;
       for (const entry of entries ?? []) {
-        const line = `[webview] ${entry.args.join(' ')}`;
-        const level = ['debug', 'info', 'warn', 'error'].includes(entry.level) ? entry.level : 'info';
-        (log as unknown as Record<string, (msg: string) => void>)[level]?.(line);
+        const level = (['debug', 'info', 'warn', 'error'].includes(entry.level) ? entry.level : 'info') as LogLevel;
+        if (!shouldLog(level, minLevel)) {
+          continue;
+        }
+        (log as unknown as Record<string, (msg: string) => void>)[level]?.(`[webview] ${entry.args.join(' ')}`);
       }
     } catch (error) {
       log.debug(`Console shim drain failed: ${(error as Error).message}`);
