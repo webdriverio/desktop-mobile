@@ -27,9 +27,8 @@ const newest = (paths: string[]): string => {
  * React Native is Appium-driven (unlike the CDP/Wry desktop services): WDIO opens the
  * Appium session from `appium:app`, and the service attaches to the app's Hermes realm
  * over Metro's inspector for execute/mock. CI sets `RN_APP_PATH` to the exact artifact
- * built by the job; locally we glob the standard build-output path. The native
- * `android/`/`ios/` projects are generated (see the fixture README), so these paths only
- * exist after the platform build (or the CI build step) has run.
+ * built by the job; otherwise we glob the standard build-output paths of the project
+ * scaffolded in `RN_BUILD_DIR` (see the fixture README), or of the fixture itself.
  */
 function resolveAppPath(dir: string): string {
   const override = process.env.RN_APP_PATH;
@@ -43,7 +42,7 @@ function resolveAppPath(dir: string): string {
       return newest(apps);
     }
     throw new Error(
-      `No iOS .app found under ${join(dir, 'ios')}. Build the fixture for the simulator or set RN_APP_PATH.`,
+      `No iOS .app found under ${join(dir, 'ios')}. Build the fixture as fixtures/e2e-apps/react-native/README.md describes, or set RN_APP_PATH.`,
     );
   }
   const standard = join(dir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
@@ -59,11 +58,11 @@ function resolveAppPath(dir: string): string {
   }
   throw new Error(
     `No Android APK found under ${join(dir, 'android')}. ` +
-      'Build the fixture first (pnpm --filter react-native-e2e-app build:android) or set RN_APP_PATH.',
+      'Build the fixture as fixtures/e2e-apps/react-native/README.md describes, or set RN_APP_PATH.',
   );
 }
 
-const appPath = resolveAppPath(appDir);
+const appPath = resolveAppPath(process.env.RN_BUILD_DIR ?? appDir);
 if (!existsSync(appPath)) {
   throw new Error(`React Native app artifact does not exist: ${appPath}. Make sure the app is built.`);
 }

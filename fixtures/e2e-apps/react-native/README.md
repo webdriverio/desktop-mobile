@@ -52,16 +52,22 @@ accessibility id) and `testID`:
 
 ## Running locally
 
+Scaffold the native project as CI does, using the `rn-version` and `rn-cli-version` defaults in
+`.github/workflows/_ci-e2e-react-native.reusable.yml`. Keep it outside the repo, away from the
+monorepo's `node_modules`. From the repo root, for Android (with an emulator booted):
+
 ```bash
-# Android (emulator must be booted)
-pnpm build:android && pnpm android
-
-# iOS (simulator)
-pnpm build:ios && pnpm ios
-
-# Metro (debug builds attach the Hermes inspector here, port 8081)
-pnpm start
+export RN_BUILD_DIR="$(cd .. && pwd)/rn-build"
+npx @react-native-community/cli@<rn-cli-version> init ReactNativeE2EApp --version <rn-version> \
+  --directory "$RN_BUILD_DIR" --skip-git-init --pm npm --install-pods false
+cp fixtures/e2e-apps/react-native/App.tsx "$RN_BUILD_DIR/App.tsx"
+(cd "$RN_BUILD_DIR/android" && ./gradlew assembleDebug)
+pnpm --filter @repo/e2e test:e2e:react-native
 ```
+
+With `RN_BUILD_DIR` set, the suite finds the app there and the service starts Metro for the run. For iOS, run `pod install` in
+`$RN_BUILD_DIR/ios` and build for the simulator; `_ci-build-react-native-ios-app.reusable.yml` has
+the `xcodebuild` command.
 
 > **Hermes + Metro required.** `execute`/`mock`/`emitEvent` drive the app's JS realm
 > over the Hermes inspector exposed by Metro. Release builds without the inspector
