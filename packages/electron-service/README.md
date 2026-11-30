@@ -31,97 +31,30 @@ Makes testing Electron applications much easier via:
 
 You will need to install `WebdriverIO`, instructions can be found [here](https://webdriver.io/docs/gettingstarted).
 
-**Note:** Before WebdriverIO 9.19.1, use `xvfb-run` or `xvfb-maybe` for headless runs on Linux. See [Common Issues](./docs/common-issues.md).
+**Note:** Before WebdriverIO 9.19.1, use `xvfb-run` or `xvfb-maybe` for headless runs on Linux. See [Troubleshooting](./docs/troubleshooting.md).
 
 ## Quick Start
 
-The recommended way to get up and running quickly is to use the [WDIO configuration wizard](https://webdriver.io/docs/gettingstarted#initiate-a-webdriverio-setup).
-
-### Manual Quick Start
-
-To get started without using the configuration wizard, you will need to install the service and `@wdio/cli`:
+Run the [WDIO configuration wizard](https://webdriver.io/docs/gettingstarted#initiate-a-webdriverio-setup), or install the service and add it to your config:
 
 ```bash
 npm install --save-dev @wdio/cli @wdio/electron-service
 ```
 
-Or use your package manager of choice - pnpm, yarn, etc.
-
-Next, create your WDIO configuration file. For inspiration, see the self-contained [package test apps](../../fixtures/package-tests/) in this repository or the [WDIO configuration reference](https://webdriver.io/docs/configuration).
-
-You will need to add `electron` to your services array and set an Electron capability, e.g.:
-
-_`wdio.conf.ts`_
-
 ```ts
 export const config = {
-  // ...
   services: ['electron'],
-  capabilities: [
-    {
-      browserName: 'electron',
-    },
-  ],
-  // ...
+  capabilities: [{ browserName: 'electron' }],
 };
 ```
 
-Finally, [run some tests](https://webdriver.io/docs/gettingstarted#run-test) using your configuration file.
-
-This will spin up an instance of your app in the same way that WDIO handles browsers such as Chrome or Firefox. The service works with [WDIO (parallel) multiremote](https://webdriver.io/docs/multiremote) if you need to run additional instances simultaneously, e.g. multiple instances of your app or different combinations of your app and a Web browser.
-
-If you use [Electron Forge](https://www.electronforge.io/) or [Electron Builder](https://www.electron.build/) to package your app then the service will automatically attempt to find the path to your bundled Electron application. You can provide a custom path to the binary via custom service capabilities, e.g.:
-
-_`wdio.conf.ts`_
-
-```ts
-export const config = {
-  // ...
-  capabilities: [
-    {
-      browserName: 'electron',
-      'wdio:electronServiceOptions': {
-        appBinaryPath: './path/to/built/electron/app.exe',
-        appArgs: ['foo', 'bar=baz'],
-      },
-    },
-  ],
-  // ...
-};
-```
-
-See the [configuration doc](./docs/configuration.md#appbinarypath) for how to find your `appBinaryPath` value for the different operating systems supported by Electron.
-
-Alternatively, you can point the service at an unpackaged app by providing the path to the `main.js` script. Electron will need to be installed in your `node_modules`. It is recommended to bundle unpackaged apps using a bundler such as Rollup, Parcel, Webpack, etc.
-
-_`wdio.conf.ts`_
-
-```ts
-export const config = {
-  // ...
-  capabilities: [
-    {
-      browserName: 'electron',
-      'wdio:electronServiceOptions': {
-        appEntryPoint: './path/to/bundled/electron/main.bundle.js',
-        appArgs: ['foo', 'bar=baz'],
-      },
-    },
-  ],
-  // ...
-};
-```
-
-## Chromedriver Configuration
-
-**If your app uses a version of Electron which is lower than v26 then you will need to [manually configure Chromedriver](./docs/configuration.md#user-managed).**
-
-This is because WDIO uses Chrome for Testing to download Chromedriver, which only provides Chromedriver versions of v115 or newer.
+The service finds apps packaged with Electron Forge or Electron Builder. The [Quick Start](./docs/quick-start.md) covers setting the app's path, unpackaged apps and Electron versions before 26.
 
 ## Documentation
 
 ### Getting Started
 
+- **[Quick Start](./docs/quick-start.md)** — install, configure and run your first test
 - **[Configuration](./docs/configuration.md)** — service options and Chromedriver setup
 - **[Electron APIs](./docs/electron-apis.md)** — accessing and mocking Electron APIs in tests
 
@@ -137,8 +70,8 @@ This is because WDIO uses Chrome for Testing to download Chromedriver, which onl
 - **[Standalone Mode](./docs/standalone-mode.md)** — using the service without the WDIO test runner
 - **[Visual Testing](../../docs/visual-testing.md)** — visual regression with `@wdio/visual-service`
 - **[Video Recording](../../docs/video-recording.md)** — record video of test runs with `wdio-video-reporter`
-- **[Debugging](./docs/debugging.md)** — log capture, debug namespaces, troubleshooting
-- **[Common Issues](./docs/common-issues.md)** — known issues and workarounds
+- **[Log Forwarding](./docs/log-forwarding.md)** — main and renderer process log capture
+- **[Troubleshooting](./docs/troubleshooting.md)** — known issues, workarounds and debug logging
 
 ### Migration & Release Notes
 
@@ -147,14 +80,9 @@ This is because WDIO uses Chrome for Testing to download Chromedriver, which onl
 - **[v9 → v10 Migration](./docs/migration/v9-to-v10.md)** — required upgrade actions
 - **[v8 → v9 Migration](./docs/migration/v8-to-v9.md)**
 
-### Contributing
+## Contributing
 
-- **[Development](./docs/development.md)** — local setup, testing, dependency catalogs
-- **[Release Management](./docs/release-management.md)** — release labels and workflow
-
-## Development
-
-Read the [development doc](./docs/development.md) if you are interested in contributing.
+See [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Example Integrations
 
@@ -162,6 +90,6 @@ Check out our [Electron boilerplate](https://github.com/webdriverio/electron-boi
 
 ## Support
 
-If you are having issues running WDIO with the service you should check the documented [Common Issues](./docs/common-issues.md) in the first instance, then open a discussion in the [main WDIO forum](https://github.com/webdriverio/webdriverio/discussions).
+If you are having issues running WDIO with the service you should check [Troubleshooting](./docs/troubleshooting.md) in the first instance, then open a discussion in the [main WDIO forum](https://github.com/webdriverio/webdriverio/discussions).
 
 The Electron service discussion forum is much less active than the WDIO one, but if the issue you are experiencing is specific to Electron or using the service then you can open a discussion [here](https://github.com/webdriverio-community/wdio-electron-service/discussions).

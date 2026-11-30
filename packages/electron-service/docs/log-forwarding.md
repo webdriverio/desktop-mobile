@@ -1,37 +1,8 @@
-# Debugging
+# Log Forwarding
 
-This guide covers the debugging tools and features available in the Electron service to help you gain visibility into your application's behavior during tests.
+The service can capture console output from Electron's main process and renderer processes and forward it to WebdriverIO's logger.
 
-For configuration reference, see [Service Configuration](./configuration.md). For troubleshooting specific errors, see [Common Issues](./common-issues.md).
-
-## Debug Logging
-
-If you need extra insight into what the service is doing you can enable namespaced debug logging via the `DEBUG` environment variable.
-
-- `DEBUG=wdio-electron-service` is equivalent to `DEBUG=wdio-electron-service:*` (enable all service namespaces)
-- You can target specific areas, e.g. `DEBUG=wdio-electron-service:service,mock`
-
-> **Migrating from v9?** The debug namespace **did not change** with the v10 package rename. Continue to use `wdio-electron-service:*` rather than `@wdio/electron-service:*` — the colon separator inside the namespace is what `debug` parses, so the unscoped form is preserved deliberately.
-
-Examples:
-
-```bash
-# enable all service logs
-DEBUG=wdio-electron-service:* wdio run ./wdio.conf.ts
-
-# enable only core service + mocks
-DEBUG=wdio-electron-service:service,mock wdio run ./wdio.conf.ts
-```
-
-Logs are also forwarded into WDIO runner logs under your configured `outputDir`.
-
-This is utilising the [`debug`](https://github.com/debug-js/debug) logging package.
-
-## Electron Log Capture
-
-The service can capture console output from both Electron's main process and renderer processes.
-
-### Enabling Log Capture
+## Enabling Log Capture
 
 ```ts
 export const config = {
@@ -57,7 +28,7 @@ Logs will appear in your WDIO test output with appropriate prefixes:
 [Electron:MainProcess] IPC message received: user-action
 ```
 
-### Log Levels
+## Log Levels
 
 Filter logs by setting minimum levels. Log priority (lowest to highest):
 
@@ -78,7 +49,7 @@ rendererLogLevel: 'debug';
 mainProcessLogLevel: 'trace';
 ```
 
-### Debugging with Logs
+## Debugging with Logs
 
 **Scenario 1: IPC Communication Issues**
 
@@ -132,7 +103,7 @@ export const config = {
 };
 ```
 
-### Log Capture Requirements
+## Log Capture Requirements
 
 **Main Process Logs:**
 
@@ -142,7 +113,7 @@ export const config = {
   - ⚠️ Main process log capture will be disabled with a warning
   - ⚠️ Warning visible with `DEBUG=wdio-electron-service:*`
   - ✅ Tests continue normally - no failures
-  - See [EnableNodeCliInspectArguments fuse is disabled](./common-issues.md#cdp-bridge-cannot-be-initialized-enablenodecliinspectarguments-fuse-is-disabled) or [CDP bridge could not connect](./common-issues.md#cdp-bridge-could-not-connect-to-the-main-process) for troubleshooting
+  - See [EnableNodeCliInspectArguments fuse is disabled](./troubleshooting.md#cdp-bridge-cannot-be-initialized-enablenodecliinspectarguments-fuse-is-disabled) or [CDP bridge could not connect](./troubleshooting.md#cdp-bridge-could-not-connect-to-the-main-process) for troubleshooting
 
 **Renderer Process Logs:**
 
@@ -151,7 +122,7 @@ export const config = {
 - Will continue to work even if main process CDP bridge is unavailable
 - Useful for debugging when the fuse is disabled
 
-### Standalone Mode Logging
+## Standalone Mode Logging
 
 When using `startWdioSession()` without the WDIO test runner, logs are written to files instead of being forwarded to WDIO's logger:
 
