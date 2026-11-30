@@ -1,6 +1,17 @@
 import { DEFAULT_TEARDOWN_TIMEOUT_MS } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const logSpies = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock('@wdio/native-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wdio/native-utils')>();
+  return { ...actual, createLogger: () => logSpies };
+});
+
 const connectMock = vi.fn().mockResolvedValue(undefined);
 const sendMock = vi.fn();
 const switchTargetMock = vi.fn().mockResolvedValue(undefined);
@@ -96,6 +107,26 @@ describe('ElectrobunWorkerService', () => {
       expect(cdpBridgeCtor).toHaveBeenCalledTimes(1);
       expect(cdpBridgeCtor.mock.calls[0][0]).toMatchObject({ host: 'localhost', port: 9350 });
       expect(connectMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should warn once that captureFrontendLogs has no effect over CDP', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+      await service.before(nativeCap(9351), [], makeBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureFrontendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should not warn about captureFrontendLogs when it is unset', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({}, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+
+      expect(logSpies.warn.mock.calls.some(([msg]) => String(msg).includes('captureFrontendLogs'))).toBe(false);
     });
 
     it('should attach the CDP bridge from ms:edgeOptions.debuggerAddress (WebView2/Edge)', async () => {

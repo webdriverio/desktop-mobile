@@ -113,7 +113,7 @@ const electrobunServiceOptions: ElectrobunServiceOptions = {
   appArgs: ['foo', 'bar=baz'],
   // Capture the Bun backend's stdout/stderr and, on Linux, the webview's console for the logging spec.
   captureBackendLogs: true,
-  captureFrontendLogs: true,
+  captureFrontendLogs: process.platform === 'linux',
 };
 
 const baseCapability: ElectrobunCapability = {

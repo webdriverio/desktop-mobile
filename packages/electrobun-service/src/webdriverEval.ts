@@ -110,8 +110,7 @@ export function createWebDriverEvalBridge(browser: WebdriverIO.Browser): WebDriv
  * never throw, so plain `browser.execute` is fine.
  *
  * NOTE: the shim is per-document — a full-page navigation resets `window`, so entries logged
- * before a navigation are lost from the buffer. Cross-navigation frontend logs still surface via
- * the driver's stdout (electrobun forwards `console.*` there), which the launcher pipes to the logger.
+ * before a navigation are lost.
  */
 export async function installConsoleShim(
   browser: WebdriverIO.Browser,

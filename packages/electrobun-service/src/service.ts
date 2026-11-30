@@ -56,6 +56,7 @@ export default class ElectrobunWorkerService {
   private mockOwners: MockOwner[] = [];
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
+  private warnedFrontendLogsUnsupported = false;
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
     const capOptions = (capabilities as { 'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions })[
@@ -142,6 +143,14 @@ export default class ElectrobunWorkerService {
       | { 'goog:chromeOptions'?: { debuggerAddress?: string }; 'ms:edgeOptions'?: { debuggerAddress?: string } }
       | undefined;
     const debuggerAddress = caps?.['goog:chromeOptions']?.debuggerAddress ?? caps?.['ms:edgeOptions']?.debuggerAddress;
+
+    if (this.instanceOptions(context).captureFrontendLogs && !this.warnedFrontendLogsUnsupported) {
+      this.warnedFrontendLogsUnsupported = true;
+      log.warn(
+        'captureFrontendLogs only captures the webview console on Linux for now; on macOS and Windows it has no ' +
+          'effect. See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
 
     if (!debuggerAddress) {
       log.warn(
