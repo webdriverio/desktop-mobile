@@ -64,11 +64,11 @@ Shared versions live in the catalogs in `pnpm-workspace.yaml`, which packages re
 
 ### Catalogs
 
-| Catalog   | Purpose                                                                                |
-| --------- | -------------------------------------------------------------------------------------- |
-| `default` | Stable production versions — the reliable baseline                                     |
-| `next`    | Electron nightly and WebdriverIO's upcoming release — catches breakage before it ships |
-| `minimum` | Lowest supported versions — ensures backward compatibility                             |
+| Catalog   | Holds                                                                                           |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| `default` | The current versions, including the current WebdriverIO major                                   |
+| `next`    | Electron nightly and WebdriverIO's upcoming release, to catch breakage before it ships          |
+| `minimum` | The oldest supported versions: the previous WebdriverIO major and the oldest supported Electron |
 
 ```bash
 pnpm catalog:default   # Switch all packages to stable versions
@@ -104,21 +104,20 @@ pnpm update:all
 pnpm update:releasekit
 ```
 
-A catalog update shows the available updates, lets you select which to apply, updates `pnpm-workspace.yaml`, then runs `pnpm install`. In the `next` catalog, it pins each package that has a fixed version to its upcoming release, the newer of its `next` and `latest` tags, or to the newest version before that one if the release is too new for pnpm's `minimumReleaseAge`. WebdriverIO's packages follow `webdriverio`, and wait if one of them hasn't published its version yet. Every update is ticked.
+A catalog update lists the available updates, all selected to start with, and lets you choose which to apply. It then updates `pnpm-workspace.yaml` and runs `pnpm install`. In the `next` catalog, a package with a fixed version moves to its upcoming release: the newer of its `next` and `latest` tags or, if that's too new for pnpm's `minimumReleaseAge`, the newest version before it. WebdriverIO's packages move with `webdriverio`, and wait until all of them have published that version.
 
 ### WebdriverIO Majors
 
 The services support two WebdriverIO majors at once: their `webdriverio` and `@wdio/*` peer ranges allow the current major and the previous one. The `default` catalog holds the current major, and `minimum` holds the previous one.
 
-CI runs on the current major, and `wdio-v9.yml` checks the previous one; the [workflows README](../.github/workflows/README.md) says when. To run a package test on the previous major locally, pass `--wdio-catalog=minimum`, as in `pnpm test:package:electron -- --wdio-catalog=minimum`.
+CI runs on the current major, and `wdio-v9.yml` checks the previous one; the [workflows README](../.github/workflows/README.md) says when. To run a package test on the previous major locally, pass `--wdio-catalog=minimum`, as in `pnpm test:package:electron --wdio-catalog=minimum`.
 
 [releasing.md](./releasing.md#a-new-webdriverio-major) lists what to change when a new WebdriverIO major ships.
 
 ## Troubleshooting
 
-- **"Cannot find module" errors:** `pnpm clean` removes the build output, the Turborepo cache and `node_modules`, so reinstall and rebuild after it: `pnpm clean && pnpm install && pnpm build`.
+- **"Cannot find module" errors:** build the packages, `pnpm build`. If that doesn't help, start clean: `pnpm clean` removes the build output, the Turborepo cache and `node_modules`, so reinstall and rebuild after it: `pnpm clean && pnpm install && pnpm build`.
 - **Type errors after adding a dependency:** rebuild without the cache, `pnpm build --force`.
-- **Tests fail on missing modules:** build the packages first, `pnpm build`.
 - **Git hooks don't run:** reinstall them with `pnpm prepare`.
 
 ## Editor Setup

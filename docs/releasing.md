@@ -70,5 +70,5 @@ When a new WebdriverIO major ships:
 1. Move `default` to the new major and `minimum` to the one before it, and move the services' peer ranges with them. Dropping the oldest major is a breaking change for the services.
 2. Match the packages' Node `engines` to the new `webdriverio`'s.
 3. Rename `wdio-v<N>.yml`, its workflow name, its `v<N>` job names and the `ci:wdio-v<N>` label, from the dropped major to the new previous one.
-4. Remove what only the dropped major needed: search `.github/` and `scripts/` for its version. For v9, that's the job-wide Xvfb action, `.github/workflows/actions/start-xvfb`.
+4. Remove what only the dropped major needed: search `.github/`, `scripts/` and `docs/` for its version. For v9, that's the job-wide Xvfb action, `.github/workflows/actions/start-xvfb`.
 5. Update the two checks on the `minimum` catalog in `test/scripts/switch-catalog.spec.ts`: the major it holds, and the WebdriverIO packages it may lack.
