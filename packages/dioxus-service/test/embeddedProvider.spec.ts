@@ -69,7 +69,7 @@ describe('getEmbeddedPort', () => {
 describe('checkEmbeddedServerAlive', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('should return true when the status endpoint responds ok with ready=true', async () => {
+  it('should return true when /status reports ready', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -80,7 +80,7 @@ describe('checkEmbeddedServerAlive', () => {
     expect(await checkEmbeddedServerAlive(4444)).toBe(true);
   });
 
-  it('should return false when fetch throws', async () => {
+  it('should return false when the request fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
     expect(await checkEmbeddedServerAlive(4444)).toBe(false);
   });
@@ -132,7 +132,7 @@ describe('startEmbeddedDriver', () => {
     await expect(promise).rejects.toThrow(/dx build --desktop/);
   });
 
-  it('should explain that the server never started when nothing answers', async () => {
+  it('should say the server never started when nothing answers', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
 
     const promise = startEmbeddedDriver('/app/dioxus-app', 4444, {
@@ -144,7 +144,7 @@ describe('startEmbeddedDriver', () => {
     await expect(promise).rejects.toThrow(/calls wdio_dioxus::install\(config\) inside #\[cfg\(debug_assertions\)\]/);
   });
 
-  it('should explain that the window never registered when the server answers but is not ready', async () => {
+  it('should say the window never registered when the server is up but not ready', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -176,7 +176,7 @@ describe('startEmbeddedDriver', () => {
     expect(info.logHandlers).toBeInstanceOf(Array);
   });
 
-  it('should pass WDIO_EMBEDDED_PORT in the child process env', async () => {
+  it('should pass the port to the app in WDIO_EMBEDDED_PORT', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -192,7 +192,7 @@ describe('startEmbeddedDriver', () => {
     expect(lastCall[2]?.env?.[EMBEDDED_PORT_ENV_VAR]).toBe('7777');
   });
 
-  it("should let the user's env replace a variable whatever its case on Windows, but not the injected ones", async () => {
+  it("should ignore the case of env names on Windows, and keep the service's variables", async () => {
     mockPlatform('win32');
     vi.stubEnv('WDIO_DIOXUS_CASE_TEST', 'from-process');
     vi.stubGlobal(
@@ -225,7 +225,7 @@ describe('startEmbeddedDriver', () => {
 describe('stopEmbeddedDriver', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('should send SIGTERM and resolve when the process exits', async () => {
+  it('should send SIGTERM and resolve once the app exits', async () => {
     const fakeChild = new FakeChildProcess();
     const info: EmbeddedDriverInfo = { proc: fakeChild as unknown as EmbeddedDriverInfo['proc'], logHandlers: [] };
 

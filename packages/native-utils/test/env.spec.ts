@@ -32,14 +32,14 @@ describe('getEnv', () => {
     setPlatform(originalPlatform);
   });
 
-  it('should match the name exactly off Windows', () => {
+  it("should match the name's case exactly off Windows", () => {
     setPlatform('linux');
 
     expect(getEnv({ Path: '/usr/bin' }, 'PATH')).toBeUndefined();
     expect(getEnv({ PATH: '/usr/bin' }, 'PATH')).toBe('/usr/bin');
   });
 
-  it('should match the name whatever its case on Windows', () => {
+  it("should ignore the name's case on Windows", () => {
     setPlatform('win32');
 
     expect(getEnv({ Path: 'C:\\tools' }, 'PATH')).toBe('C:\\tools');

@@ -66,7 +66,7 @@ describe('DevServerProcess.start', () => {
     );
   });
 
-  it("should let the user's env replace a variable whatever its case on Windows", async () => {
+  it('should ignore the case of env names on Windows', async () => {
     mockPlatform('win32');
     vi.stubEnv('WDIO_DEVSERVER_CASE_TEST', 'from-process');
     const proc = fakeProc();
