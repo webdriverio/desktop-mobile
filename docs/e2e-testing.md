@@ -1,345 +1,56 @@
 # E2E Testing Guide
 
-This guide covers end-to-end testing for the WebdriverIO Desktop & Mobile services.
+The E2E suite in `e2e/` runs each service against a real app from `fixtures/e2e-apps/`. It's slow, and each suite needs its app built first. CI runs the suites for the services a PR touches (`.github/workflows/_ci-e2e-*.reusable.yml`), so locally, run the ones for what you changed.
 
-## Overview
+## Before You Run
 
-E2E tests verify the complete integration of WDIO services with real applications. They run against built applications in `fixtures/e2e-apps/` using WebdriverIO's test runner.
+1. Build the packages: `pnpm build`.
+2. Build the fixture app for the suite, using the command in the table below.
+3. Meet the platform requirements:
+   - **Linux:** WebdriverIO starts a display server when none is running. The Tauri, Dioxus and Electrobun configs ask for Xvfb, and the Electron and browser-mode configs try Weston first, then Xvfb. Installing Xvfb (`sudo apt-get install -y xvfb`) covers every suite. On a desktop session WebdriverIO starts nothing, and the apps open on your screen. See [Headless and display servers](https://webdriver.io/docs/headless-and-display-servers). Tauri's `external` provider also needs WebKitWebDriver.
+   - **macOS:** you may need to allow the app to run in System Settings → Privacy & Security.
+   - **Mobile:** a booted Android emulator, or an iOS simulator on macOS, and the Appium drivers the suite uses. The CI workflows show the setup.
 
-## Test Organization
+## Suites
 
-```
-e2e/
-├── test/
-│   ├── electron/           # Electron E2E tests
-│   │   ├── api.spec.ts
-│   │   ├── dialog.spec.ts
-│   │   ├── mock.spec.ts
-│   │   └── ...
-│   ├── tauri/              # Tauri E2E tests
-│   │   ├── api.spec.ts
-│   │   ├── logging.spec.ts
-│   │   └── ...
-│   ├── dioxus/             # Dioxus E2E tests
-│   │   ├── api.spec.ts
-│   │   ├── mock.spec.ts
-│   │   └── ...
-│   └── electrobun/         # Electrobun E2E tests (macOS CEF: `standard`; Windows WebView2: standard+window+multiremote; Linux WebKitGTK: `standard`)
-│       ├── api.spec.ts
-│       └── ...
-├── lib/                    # Shared test utilities
-├── wdio.electron.conf.ts   # Electron WDIO config
-├── wdio.tauri.conf.ts      # Tauri WDIO config
-├── wdio.tauri-embedded.conf.ts  # Tauri embedded WDIO config
-├── wdio.dioxus-embedded.conf.ts # Dioxus embedded WDIO config
-└── wdio.electrobun.conf.ts # Electrobun WDIO config
+Run each suite from the repo root.
 
-fixtures/e2e-apps/
-├── electron-builder/       # Electron app (builder packaging)
-├── electron-forge/         # Electron app (forge packaging)
-├── electron-no-binary/     # Electron app (no binary mode)
-├── electron-script/        # Electron app (script mode)
-├── tauri/                  # Tauri app
-├── dioxus/                 # Dioxus app
-└── electrobun/             # Electrobun app (CEF on macOS / native WebView2 on Windows / native WebKitGTK on Linux)
-```
+| Service      | Fixture app                                           | Build                                                                 | Run                                                            |
+| ------------ | ----------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Electron     | `electron-builder`                                    | `pnpm turbo build --filter electron-builder-e2e-app`                  | `pnpm --filter @repo/e2e test:e2e:electron-builder`            |
+| Electron     | `electron-forge`                                      | `pnpm turbo build --filter electron-forge-e2e-app`                    | `pnpm --filter @repo/e2e test:e2e:electron-forge`              |
+| Electron     | `electron-script`                                     | `pnpm turbo build --filter electron-script-e2e-app`                   | `pnpm --filter @repo/e2e test:e2e:electron-script`             |
+| Tauri        | `tauri`                                               | `pnpm turbo build --filter tauri-e2e-app`                             | `pnpm --filter @repo/e2e test:e2e:tauri-basic`                 |
+| Dioxus       | `dioxus`                                              | `pnpm turbo build --filter dioxus-e2e-app`                            | `pnpm --filter @repo/e2e test:e2e:dioxus`                      |
+| Electrobun   | `electrobun`                                          | `pnpm turbo build --filter electrobun-e2e-app`                        | `pnpm --filter @repo/e2e test:e2e:electrobun`                  |
+| React Native | `react-native`                                        | See the [fixture README](../fixtures/e2e-apps/react-native/README.md) | `pnpm --filter @repo/e2e test:e2e:react-native`, or `:ios`     |
+| Flutter      | `flutter`                                             | See the [fixture README](../fixtures/e2e-apps/flutter/README.md)      | `pnpm --filter @repo/e2e test:e2e:flutter`, or `:ios`          |
+| Browser mode | `electron-browser`, `tauri-browser`, `dioxus-browser` | None; each is a static page                                           | `pnpm --filter @repo/e2e test:e2e:electron-browser`, and so on |
 
-## Running E2E Tests
+Most suites also have `:window`, `:multiremote`, `:standalone` and `:deeplink` variants, such as `test:e2e:tauri-basic:multiremote`. Tauri's other providers run as `test:e2e:tauri-basic-embedded` and `test:e2e:tauri-basic-crabnebula`. [`e2e/package.json`](../e2e/package.json) lists them all.
 
-### Prerequisites
+The React Native and Flutter fixtures commit only their source. Their native projects are generated at build time, as in `_ci-e2e-react-native.reusable.yml` and `_ci-e2e-flutter.reusable.yml`.
 
-1. **Build the apps first:**
+### Deep links
 
-   ```bash
-   # Build all E2E apps
-   pnpm turbo build --filter electron-builder-e2e-app
-   pnpm turbo build --filter electron-forge-e2e-app
-   pnpm turbo build --filter tauri-e2e-app
+The Electron Builder, Electron Forge and Tauri deep-link tests need the app's protocol handler registered. Run `pnpm protocol-install:<app>` once, or run the suite with the root `pnpm e2e:<app>` script, such as `pnpm e2e:tauri-basic`, which registers it first. The scripts in `fixtures/e2e-apps/<app>/scripts/` skip a handler that's already registered. For Dioxus, see [deeplink-testing.md](../packages/dioxus-service/docs/deeplink-testing.md).
 
-   # Build the Dioxus E2E app (Rust — no pnpm filter)
-   cd fixtures/e2e-apps/dioxus && cargo build
-   ```
+## Debugging
 
-2. **Build the services:**
-
-   ```bash
-   pnpm build
-   ```
-
-3. **Platform-specific requirements:**
-   - **Windows**: No special requirements
-   - **macOS**: May need to allow app execution in Security settings
-   - **Linux**: May need WebKitWebDriver for Tauri; requires a display server (or Xvfb) for Dioxus
-
-### Running Tests
+Suites that call `wdio run` directly, such as Dioxus, Electrobun and the mobile suites, take WebdriverIO's CLI flags:
 
 ```bash
-# Electron tests (builder packaging)
-pnpm --filter @repo/e2e test:e2e:electron-builder
-
-# Electron tests (forge packaging)
-pnpm --filter @repo/e2e test:e2e:electron-forge
-
-# Electron tests (script mode)
-pnpm --filter @repo/e2e test:e2e:electron-script
-
-# Tauri tests
-pnpm --filter @repo/e2e test:e2e:tauri-basic
-
-# Tauri specific modes
-pnpm --filter @repo/e2e test:e2e:tauri-basic:window
-pnpm --filter @repo/e2e test:e2e:tauri-basic:multiremote
-pnpm --filter @repo/e2e test:e2e:tauri-basic:standalone
-
-# Dioxus tests (embedded provider, all platforms)
-pnpm --filter @repo/e2e test:e2e:dioxus-embedded
+pnpm --filter @repo/e2e test:e2e:dioxus --spec test/dioxus/api.spec.ts --logLevel debug
 ```
 
-## Configuration
-
-### Electron Configuration (`wdio.electron.conf.ts`)
-
-```typescript
-export const config: WebdriverIO.Config = {
-  services: [
-    [
-      'electron',
-      {
-        appBinaryPath: './path/to/app',
-        appArgs: ['--arg1', '--arg2'],
-      },
-    ],
-  ],
-  // ...
-};
-```
-
-### Tauri Configuration (`wdio.tauri.conf.ts`)
-
-```typescript
-export const config: WebdriverIO.Config = {
-  services: ['tauri'],
-  capabilities: [
-    {
-      browserName: 'tauri',
-      'tauri:options': {
-        application: '/path/to/app/binary',
-      },
-    },
-  ],
-  // ...
-};
-```
-
-### Dioxus Configuration (`wdio.dioxus-embedded.conf.ts`)
-
-The `'embedded'` provider is the recommended default and works on all three platforms (Windows, macOS, Linux).
-
-```typescript
-import { join } from 'node:path';
-import type { Options } from '@wdio/types';
-
-const appBinaryPath = join(__dirname, '../fixtures/e2e-apps/dioxus/target/debug/dioxus-e2e-app');
-
-export const config: Options.Testrunner = {
-  runner: 'local',
-  framework: 'mocha',
-  services: [
-    [
-      '@wdio/dioxus-service',
-      {
-        driverProvider: 'embedded',
-        embeddedPort: 4445,
-      },
-    ],
-  ],
-  capabilities: [
-    {
-      browserName: 'dioxus',
-      'dioxus:options': {
-        application: appBinaryPath,
-      },
-    },
-  ],
-  specs: ['test/dioxus/**/*.spec.ts'],
-};
-```
-
-#### Provider matrix
-
-| Provider               | Windows | macOS | Linux     | Notes                                      |
-| ---------------------- | ------- | ----- | --------- | ------------------------------------------ |
-| `'embedded'` (default) | ✅      | ✅    | ✅        | Recommended for all platforms              |
-| `'external'`           | ✅      | ❌    | ❌ (v1.1) | Windows-only in v1; Linux support deferred |
-
-## Test Modes
-
-### Single Browser
-
-Default mode - single browser instance:
-
-```typescript
-capabilities: [{
-  browserName: 'tauri',
-  'tauri:options': {
-    application: appBinaryPath,
-  },
-}],
-```
-
-### Multiremote
-
-Multiple browser instances simultaneously:
-
-```typescript
-capabilities: {
-  browserA: {
-    capabilities: {
-      browserName: 'tauri',
-      'tauri:options': { application: appBinaryPath },
-    },
-  },
-  browserB: {
-    capabilities: {
-      browserName: 'tauri',
-      'tauri:options': { application: appBinaryPath },
-    },
-  },
-},
-```
-
-For Dioxus multiremote, replace `'tauri:options'` with `'dioxus:options'` and `browserName: 'dioxus'`.
-
-### Per-Worker
-
-When `maxInstances > 1`, the service automatically spawns a separate driver per worker:
-
-```typescript
-// wdio.conf.ts
-maxInstances: 3,  // Enables per-worker mode automatically
-capabilities: [{
-  browserName: 'tauri',
-  'tauri:options': {
-    application: appBinaryPath,
-  },
-}],
-```
-
-## Debugging E2E Tests
-
-### Enable Debug Logging
-
-```bash
-pnpm e2e:tauri-basic -- --logLevel debug
-pnpm e2e:electron-builder -- --logLevel debug
-```
-
-### Run Specific Test
-
-```bash
-pnpm wdio wdio.tauri.conf.ts --spec test/tauri/api.spec.ts
-pnpm wdio wdio.dioxus-embedded.conf.ts --spec test/dioxus/api.spec.ts
-```
+The Electron and Tauri suites run through `e2e/scripts/run-matrix.ts`, which reads `FRAMEWORK`, `APP`, `TEST_TYPE`, `DRIVER_PROVIDER` and the other variables defined in `e2e/config/envSchema.ts`. Their `test:e2e:*` scripts set them. Add `WDIO_VERBOSE=true` for WebdriverIO's verbose output, or `WDIO_MATRIX_DEBUG=true` for the runner's own.
 
 ### Common Issues
 
-#### Port Conflicts
+- **The tests hang:** another process may hold the driver's port (4444, or 4445 for Tauri's embedded driver). Find it with `lsof -i :4444` and stop it.
+- **The app isn't found:** build the fixture app. Tauri's binary is in `fixtures/e2e-apps/tauri/target/debug/`, and Dioxus's in `fixtures/e2e-apps/dioxus/target/debug/`.
+- **The Dioxus embedded driver doesn't start:** the bridge is compiled only into debug builds (`#[cfg(debug_assertions)]`), so build the fixture with `cargo build`, not `cargo build --release`.
 
-If tests hang, check for port conflicts:
+## Adding E2E Tests
 
-```bash
-# Check what's using the default port
-lsof -i :4444
-lsof -i :4445  # Dioxus embedded driver default port
-
-# Kill stale processes
-kill -9 <PID>
-```
-
-#### App Not Found
-
-Ensure app is built and path is correct:
-
-```bash
-ls -la fixtures/e2e-apps/tauri/src-tauri/target/debug/
-ls -la fixtures/e2e-apps/dioxus/target/debug/
-```
-
-#### Dioxus Bridge Not Active
-
-The embedded driver only starts when the Dioxus app is built in **debug mode** — the bridge is compiled behind `#[cfg(debug_assertions)]`. Release builds will not expose the WebDriver endpoint. Always use `cargo build` (not `cargo build --release`) for E2E test apps.
-
-#### Linux: No Display
-
-Dioxus (like Tauri) needs a display server on Linux. The E2E configs have WebdriverIO start Xvfb, so install it (`sudo apt-get install -y xvfb`) and run the tests as usual.
-
-#### Protocol Handler Not Registered
-
-For Tauri deep link tests, the protocol handler must be registered. Setup scripts are provided per app:
-
-```bash
-# From root - protocol install runs automatically before E2E tests
-pnpm e2e:tauri-basic
-pnpm e2e:electron-builder
-
-# Run protocol install only
-pnpm protocol-install:tauri
-pnpm protocol-install:electron-builder
-```
-
-Each app has platform-specific setup scripts in `fixtures/e2e-apps/<app>/scripts/` that detect the OS and register the protocol handler. These scripts are idempotent — running them multiple times is safe as they check if the protocol is already registered and skip if so.
-
-For Dioxus deep link testing see [deeplink-testing.md](../packages/dioxus-service/docs/deeplink-testing.md).
-
-## CI Integration
-
-### GitHub Actions
-
-E2E tests run in CI with matrix configuration:
-
-```yaml
-strategy:
-  matrix:
-    os: [ ubuntu-latest, windows-latest, macos-latest ]
-    include:
-      - os: macos-latest
-        arch: x64
-      - os: macos-latest
-        arch: arm64
-```
-
-#### Dioxus CI example
-
-```yaml
-- name: Build Dioxus E2E app
-  run: cargo build
-  working-directory: fixtures/e2e-apps/dioxus
-
-- name: Run Dioxus E2E tests
-  run: pnpm --filter @repo/e2e test:e2e:dioxus-embedded
-```
-
-### Platform-Specific Notes
-
-| Platform | Notes                                                           |
-| -------- | --------------------------------------------------------------- |
-| Windows  | Requires `.cmd` for scripts, Edge driver for WebView2           |
-| macOS    | Universal builds tested separately, may need security overrides |
-| Linux    | Requires WebKitWebDriver for Tauri; Xvfb for Dioxus             |
-
-## Adding New E2E Tests
-
-1. **Create test file** in `e2e/test/<framework>/`
-2. **Add test utilities** in `e2e/lib/` if needed
-3. **Update configuration** if new capabilities needed
-4. **Add to CI** in `.github/workflows/ci.yml`
-5. **Document** in this file
-
-## Best Practices
-
-1. **Isolate tests** - Each test should be independent
-2. **Clean up state** - Reset app state between tests
-3. **Use meaningful selectors** - Prefer `data-testid` attributes
-4. **Avoid flaky patterns** - Use explicit waits, not fixed timeouts
-5. **Log strategically** - Add context for debugging, but avoid spam
-6. **Test user flows** - Focus on real user interactions, not implementation details
+Put the spec in `e2e/test/<framework>/` and shared helpers in `e2e/lib/`. A suite's standard run picks up every spec in that directory, and its variants take theirs from subdirectories such as `multiremote/`. A change to `e2e/lib/` runs every service's E2E in CI.

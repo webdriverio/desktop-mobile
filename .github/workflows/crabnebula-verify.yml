@@ -2,7 +2,7 @@ name: CrabNebula macOS Gate
 
 # Posts the required `CrabNebula / macOS` status that blocks an unverified fork Tauri PR from merging.
 # Runs NO PR code: detect-changes.ts is the trusted base-branch copy and only inspects the PR's changed
-# file list. See CONTRIBUTING.md.
+# file list. See .github/workflows/README.md.
 
 on:
   pull_request_target:

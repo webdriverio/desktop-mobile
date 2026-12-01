@@ -15,7 +15,7 @@ export const ELECTRON_VERSION_NOT_FOUND_ERROR = [
   'Could not determine the Electron version under test.',
   'Install `electron` or `electron-nightly` in the project being tested, or set the `browserVersion`',
   'capability to the Electron version under test, or set `wdio:chromedriverOptions.binary` to a',
-  'Chromedriver you provide. See https://github.com/webdriverio/desktop-mobile/blob/main/packages/electron-service/docs/common-issues.md#could-not-determine-the-electron-version-under-test',
+  'Chromedriver you provide. See https://github.com/webdriverio/desktop-mobile/blob/main/packages/electron-service/docs/troubleshooting.md#could-not-determine-the-electron-version-under-test',
 ].join(' ');
 
 export const CHROMIUM_VERSION_NOT_FOUND_ERROR = [
@@ -24,7 +24,7 @@ export const CHROMIUM_VERSION_NOT_FOUND_ERROR = [
   'version map when the online lookup is unavailable.',
   'Set `wdio:chromedriverOptions.binary` to a matching Chromedriver, or set the `browserVersion`',
   'capability to the Chromium version this Electron build uses.',
-  'See https://github.com/webdriverio/desktop-mobile/blob/main/packages/electron-service/docs/common-issues.md#could-not-determine-the-chromium-version-for-electron-vx',
+  'See https://github.com/webdriverio/desktop-mobile/blob/main/packages/electron-service/docs/troubleshooting.md#could-not-determine-the-chromium-version-for-electron-vx',
 ].join(' ');
 
 export const PKG_NAME_ELECTRON = {

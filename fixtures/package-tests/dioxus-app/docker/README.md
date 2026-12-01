@@ -111,4 +111,4 @@ In CI these are uploaded as the `test-results-dioxus-<distro>-…` artifact.
 
 - [Tauri Docker README](../../tauri-app/docker/README.md) — the sibling harness this one mirrors
 - [Dioxus Service Quick Start](../../../../packages/dioxus-service/docs/quick-start.md#platform-specific-requirements)
-- [Package Tests README](../../README.md)
+- [Test Fixtures](../../../README.md)

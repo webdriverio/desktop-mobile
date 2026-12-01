@@ -1,22 +1,10 @@
 # Browser Mode
 
-Browser mode lets you test your Electron renderer UI in plain Chrome against a running Vite (or webpack) dev server — no Electron binary, no Chromedriver, no CDP bridge. IPC calls are intercepted at the `window.electron.ipcRenderer` JavaScript boundary in the renderer, so you can mock individual channels and assert on call arguments just like in native mode.
+Browser mode tests your Electron renderer in Chrome against a Vite or webpack dev server, without building or launching the app. The service sets `browserName` to `'chrome'`, opens your dev server's URL, and patches the page's `window.electron.ipcRenderer` so you can mock each IPC channel and check the calls it receives, as in native mode.
 
-## Overview
+You don't build the app or start it for each run, and Chrome's DevTools and hot reloading work as usual.
 
-### What Is It?
-
-Browser mode is a **renderer-only test mode**. Your renderer code runs for real in Chrome; the Electron main process is replaced by mocks you define per IPC channel. Same WDIO API, same renderer code path — the only thing that changes is what's on the other end of `ipcRenderer.invoke` / `send` / `sendSync` / `on`.
-
-In normal (`native`) mode the service launches your compiled Electron app, drives it via Chromedriver, and communicates with the main process through a CDP bridge. Browser mode replaces all of that with a standard Chrome session: it sets `browserName` to `'chrome'`, navigates to your dev server URL, and injects a lightweight script that patches `ipcRenderer.invoke`, `send`, and `sendSync` so your IPC calls can be intercepted in tests.
-
-### Why Use It?
-
-- **No build step needed** — point the service at `vite dev` and start testing immediately.
-- **Fast feedback** — no Electron startup, no binary detection, no port negotiation. The in-repo E2E suite of three specs completes in ~22s end-to-end (server start, Chrome launch, three specs), roughly 5× faster than the equivalent native script-app E2E run on the same hardware. CI Linux runner stays under the 30s budget.
-- **Standard browser devtools** — Chrome DevTools and HMR work as normal during development.
-
-### When to Use It
+## When to Use It
 
 Browser mode is the right choice when your tests are renderer-focused: asserting UI state, verifying that components call the correct IPC channels with the right arguments, or checking that the renderer handles mock responses correctly.
 
@@ -33,15 +21,7 @@ For those scenarios use native mode (the default).
 
 ### 1. Start Your Dev Server
 
-Browser mode requires a running dev server. Start it before running your tests:
-
-```bash
-vite dev
-# or
-webpack serve
-```
-
-Or let the service **start and stop it for you** with the optional `devServer` option (see [Auto-managing the dev server](#auto-managing-the-dev-server) below) — then you don't need to start it yourself.
+Browser mode needs your renderer served by a dev server, such as `vite dev` or `webpack serve`. Start it yourself, or have the service start and stop it with the `devServer` option; see [Auto-managing the dev server](#auto-managing-the-dev-server).
 
 ### 2. Configure the Service
 
@@ -91,7 +71,7 @@ By default you start the dev server yourself. The optional `devServer` service o
 // 1. A shell command (the common case)
 devServer: 'pnpm dev'
 
-// 2. An object — command plus cwd/env/timeout, and reuse control
+// 2. An object: the command, plus cwd, env, a timeout and reuse control
 devServer: {
   command: 'pnpm dev',
   cwd: './app',
@@ -100,8 +80,8 @@ devServer: {
   reuseExistingServer: true,   // default: reuse a running server locally, always spawn in CI
 }
 
-// 3. A function — start it programmatically and return how to close it.
-//    No subprocess/quoting/child-kill involved; the returned `url` supplies/overrides devServerUrl.
+// 3. A function that starts the server and returns its URL and how to close it.
+//    The returned `url` takes the place of devServerUrl.
 devServer: async () => {
   const server = await createServer();
   await server.listen();
@@ -114,7 +94,7 @@ Notes:
 - `devServer` is a **service-level** option (one dev server per run) and only applies in browser mode. The service ignores a `devServer` set in a capability.
 - Every capability opens the managed server's URL, in place of its own `devServerUrl`. With the string or object form, set `devServerUrl` in the service options: it is the URL the service waits for.
 - In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanup()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
-- With `reuseExistingServer` (default off in CI, on locally), if `devServerUrl` is already reachable the spawn is skipped — handy when you already have `pnpm dev` running during local iteration.
+- With `reuseExistingServer`, on by default locally and off in CI, the service starts nothing if `devServerUrl` already answers, such as a dev server you left running.
 - The command form spawns in a shell and tears down the whole process tree (so `pnpm dev → vite → esbuild` grandchildren don't orphan); the function form avoids subprocesses entirely.
 - The same option is available on the Tauri, Dioxus, and Electrobun services.
 
@@ -124,10 +104,10 @@ Notes:
 
 When the session starts, the service injects a script into the page that:
 
-1. Creates `window.__wdio_mocks__` — a registry of per-channel mock functions.
+1. Creates `window.__wdio_mocks__`, which holds a mock function per channel.
 2. Patches `window.electron.ipcRenderer.invoke` to look up `window.__wdio_mocks__[channel]` and call it; throws if the channel has no registered mock.
 3. Patches `send` and `sendSync` to throw immediately for unmocked channels.
-4. Replaces `on`, `once`, `removeListener`, `off`, `removeAllListeners`, and `addListener` with a real in-page listener registry — see [Events](#events) below.
+4. Replaces `on`, `once`, `removeListener`, `off`, `removeAllListeners`, and `addListener` with a listener registry in the page; see [Events](#events).
 
 The injection script runs again after every `browser.url()` navigation because a page load wipes `window` state.
 
@@ -183,7 +163,7 @@ await mockGetUser.mockResolvedValue({ id: 0, name: 'Default' });
 
 ### Restoring a Mock
 
-`mockRestore()` deregisters the channel from `window.__wdio_mocks__`. After restoring, any `ipcRenderer.invoke` call to that channel will throw the "unmocked channel" error.
+In browser mode there's no real handler to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the channel stays mocked.
 
 ```ts
 await mockGetUser.mockRestore();
@@ -197,7 +177,7 @@ await mockGetUser.mockRestore();
 
 The injection script:
 
-1. Maintains `window.__wdio_electron_listeners__` — a per-channel registry of `{ id, fn, once }` entries.
+1. Keeps `window.__wdio_electron_listeners__`, the listeners registered on each channel.
 2. Replaces `ipcRenderer.on` / `addListener` / `once` with implementations that push into the registry and return `ipcRenderer` (chainable, matching Electron's API).
 3. Replaces `ipcRenderer.removeListener` / `off` / `removeAllListeners` with implementations that mutate the registry.
 4. Exposes a `window.__wdio_emit_electron_event__(channel, ...args)` helper that dispatches a synthetic `IpcRendererEvent` (`{ ports: [], sender: ipcRenderer, senderId: 0 }`) plus the trailing args to every registered listener for that channel.
@@ -215,7 +195,7 @@ await browser.electron.emitEvent('did-update-info', { status: 'ready' });
 await expect($('#status')).toHaveText('ready');
 ```
 
-`browser.electron.emitEvent()` is mode-agnostic — the same line works in native mode (where it routes through `BrowserWindow.getFocusedWindow()?.webContents.send(channel, ...args)` and reaches the actual renderer) and in browser mode (where it routes through the in-page registry).
+The same `browser.electron.emitEvent()` call works in both modes. In native mode, it sends the event from the main process to the focused window, or the first window if none is focused. In browser mode, it calls the listeners in the in-page registry. See [`emitEvent()`](./api-reference.md#emitevent).
 
 ### `once()` Semantics
 
@@ -233,7 +213,7 @@ await browser.electron.emitEvent('one-shot');
 
 ### Differences from Native Electron
 
-- **`removeAllListeners()` with no argument clears every channel.** Electron documents the signature as `removeAllListeners(channel)` — a single channel string. In browser mode the zero-argument form is also accepted and wipes the full registry, matching Node `EventEmitter#removeAllListeners()` semantics. Convenient as a test-side reset; pass an explicit channel name if you want native-compatible scope.
+- **`removeAllListeners()` with no argument clears every channel.** Electron documents only `removeAllListeners(channel)`. Browser mode also accepts no argument and clears every channel, as Node's `EventEmitter` does. Pass a channel to behave as Electron does.
 - **The synthetic `IpcRendererEvent` is minimal.** `event.ports` is always an empty array and `event.senderId` is always `0`. Tests that rely on rich event metadata (port transfer, IPC bridging) will need native mode.
 - **Errors thrown inside a listener do not abort sibling listeners.** They're swallowed so one bad handler can't block the rest. If you need to assert on listener errors, throw a sentinel and catch it outside the listener.
 - **Listeners are wiped on navigation.** `browser.url()` rebuilds the registry. Subscriptions created before navigation will not fire afterwards. This matches the native-mode behaviour after a renderer reload.
@@ -291,29 +271,27 @@ it('re-registers a mock after navigation', async () => {
 
 ### Timing Caveat
 
-The injection script runs after `browser.url()` resolves (document `readyState` is `complete`). Any `ipcRenderer.invoke` calls your app makes during module-level initialization — before the first `DOMContentLoaded` — happen before the script is injected and will not be intercepted.
-
-**Workaround:** Create a Vite plugin that imports the injection script as a top-level module in your dev build, so it runs before any app code.
+The service patches `ipcRenderer` once the page has loaded, after `browser.url()` resolves. Calls your app makes before then, while its modules load or in `DOMContentLoaded` and `load` handlers, go to the real `ipcRenderer` and miss your mocks ([#1172](https://github.com/webdriverio/desktop-mobile/issues/1172)). Make those calls from a user action, or test them in native mode.
 
 ## Limitations
 
-| Feature                                             | Browser Mode                                                                                                                                                                                                                                          |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browser.electron.execute()`                        | Throws — no main process                                                                                                                                                                                                                              |
-| `browser.electron.mockAll()`                        | Throws — mock channels individually                                                                                                                                                                                                                   |
-| `browser.electron.triggerDeeplink()`                | Throws — no Electron process                                                                                                                                                                                                                          |
-| `browser.electron.mock(apiName, funcName)`          | Throws — use `mock(channel)` instead                                                                                                                                                                                                                  |
-| `browser.electron.windowHandle`                     | Not meaningful — standard Chrome window handle                                                                                                                                                                                                        |
-| `nodeIntegration: true` preloads (no contextBridge) | Unsupported — the browser page has no `require()`. The injection creates a synthetic `window.electron.ipcRenderer` that won't match a preload that exposes a custom API shape via `nodeIntegration`. Use `contextBridge.exposeInMainWorld()` instead. |
-| Automatic window focus management                   | Disabled — standard browser window switching applies                                                                                                                                                                                                  |
-| `mock.withImplementation()`                         | Serialised to browser page — see below                                                                                                                                                                                                                |
+| Feature                                             | Browser Mode                                                                                                                                                                                                                                         |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser.electron.execute()`                        | Throws: there's no main process                                                                                                                                                                                                                      |
+| `browser.electron.mockAll()`                        | Throws: mock each channel instead                                                                                                                                                                                                                    |
+| `browser.electron.triggerDeeplink()`                | Throws: there's no app to receive it                                                                                                                                                                                                                 |
+| `browser.electron.mock(apiName, funcName)`          | Throws: use `mock(channel)` instead                                                                                                                                                                                                                  |
+| `browser.electron.windowHandle`                     | Chrome's own window handle                                                                                                                                                                                                                           |
+| `nodeIntegration: true` preloads (no contextBridge) | Unsupported: the page has no `require()`.         The injection creates a synthetic `window.electron.ipcRenderer` that won't match a preload that exposes a custom API shape via `nodeIntegration`. Use `contextBridge.exposeInMainWorld()` instead. |
+| Automatic window focus management                   | Off: switch windows yourself                                                                                                                                                                                                                         |
+| `mock.withImplementation()`                         | Runs in the page; see below                                                                                                                                                                                                                          |
 
 ### `withImplementation` in browser mode
 
 `mock.withImplementation(implFn, callbackFn)` serialises **both** functions via `.toString()` and runs them inside the browser page. This means:
 
 - The `callbackFn` runs in the browser page, **not** in the Node.js test-runner process. It gets no `electron` argument, so call the mocked channel through `window.electron.ipcRenderer`.
-- It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs (`fs`, `path`, etc.) — those symbols do not exist in the page context.
+- It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
 For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockRestore` instead:
@@ -360,7 +338,7 @@ export const config = {
 You can also set `mode: 'browser'` in each instance's `wdio:electronServiceOptions` instead of the service options. Every Electron instance must use the same mode.
 
 ```ts
-// In tests — each instance mocks independently
+// In a test, each instance has its own mocks
 const mock1 = await browser.getInstance('app1').electron.mock('get-user-data');
 const mock2 = await browser.getInstance('app2').electron.mock('get-user-data');
 
@@ -376,7 +354,7 @@ Per-instance `devServerUrl` is used for the initial navigation only. Once tests 
 await browser.getInstance('app1').url('http://localhost:5173/admin');
 ```
 
-`browser.electron.mock()` is unsupported on the root multiremote browser — call it on a specific instance instead. The service throws a clear error if you do otherwise.
+`browser.electron.mock()` throws on the multiremote root; call it on an instance.
 
 ## Troubleshooting
 
@@ -384,9 +362,9 @@ await browser.getInstance('app1').url('http://localhost:5173/admin');
 
 Your renderer called `ipcRenderer.invoke(channel)` (or `send`/`sendSync`) before a mock was registered for that channel. Call `browser.electron.mock(channel)` before the code path that triggers the IPC call.
 
-### Mock returns `undefined` after navigation
+### `"unmocked Electron IPC channel"` after navigation
 
-The browser-side mock was wiped by the navigation. Call `browser.electron.mock(channel)` again to re-register it and re-apply any implementation you need.
+Navigating empties the page's mocks. Call `browser.electron.mock(channel)` again to register the mock in the page, and set its implementation again.
 
 ### App IPC during startup is not intercepted
 
@@ -396,6 +374,6 @@ The injection script runs after page load. If your app invokes IPC during module
 
 If your preload uses `nodeIntegration: true` without `contextBridge.exposeInMainWorld()`, browser mode cannot intercept IPC. The injection assumes a contextBridge-shaped `window.electron.ipcRenderer`. Migrate to contextBridge (see [Electron Context Isolation](https://www.electronjs.org/docs/latest/tutorial/context-isolation)) or use native mode for this test suite.
 
-### Dev server not running
+### "Dev server not reachable at …"
 
-The service throws a `SevereServiceError` if `devServerUrl` is missing or not a valid URL. A connection-refused error from Chrome means the dev server is not running — start it before launching the test suite.
+The service checks each `devServerUrl` before the tests start, and stops the run if one is missing, isn't a valid URL, or doesn't answer. Start the dev server, or let the service start it with `devServer`.

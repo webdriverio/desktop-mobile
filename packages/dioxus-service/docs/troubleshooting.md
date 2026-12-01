@@ -13,7 +13,7 @@ Solutions for common issues when testing Dioxus applications with WebdriverIO.
 ```toml
 # Cargo.toml
 [dependencies]
-wdio-dioxus = "1"
+wdio-dioxus = "2"
 ```
 
 **Check 2: `install()` called in `main.rs`**
@@ -60,57 +60,9 @@ The app was built with `cargo build`. Files loaded with `asset!()` are only bund
 
 ## Application Issues
 
-### "Application not found at path"
+### "Failed to spawn Dioxus app"
 
-The Dioxus app binary cannot be found.
-
-**Solution 1: Verify Binary Exists**
-
-```bash
-ls -la target/dx/my_app/debug/linux/app/my_app                      # Linux
-ls -la target/dx/my_app/debug/macos/MyApp.app/Contents/MacOS/my_app  # macOS
-dir target\dx\my_app\debug\windows\app\my_app.exe                   # Windows
-```
-
-**Solution 2: Build the Application**
-
-```bash
-dx build --desktop  # Debug build (driver and bridge active)
-```
-
-`dx` prints the bundle path when the build finishes.
-
-**Solution 3: Use Correct Path**
-
-```typescript
-services: [
-  [
-    '@wdio/dioxus-service',
-    {
-      appBinaryPath: './target/dx/my_app/debug/linux/app/my_app', // Linux
-      // or
-      appBinaryPath: './target/dx/my_app/debug/macos/MyApp.app/Contents/MacOS/my_app', // macOS
-      // or
-      appBinaryPath: './target/dx/my_app/debug/windows/app/my_app.exe', // Windows
-    },
-  ],
-];
-```
-
-**Solution 4: Use Absolute Path**
-
-```typescript
-import path from 'path';
-
-services: [
-  [
-    '@wdio/dioxus-service',
-    {
-      appBinaryPath: path.resolve('./target/dx/my_app/debug/linux/app/my_app'),
-    },
-  ],
-];
-```
+The service couldn't start the binary at `appBinaryPath` or `dioxus:options.application`. Build the app with `dx build --desktop`, which prints the binary's path, and point the option at it. [App Setup](./app-setup.md#step-3-build-in-debug-mode) lists the path on each platform. A relative path is resolved from the directory you run `wdio` in, so use an absolute one, such as `path.resolve(...)`, if you run it from elsewhere.
 
 ### Debug vs. Release Build Mismatch
 
@@ -118,44 +70,22 @@ The driver and bridge are only compiled into debug builds. If you point `appBina
 
 Always use `dx build --desktop` (without `--release`) for testing.
 
-### Commands Timing Out
+### The App Takes Too Long to Start
 
-**Solution 1: Increase Start Timeout**
+The service waits up to `startTimeout`, 60 seconds by default, for the app's WebDriver server to be ready. On a slow machine, raise it:
 
 ```typescript
-services: [
-  [
-    '@wdio/dioxus-service',
-    {
-      startTimeout: 60000, // Allow more time for app to start
-    },
-  ],
-];
+services: [['@wdio/dioxus-service', { startTimeout: 120000 }]],
 ```
 
-**Solution 2: Increase Status Poll Timeout**
+### An Element Isn't Ready Yet
 
-For slow CI environments:
-
-```typescript
-services: [
-  [
-    '@wdio/dioxus-service',
-    {
-      statusPollTimeout: 5000, // Default: 2000
-    },
-  ],
-];
-```
-
-**Solution 3: Wait for App to Be Ready**
+Wait for an element before you use it:
 
 ```typescript
-it('should wait for app', async () => {
-  await browser.pause(1000);
-  const element = await browser.$('button');
-  expect(element).toBeDefined();
-});
+const button = await browser.$('button');
+await button.waitForDisplayed({ timeout: 10000 });
+await button.click();
 ```
 
 ---
@@ -231,12 +161,6 @@ The app has no display: see [Linux Without a Display](./quick-start.md#linux-wit
    - Ensure `dx build --desktop` (not `dx build --desktop --release`) is run in CI
    - Verify the binary path in `wdio.conf.ts` points to the `debug` output, not the `release` one
 
-4. **Environment Variables**
-
-   ```bash
-   APP_BINARY="./target/dx/my_app/debug/linux/app/my_app" npm run test:e2e
-   ```
-
 ### macOS: Commands Stall or Time Out on CI
 
 On a headless macOS runner, WKWebView can suspend the page of a window that isn't visible. The bridge runs its command loop in the page, so commands stall until they time out, usually between specs.
@@ -257,9 +181,9 @@ Dioxus doesn't yet let apps turn this off. [DioxusLabs/dioxus#5587](https://gith
 
 ---
 
-## Debug Mode
+## Debugging
 
-### Enable Debug Logging
+### Capture the App's Logs
 
 ```typescript
 services: [
@@ -277,6 +201,13 @@ services: [
 
 ```bash
 npx wdio run wdio.conf.ts --logLevel debug
+```
+
+The service also logs through the [`debug`](https://github.com/debug-js/debug) package. Set `DEBUG` to see its internal steps, for all areas or only some:
+
+```bash
+DEBUG=wdio-dioxus-service:* npx wdio run wdio.conf.ts
+DEBUG=wdio-dioxus-service:launcher npx wdio run wdio.conf.ts
 ```
 
 ---

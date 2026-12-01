@@ -58,6 +58,14 @@
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | [![@wdio/electrobun-service](https://img.shields.io/badge/@wdio-electrobun--service-ffffff?labelColor=1a1a1a&style=plastic)](https://www.npmjs.com/package/@wdio/electrobun-service) | [![version](https://img.shields.io/npm/v/@wdio/electrobun-service)](https://www.npmjs.com/package/@wdio/electrobun-service) | macOS / Windows / Linux | [![downloads](https://img.shields.io/npm/dw/@wdio/electrobun-service)](https://www.npmjs.com/package/@wdio/electrobun-service) |
 
+## Requirements
+
+- **WebdriverIO:** v9 or v10
+- **Node.js:** LTS versions - 22, 24 or 26
+
+To see exact version ranges, check the `peerDependency` and `engines` values in each service's `package.json`.
+These versions are what you need to run the services. To work on this repo, see [Development](#development).
+
 ## Planned Support
 
 - **Mobile** - Shared Appium base for any native mobile app (plain native, NativeScript, MAUI)
@@ -80,15 +88,17 @@ See [ROADMAP.md](./ROADMAP.md) for detailed sequencing, os support, and timeline
 
 ### Requirements
 
+To contribute, you need:
+
 - Node.js 24 LTS
 - pnpm 12
 
 ### Setup
 
 ```bash
-pnpm install                               # Install dependencies
-pnpm build                                 # Build all packages
-pnpm turbo run test --filter=./packages/*  # Run the packages' tests
+pnpm install  # Install dependencies
+pnpm build    # Build all packages
+pnpm test     # Run the packages' tests
 ```
 
 See [docs/setup.md](./docs/setup.md) for detailed setup instructions and [CONTRIBUTING.md](./CONTRIBUTING.md) for the full command reference.
@@ -101,7 +111,7 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for deta
 
 Monorepo built with **Turborepo**, **pnpm workspaces**, and **TypeScript**. Each service integrates with WebdriverIO's test runner and provides framework-specific automation capabilities.
 
-See [docs/architecture.md](./docs/architecture.md) for detailed architecture documentation and [docs/package-structure.md](./docs/package-structure.md) for package conventions.
+See [docs/architecture/](./docs/architecture/README.md) for how the services fit together, and [package-structure](./docs/architecture/package-structure.md) for package conventions.
 
 ## Documentation
 
@@ -113,11 +123,11 @@ See [docs/architecture.md](./docs/architecture.md) for detailed architecture doc
 | [MAINTENANCE.md](./MAINTENANCE.md)                                                                                                                                                          | Version support and maintenance policy                |
 | [SECURITY.md](./SECURITY.md)                                                                                                                                                                | Security policy and vulnerability reporting           |
 | [docs/setup.md](./docs/setup.md)                                                                                                                                                            | Detailed setup instructions                           |
-| [docs/architecture.md](./docs/architecture.md)                                                                                                                                              | Service architecture overview                         |
+| [docs/architecture/](./docs/architecture/README.md)                                                                                                                                         | Service architecture overview and shared patterns     |
+| [docs/releasing.md](./docs/releasing.md)                                                                                                                                                    | How packages are versioned and released               |
 | [docs/e2e-testing.md](./docs/e2e-testing.md)                                                                                                                                                | E2E testing guide                                     |
 | [Electron browser mode](./packages/electron-service/docs/browser-mode.md), [Tauri](./packages/tauri-service/docs/browser-mode.md), [Dioxus](./packages/dioxus-service/docs/browser-mode.md) | Browser-only test mode guides                         |
 | [docs/visual-testing.md](./docs/visual-testing.md)                                                                                                                                          | Visual regression testing with `@wdio/visual-service` |
-| [docs/package-structure.md](./docs/package-structure.md)                                                                                                                                    | Package conventions                                   |
 
 ## License
 
@@ -125,7 +135,7 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 ## Maintenance Policy
 
-> **Note:** This repository does not maintain LTS or backport branches. Only the latest version on `main` receives updates. See [MAINTENANCE.md](./MAINTENANCE.md) for details.
+The current majors support WebdriverIO v9 and v10 until v9 leaves maintenance. There are no maintenance branches: a critical or security fix for the previous major is backported only on request. See [MAINTENANCE.md](./MAINTENANCE.md).
 
 ## Community & Support
 
