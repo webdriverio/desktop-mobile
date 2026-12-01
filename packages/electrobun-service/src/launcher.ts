@@ -68,8 +68,8 @@ export default class ElectrobunLaunchService extends BaseLauncher {
   // Teardown for a service-managed dev server (browser mode). Called from onComplete AND on an
   // onPrepare failure; WDIO does not call onComplete after onPrepare throws. Idempotent.
   #stopDevServer?: () => Promise<void>;
-  /** Resolved app bundle per capability index, set in onPrepare for onWorkerStart. */
-  private resolvedApps: ResolvedElectrobunApp[] = [];
+  /** Resolved app bundles keyed by merged `appBinaryPath`, populated in onPrepare for onWorkerStart. */
+  private resolvedAppsByPath = new Map<string | undefined, ResolvedElectrobunApp>();
   /**
    * Spawned apps keyed by worker cid. Torn down per-spec in onWorkerEnd so apps
    * don't accumulate across a run; multiple live CEF instances contend (profile
@@ -186,21 +186,10 @@ export default class ElectrobunLaunchService extends BaseLauncher {
     // so the loop can pin msedgedriver to it.
     const webview2Version = process.platform === 'win32' ? detectWebView2RuntimeVersion() : undefined;
     let warnedNoWebView2Version = false;
-    this.resolvedApps = [];
+    this.resolvedAppsByPath.clear();
     for (const cap of capsList) {
       const instanceOptions = mergeServiceOptions(this.options, getServiceOptionsFromCapability(cap));
-      const app = resolveElectrobunApp(instanceOptions.appBinaryPath);
-      const transport = resolveTransport(app);
-      if (!transport) {
-        // e.g. a CEF-built bundle on Windows; CEF serves no /json there.
-        throw nativeRendererUnsupportedPlatform(process.platform, app.renderer);
-      }
-      // CEF needs the framework/renderer check; WebView2 (Chromium) always serves /json
-      // once the launcher injects --remote-debugging-port, so there's nothing to verify.
-      if (transport === 'cef') {
-        verifyCefRenderer(app);
-      }
-      this.resolvedApps.push(app);
+      const { app, transport } = this.resolveAndVerifyApp(instanceOptions.appBinaryPath);
       if (transport === 'webkitgtk') {
         // W3C static caps (hostname/port are set per worker in onWorkerStart):
         //  - delete browserName (else WDIO tries to provision a Chromium driver);
@@ -242,7 +231,7 @@ export default class ElectrobunLaunchService extends BaseLauncher {
     }
 
     // Resolve WebKitWebDriver once so a missing driver fails fast, before any worker starts.
-    if (this.resolvedApps.some((app) => resolveTransport(app) === 'webkitgtk')) {
+    if (Array.from(this.resolvedAppsByPath.values()).some((app) => resolveTransport(app) === 'webkitgtk')) {
       this.webkitDriverPath = getWebKitWebDriverPath();
       if (!this.webkitDriverPath) {
         throw webKitWebDriverNotFound();
@@ -250,7 +239,26 @@ export default class ElectrobunLaunchService extends BaseLauncher {
       log.debug(`Using WebKitWebDriver at ${this.webkitDriverPath}`);
     }
 
-    log.info(`Native mode prepared ${this.resolvedApps.length} Electrobun app(s)`);
+    log.info(`Native mode prepared ${capsList.length} Electrobun app(s)`);
+  }
+
+  private resolveAndVerifyApp(appBinaryPath: string | undefined): {
+    app: ResolvedElectrobunApp;
+    transport: NonNullable<ReturnType<typeof resolveTransport>>;
+  } {
+    const app = resolveElectrobunApp(appBinaryPath);
+    const transport = resolveTransport(app);
+    if (!transport) {
+      // e.g. a CEF-built bundle on Windows; CEF serves no /json there.
+      throw nativeRendererUnsupportedPlatform(process.platform, app.renderer);
+    }
+    // CEF needs the framework/renderer check; WebView2 (Chromium) always serves /json
+    // once the launcher injects --remote-debugging-port, so there's nothing to verify.
+    if (transport === 'cef') {
+      verifyCefRenderer(app);
+    }
+    this.resolvedAppsByPath.set(appBinaryPath, app);
+    return { app, transport };
   }
 
   async onWorkerStart(
@@ -273,23 +281,29 @@ export default class ElectrobunLaunchService extends BaseLauncher {
     const capsList = normaliseInstanceCaps(capabilities);
     const workerApps: ElectrobunAppProcess[] = [];
 
+    if (this.resolvedAppsByPath.size === 0 && capsList.length > 0) {
+      throw new SevereServiceError(
+        `Worker ${cid}: no resolved Electrobun app for capability 0. ` +
+          'onPrepare must run before onWorkerStart in native mode.',
+      );
+    }
+
     for (let i = 0; i < capsList.length; i++) {
       const { caps: cap, connectionTarget } = capsList[i];
-      // The resolved bundle is a shared template: one resolved app safely drives any number of
-      // parallel workers.
-      const app = this.resolvedApps[i] ?? this.resolvedApps[0];
-      if (!app) {
-        throw new SevereServiceError(
-          `Worker ${cid}: no resolved Electrobun app for capability ${i}. ` +
-            'onPrepare must run before onWorkerStart in native mode.',
-        );
-      }
-
       const instanceOptions = mergeServiceOptions(this.options, getServiceOptionsFromCapability(cap));
+      const app =
+        this.resolvedAppsByPath.get(instanceOptions.appBinaryPath) ??
+        this.resolveAndVerifyApp(instanceOptions.appBinaryPath).app;
       const port = await this.portManager.allocatePort(this.options.remoteDebuggingPort ?? DEFAULT_DEBUG_PORT_BASE);
 
       // W3C: the driver launches the app; no app spawn / CDP wait here (unlike the CDP path).
       if (resolveTransport(app) === 'webkitgtk') {
+        if (!this.webkitDriverPath) {
+          this.webkitDriverPath = getWebKitWebDriverPath();
+          if (!this.webkitDriverPath) {
+            throw webKitWebDriverNotFound();
+          }
+        }
         // Clone per instance: the worker's teardown reap is scoped to the bundle path, so a shared
         // bundle would cross-kill sibling instances on teardown.
         // See https://github.com/webdriverio/desktop-mobile/issues/633

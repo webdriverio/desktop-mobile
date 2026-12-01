@@ -85,13 +85,16 @@ export default class ElectrobunWorkerService {
     );
 
     let attached = false;
+    let sawBrowserMode = false;
     await forEachInstance(
       browser,
       (instance, context) => {
         // Browser mode runs the frontend in plain Chrome, with no CDP side-channel or in-app target to attach to.
         // Keyed on `mode`, as the launcher is, so a stray devServerUrl can't skip a native launch's attach.
         if (this.instanceOptions(context).mode === 'browser') {
+          sawBrowserMode = true;
           log.info('Browser mode — skipping CDP bridge attach');
+          installBrowserModeApi(instance);
           return this.openDevServer(instance, context.name, context.caps);
         }
         attached = true;
@@ -99,9 +102,12 @@ export default class ElectrobunWorkerService {
       },
       capabilities,
     );
-    if (attached && isMultiremote(browser)) {
-      // In browser mode no instance attached, so there's no per-instance API for the root's stub to point at
-      installRootMultiremoteGuard(browser);
+    if (isMultiremote(browser)) {
+      if (attached) {
+        installRootMultiremoteGuard(browser);
+      } else if (sawBrowserMode) {
+        installBrowserModeApi(browser);
+      }
     }
   }
 
@@ -338,6 +344,45 @@ function installRootMultiremoteGuard(mrBrowser: WebdriverIO.MultiRemoteBrowser):
     };
   }
   (mrBrowser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = guard as unknown as ElectrobunServiceAPI;
+}
+
+const BROWSER_MODE_MESSAGES: Record<keyof ElectrobunServiceAPI, string> = {
+  execute: 'browser.electrobun.execute() is not supported in browser mode. Use browser.execute() for frontend code.',
+  switchWindow:
+    'browser.electrobun.switchWindow() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+  listWindows:
+    'browser.electrobun.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+  mock: 'browser.electrobun.mock() is not supported in browser mode.',
+  isMockFunction: 'browser.electrobun.isMockFunction() is not supported in browser mode.',
+  clearAllMocks: 'browser.electrobun.clearAllMocks() is not supported in browser mode.',
+  resetAllMocks: 'browser.electrobun.resetAllMocks() is not supported in browser mode.',
+  restoreAllMocks: 'browser.electrobun.restoreAllMocks() is not supported in browser mode.',
+  triggerDeeplink: 'browser.electrobun.triggerDeeplink() is not supported in browser mode.',
+};
+
+/**
+ * Install a browser-mode `browser.electrobun.*` surface whose methods throw guided
+ * errors instead of leaving `browser.electrobun` undefined. Matches Electron/Tauri.
+ */
+function installBrowserModeApi(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser): void {
+  const rejectWith = (method: keyof ElectrobunServiceAPI) => async (): Promise<never> => {
+    throw new Error(BROWSER_MODE_MESSAGES[method]);
+  };
+  const electrobun: ElectrobunServiceAPI = {
+    execute: rejectWith('execute'),
+    switchWindow: rejectWith('switchWindow'),
+    listWindows: rejectWith('listWindows'),
+    mock: rejectWith('mock'),
+    isMockFunction: (() => {
+      throw new Error(BROWSER_MODE_MESSAGES.isMockFunction);
+    }) as unknown as ElectrobunServiceAPI['isMockFunction'],
+    clearAllMocks: rejectWith('clearAllMocks'),
+    resetAllMocks: rejectWith('resetAllMocks'),
+    restoreAllMocks: rejectWith('restoreAllMocks'),
+    triggerDeeplink: rejectWith('triggerDeeplink'),
+  };
+  (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
+  log.debug('Installed browser-mode browser.electrobun.* guard');
 }
 
 /**
