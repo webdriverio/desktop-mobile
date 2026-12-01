@@ -127,57 +127,20 @@ export const config = {
 
 ### TypeError: logger is not a function
 
-> Applies to v10 and earlier. v11 no longer exports `browser` from `@wdio/electron-service`, so import it from `@wdio/globals` at the top of the spec. The workaround below doesn't compile on v11.
-
-In v10 and earlier, this error occurs when importing the re-exported `browser` object directly at the top level of test files:
+This only happens on v10 and earlier. Importing `browser` from `@wdio/electron-service` at the top of a spec loaded the service before WebdriverIO had initialized it, so its logger wasn't ready:
 
 ```typescript
-// ❌ This may cause "TypeError: logger is not a function"
+// ❌ May throw "TypeError: logger is not a function" on v10
 import { browser } from '@wdio/electron-service';
-
-describe('My Tests', () => {
-  it('should work', async () => {
-    await browser.electron.execute(/* ... */);
-  });
-});
 ```
 
-The service's internal logger and other dependencies aren't fully initialized when the browser object is imported during the test file loading phase, before WebDriverIO services have completed their initialization.
-
-The solution is to use dynamic import within a `before` hook to ensure the service is fully initialized:
+v11 doesn't export `browser`, so import it from `@wdio/globals` instead:
 
 ```typescript
-// ✅ v10 and earlier: dynamic import in a before hook
-import type { Mock } from '@vitest/spy';
-import { $, expect } from '@wdio/globals';
-import type { browser as WdioBrowser } from '@wdio/electron-service';
-
-let browser: typeof WdioBrowser;
-
-describe('My Tests', () => {
-  before(async () => {
-    ({ browser } = await import('@wdio/electron-service'));
-  });
-
-  it('should work', async () => {
-    await browser.electron.execute(/* ... */);
-  });
-});
+import { browser } from '@wdio/globals';
 ```
 
-**Note for Service Contributors:** If you're working within the desktop-mobile repository itself, you can use pnpm overrides to link to the workspace version:
-
-```json
-{
-  "pnpm": {
-    "overrides": {
-      "@wdio/electron-service": "workspace:*"
-    }
-  }
-}
-```
-
-This allows direct imports to work reliably within the service's own repository, but this approach only applies when developing the service itself.
+On v10, import it in a `before` hook: `({ browser } = await import('@wdio/electron-service'))`.
 
 ## Debug Logging
 
