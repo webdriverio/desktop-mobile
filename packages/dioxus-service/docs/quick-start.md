@@ -114,15 +114,7 @@ dx build --desktop
 dx build --desktop --release
 ```
 
-Build with `dx` rather than `cargo build`. `dx` bundles the files your app loads with `asset!()`; a plain `cargo build` binary can't resolve those paths, so stylesheets, images and fonts fail to load during tests. If your app doesn't use `asset!()`, `cargo build` also works, and the binary is at `target/debug/my_app`.
-
-`dx` prints the bundle path when the build finishes. The debug binary is at:
-
-| Platform | Binary path                                                    |
-| -------- | -------------------------------------------------------------- |
-| macOS    | `target/dx/my_app/debug/macos/MyApp.app/Contents/MacOS/my_app` |
-| Linux    | `target/dx/my_app/debug/linux/app/my_app`                      |
-| Windows  | `target\dx\my_app\debug\windows\app\my_app.exe`                |
+Build with `dx` rather than `cargo build`: `dx` bundles the files your app loads with `asset!()`, which a plain `cargo build` binary can't load. `dx` prints the binary's path when the build finishes, and the configuration below lists it for each platform.
 
 ## WebdriverIO Installation
 
@@ -191,15 +183,9 @@ describe('My Dioxus App', () => {
     expect(await heading.getText()).toBe('Hello, Dioxus!');
   });
 
-  it('should execute Dioxus commands', async () => {
-    const mock = await browser.dioxus.mock('get_platform_info');
-    await mock.mockReturnValue({ platform: 'linux', arch: 'x86_64' });
-
-    const result = await browser.dioxus.execute(({ invoke }) => {
-      return invoke('get_platform_info');
-    });
-
-    expect(result).toHaveProperty('platform');
+  it('should run JavaScript in the app', async () => {
+    const heading = await browser.dioxus.execute(() => document.querySelector('h1')?.textContent);
+    expect(heading).toBe('Hello, Dioxus!');
   });
 
   it('should mock Dioxus commands', async () => {
@@ -237,85 +223,36 @@ npx wdio run wdio.conf.ts --logLevel debug
 
 ## Troubleshooting
 
-### "Embedded WebDriver server did not become ready" or "Bridge not available"
-
-`wdio-dioxus` is not wired into your app. Make sure:
-
-1. Add to `[dependencies]` in `Cargo.toml`:
-
-   ```toml
-   wdio-dioxus = "2"
-   ```
-
-2. Call `wdio_dioxus::install(config)` in `main.rs` inside a `#[cfg(debug_assertions)]` block. If your app sets its own `with_on_window` callback, call `wdio_dioxus::on_window` from it (see [App Setup](./app-setup.md#apps-with-their-own-window-callback)).
-
-3. Build in debug mode (`dx build --desktop`, not `dx build --desktop --release`).
-
-### Styles or images are missing during tests
-
-The app was built with `cargo build`, which doesn't bundle the files loaded with `asset!()`. Build with `dx build --desktop` and point `dioxus:options.application` at the `dx` output (see [Building the Dioxus App](#building-the-dioxus-app)).
-
-### "Application not found at path"
-
-The `appBinaryPath` or `dioxus:options.application` is wrong. Verify:
-
-1. You built the app: `dx build --desktop`
-2. The path exists: `dx` prints it when the build finishes (see [Building the Dioxus App](#building-the-dioxus-app))
-3. Update the path in `wdio.conf.ts` if needed
+If the service can't connect to the app, or its styles and images are missing, see [Troubleshooting](./troubleshooting.md).
 
 ## Next Steps
 
 1. **Add more tests** - See [Usage Examples](./usage-examples.md) for patterns
-2. **Advanced features** - Read about [Mocking](./api-reference.md#browserdioxusmockcommand) and [Log Forwarding](./log-forwarding.md)
+2. **Mock commands and capture logs** - See [Mocking](./api-reference.md#browserdioxusmockcommand) and [Log Forwarding](./log-forwarding.md)
 3. **Configure the service** - See [Configuration](./configuration.md) for all options
 4. **Debug issues** - Check [Troubleshooting](./troubleshooting.md)
 
 ## Common Patterns
 
-### Test Custom Dioxus Commands
-
-```typescript
-it('should call custom commands', async () => {
-  const result = await browser.dioxus.execute(({ invoke }) => {
-    return invoke('my_custom_command', { param: 'value' });
-  });
-
-  expect(result).toBeDefined();
-});
-```
-
-### Capture Logs
-
-Enable log capture in `wdio.conf.ts`:
-
-```typescript
-services: [['@wdio/dioxus-service', {
-  captureBackendLogs: true,
-  captureFrontendLogs: true,
-  backendLogLevel: 'debug',
-  frontendLogLevel: 'debug',
-}]],
-```
-
 ### Multiremote Testing
 
-Run multiple instances of your app:
+Name each instance to drive two copies of your app in one test, through `browser.getInstance('app1')` and `browser.getInstance('app2')`:
 
 ```typescript
-capabilities: [
-  {
-    browserName: 'dioxus',
-    'dioxus:options': {
-      application: appPaths[process.platform],
+capabilities: {
+  app1: {
+    capabilities: {
+      browserName: 'dioxus',
+      'dioxus:options': { application: appPaths[process.platform] },
     },
   },
-  {
-    browserName: 'dioxus',
-    'dioxus:options': {
-      application: appPaths[process.platform],
+  app2: {
+    capabilities: {
+      browserName: 'dioxus',
+      'dioxus:options': { application: appPaths[process.platform] },
     },
   },
-],
+},
 ```
 
 ### CI/CD Integration

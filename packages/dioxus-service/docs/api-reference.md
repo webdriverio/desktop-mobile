@@ -494,6 +494,6 @@ The package exports the `DioxusCapabilities`, `DioxusServiceOptions`, `DioxusSer
 
 ## Notes
 
-- Every `browser.dioxus.*` method needs the bridge, which `wdio_dioxus::install(config)` installs in the app. See [App Setup](./app-setup.md).
+- Every `browser.dioxus.*` method except `triggerDeeplink` needs the bridge, which `wdio_dioxus::install(config)` installs in the app. See [App Setup](./app-setup.md).
 - `triggerDeeplink` needs the app to register its custom URL scheme. See [Deeplink Testing](./deeplink-testing.md).
 - The Dioxus service has no `emitEvent` yet.

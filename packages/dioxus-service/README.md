@@ -4,21 +4,16 @@
 [![Version](https://img.shields.io/npm/v/@wdio/dioxus-service?color=28a745&labelColor=1a1a1a)](https://www.npmjs.com/package/@wdio/dioxus-service)
 [![Downloads](https://img.shields.io/npm/dw/@wdio/dioxus-service?color=6f42c1&labelColor=1a1a1a)](https://www.npmjs.com/package/@wdio/dioxus-service)
 
-WebdriverIO service for testing Dioxus desktop applications on Windows, Linux, and macOS.
-
-Enables cross-platform E2E testing of Dioxus apps via the extensive WebdriverIO ecosystem.
+WebdriverIO service for testing Dioxus desktop apps on Windows, Linux and macOS.
 
 ## Features
 
-- 🚗 WebDriver server built into your app — no separate driver to install on any platform
-- 📦 Automatic Dioxus binary path detection
-- 🌐 Cross-platform support (Windows, Linux, macOS)
-- 🔗 Full Dioxus API access via `browser.dioxus.execute()`
-- 🧩 Mocking support for Dioxus `invoke` commands
-- 📊 Backend and frontend log capture
-- 🖥️ Multiremote testing support
-- 🏃 Per-worker driver spawning for parallel testing
-- 🌍 Browser mode — test the Dioxus frontend in plain Chrome against a dev server, no binary or driver required
+- A WebDriver server built into your app, so there's no driver to install
+- `browser.dioxus.execute()`, to run JavaScript in the app with access to its `invoke` commands
+- Mocking of `invoke` commands
+- Backend and frontend log capture
+- Multiremote, and one app per worker for parallel runs
+- Browser mode, to test the frontend in Chrome against a dev server, without building the app
 
 ## Installation
 
@@ -85,13 +80,7 @@ See [Configuration Reference](./docs/configuration.md) for all options.
 
 ## Platform Support
 
-| Platform    | Supported |
-| ----------- | --------- |
-| **Windows** | ✅ Yes    |
-| **Linux**   | ✅ Yes    |
-| **macOS**   | ✅ Yes    |
-
-The WebDriver server runs inside your app, so there's no driver to install. The [Quick Start](./docs/quick-start.md#platform-specific-requirements) lists each platform's requirements.
+The service supports Windows, Linux and macOS. The [Quick Start](./docs/quick-start.md#platform-specific-requirements) lists each platform's requirements.
 
 ## Example Projects
 
@@ -99,11 +88,9 @@ Check out the E2E test fixtures in the [desktop-mobile repository](https://githu
 
 ## Support
 
-Having trouble? Here are some resources:
-
-1. **[Troubleshooting Guide](./docs/troubleshooting.md)** - Solutions for common issues
-2. **[GitHub Issues](https://github.com/webdriverio/desktop-mobile/issues)** - Bug reports and feature requests
-3. **[WebdriverIO Forum](https://github.com/webdriverio/webdriverio/discussions)** - General community help and discussions
+- [Troubleshooting](./docs/troubleshooting.md) covers common issues.
+- Report bugs and request features in [GitHub Issues](https://github.com/webdriverio/desktop-mobile/issues).
+- Ask questions in [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions).
 
 ## Contributing
 

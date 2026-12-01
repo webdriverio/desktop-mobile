@@ -23,16 +23,6 @@ describe('Dioxus App Interactions', () => {
     const text = await result.getText();
     expect(text).toBe('Success!');
   });
-
-  it('should handle multiple elements', async () => {
-    const buttons = await browser.$$('button');
-    expect(buttons).toHaveLength(5);
-
-    for (const button of buttons) {
-      const text = await button.getText();
-      console.log('Button text:', text);
-    }
-  });
 });
 ```
 
@@ -53,8 +43,8 @@ describe('Dioxus API Access', () => {
 
   it('should use async operations', async () => {
     const data = await browser.dioxus.execute(async ({ invoke }) => {
-      const user = await invoke('get_user');
-      const permissions = await invoke('get_user_permissions', { userId: (user as any).id });
+      const user = await invoke<{ id: number }>('get_user');
+      const permissions = await invoke('get_user_permissions', { userId: user.id });
       return { user, permissions };
     });
 
@@ -69,14 +59,12 @@ describe('Dioxus API Access', () => {
     expect(result.received).toBe('test_user');
   });
 
-  it('should handle errors', async () => {
-    try {
-      await browser.dioxus.execute(() => {
+  it('should reject when the script throws', async () => {
+    await expect(
+      browser.dioxus.execute(() => {
         throw new Error('Test error');
-      });
-    } catch (error) {
-      expect(error.message).toContain('Test error');
-    }
+      }),
+    ).rejects.toThrow('Test error');
   });
 });
 ```
@@ -119,20 +107,14 @@ describe('Command Mocking', () => {
     });
 
     await mock.update();
-    expect(mock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(mock).toHaveBeenCalledTimes(2);
   });
 
   it('should handle errors in mocks', async () => {
     const mock = await browser.dioxus.mock('risky_operation');
     await mock.mockRejectedValue(new Error('Operation failed'));
 
-    try {
-      await browser.dioxus.execute(({ invoke }) => {
-        return invoke('risky_operation');
-      });
-    } catch (error) {
-      expect(error.message).toBe('Operation failed');
-    }
+    await expect(browser.dioxus.execute(({ invoke }) => invoke('risky_operation'))).rejects.toThrow('Operation failed');
   });
 
   it('should restore mocks after test', async () => {
@@ -170,26 +152,6 @@ describe('Custom Dioxus Commands', () => {
 
     expect(config).toHaveProperty('version');
     expect(config).toHaveProperty('isDev');
-  });
-});
-```
-
-## Log Capture
-
-```typescript
-describe('Log Capture', () => {
-  it('should verify console logs', async () => {
-    // Log capture enabled in wdio.conf.ts:
-    // captureBackendLogs: true
-    // captureFrontendLogs: true
-
-    const logs = await browser.getLogs('browser');
-
-    await browser.$('button').click();
-
-    const newLogs = await browser.getLogs('browser');
-    const hasExpectedLog = newLogs.some((log) => log.message.includes('Button clicked'));
-    expect(hasExpectedLog).toBe(true);
   });
 });
 ```
@@ -241,33 +203,10 @@ capabilities: [
 ];
 ```
 
-## Deeplink Testing
-
-```typescript
-describe('Deeplink Tests', () => {
-  it('should handle custom protocol deeplinks', async () => {
-    await browser.dioxus.triggerDeeplink('myapp://open?file=test.txt');
-
-    await browser.waitUntil(
-      async () => {
-        const openedFile = await browser.dioxus.execute(() => {
-          return globalThis.lastOpenedFile;
-        });
-        return openedFile === 'test.txt';
-      },
-      {
-        timeout: 5000,
-        timeoutMsg: 'App did not handle the deeplink',
-      },
-    );
-  });
-});
-```
-
 ## Multiremote Testing
 
 ```typescript
-describe('Multiremote — Multiple App Instances', () => {
+describe('Multiremote', () => {
   it('should mock a command separately on each instance', async () => {
     const app1 = browser.getInstance('app1');
     const app2 = browser.getInstance('app2');
@@ -391,6 +330,7 @@ it('should persist state across reload', async () => {
 
 - [API Reference](./api-reference.md) for complete API documentation
 - [Configuration](./configuration.md) for testing setup options
-- [Log Forwarding](./log-forwarding.md) for logging patterns
+- [Log Forwarding](./log-forwarding.md) for capturing the app's logs
+- [Deeplink Testing](./deeplink-testing.md) for testing URL scheme handlers
 - [App Setup](./app-setup.md) for setting up the Dioxus app
 - [Troubleshooting](./troubleshooting.md) for common issues
