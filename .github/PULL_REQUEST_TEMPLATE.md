@@ -37,7 +37,7 @@
 - [ ] I have read the [CONTRIBUTING](https://github.com/webdriverio/desktop-mobile/blob/main/CONTRIBUTING.md) guidelines
 - [ ] My code follows the code style of this project (passes `pnpm lint`)
 - [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] All new and existing tests pass (`pnpm turbo run test --filter=./packages/*`)
+- [ ] All new and existing tests pass (`pnpm test`)
 - [ ] I have updated the documentation (if appropriate)
 - [ ] I have added TypeScript type definitions (if appropriate)
 - [ ] My changes generate no new TypeScript errors (`pnpm typecheck`)

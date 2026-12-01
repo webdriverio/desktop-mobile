@@ -15,7 +15,7 @@ git clone https://github.com/YOUR_USERNAME/desktop-mobile.git
 cd desktop-mobile
 pnpm install
 pnpm build
-pnpm turbo run test --filter=./packages/*
+pnpm test
 ```
 
 [docs/setup.md](docs/setup.md) covers the toolchains each service needs and the everyday commands. [docs/architecture/](docs/architecture/README.md) explains how the services fit together.

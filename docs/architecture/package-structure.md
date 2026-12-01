@@ -19,19 +19,21 @@ A Rust crate has its `Cargo.toml` and a committed `Cargo.lock`. A crate with a J
 ## Naming
 
 - npm packages use the `@wdio/` scope: `@wdio/<framework>-service` for a service and `@wdio/native-<name>` for a package the services share.
-- Rust crates use the `wdio-` prefix, which leaves the `dioxus-*` namespace to the Dioxus project, as in `wdio-dioxus-bridge`. Tauri plugins follow Tauri's `tauri-plugin-<name>` convention, as in `tauri-plugin-wdio`.
-- Dioxus's crate is a _bridge_, not a _plugin_, because Dioxus has no plugin system.
+- Rust crates use the `wdio-` prefix, as in `wdio-dioxus`, which leaves the `dioxus-*` namespace to the Dioxus project. Tauri plugins follow Tauri's `tauri-plugin-<name>` convention, as in `tauri-plugin-wdio`. Dioxus has no plugin system, so its crates are ordinary crates.
 
 ## package.json
 
-- `"type": "module"`, with `exports` giving both formats:
+- `"type": "module"`, with `exports` giving both formats, and the CommonJS build as a fallback for tools that can't read conditions:
 
   ```json
   "exports": {
-    ".": {
-      "import": { "types": "./dist/esm/index.d.ts", "default": "./dist/esm/index.js" },
-      "require": { "types": "./dist/cjs/index.d.ts", "default": "./dist/cjs/index.js" }
-    }
+    ".": [
+      {
+        "import": { "types": "./dist/esm/index.d.ts", "default": "./dist/esm/index.js" },
+        "require": { "types": "./dist/cjs/index.d.ts", "default": "./dist/cjs/index.js" }
+      },
+      "./dist/cjs/index.js"
+    ]
   }
   ```
 
@@ -55,15 +57,11 @@ export { default as launcher } from './launcher.js';
 export { init as startWdioSession, cleanup as cleanupWdioSession } from './session.js';
 export { create<Framework>Capabilities } from './session.js';
 
-// Browser re-export
-export const browser: WebdriverIO.Browser = wdioBrowser;
-
 // Types
 export type { ... } from './types.js';
 ```
 
 - The `default` export is the worker service class, and the named `launcher` export is the launcher service class.
 - Always export the session helpers: `startWdioSession`, `cleanupWdioSession` and `create*Capabilities`.
-- Re-export `browser` from `@wdio/globals` for standalone use.
 - Import `@wdio/native-types` for its module augmentation.
-- Don't re-export internal utilities, driver management or error classes.
+- Don't re-export `browser`: tests import it from `@wdio/globals`. Don't re-export internal utilities, driver management or error classes either.

@@ -49,26 +49,19 @@ See ReleaseKit's [versioning docs](https://github.com/goosewobbler/releasekit/bl
 
 ## Labels
 
-| Label                                                                                                                                                                                                                                                                                                         | Effect                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Scope labels — `scope:<framework>` (`electron`, `tauri`, `dioxus`, `electrobun`, `react-native`, `flutter`) for a framework's whole package family; `scope:native-<pkg>` (`native-utils`, `native-types`, `native-spy`, `native-core`, `native-cdp-bridge`, `native-mobile-core`) for a single shared package | Package set (immediate release, or scope override on the standing PR)           |
-| `bump:patch` / `bump:minor` / `bump:major`                                                                                                                                                                                                                                                                    | Version bump (immediate release, or bump override on the standing PR)           |
-| `release:immediate`                                                                                                                                                                                                                                                                                           | Bypass the standing PR — direct release on merge (requires scope + bump labels) |
-| `release:prerelease`                                                                                                                                                                                                                                                                                          | Prerelease modifier (use with bump labels)                                      |
-| `release:stable`                                                                                                                                                                                                                                                                                              | Graduates a prerelease to its stable version; bump labels are ignored           |
+Scope labels name a package set: `scope:<framework>` (`electron`, `tauri`, `dioxus`, `electrobun`, `react-native`, `flutter`) for a framework's whole package family, and `scope:native-<pkg>` (`native-utils`, `native-types`, `native-spy`, `native-core`, `native-cdp-bridge`, `native-mobile-core`) for a single shared package.
+
+| Label                                      | Effect                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `scope:<framework>`, `scope:native-<pkg>`  | Package set (immediate release, or scope override on the standing PR)           |
+| `bump:patch` / `bump:minor` / `bump:major` | Version bump (immediate release, or bump override on the standing PR)           |
+| `release:immediate`                        | Bypass the standing PR — direct release on merge (requires scope + bump labels) |
+| `release:prerelease`                       | Prerelease modifier (use with bump labels)                                      |
+| `release:stable`                           | Graduates a prerelease to its stable version; bump labels are ignored           |
 
 ## Release Notes Policy
 
-GitHub release notes are published per **user-installed** package — not per internal dependency. Packages that users only consume transitively are versioned and tagged but skipped from release notes (configured via `publish.githubRelease.skipPackages` in `releasekit.config.json`).
-
-| Framework  | Packages with release notes                                     | Skipped                                                                                   |
-| ---------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Electron   | `@wdio/electron-service`                                        | `@wdio/native-utils`, `@wdio/native-spy`, `@wdio/native-types`, `@wdio/native-core`       |
-| Tauri      | `@wdio/tauri-service`, `tauri-plugin`, `tauri-plugin-webdriver` | —                                                                                         |
-| Dioxus     | `@wdio/dioxus-service`, `wdio-dioxus`                           | `wdio-dioxus-bridge`, `wdio-dioxus-embedded-driver`, `wdio-dioxus-driver`                 |
-| Electrobun | `@wdio/electrobun-service`                                      | `@wdio/native-cdp-bridge`, `@wdio/native-utils`, `@wdio/native-spy`, `@wdio/native-types` |
-
-Tauri's plugins and Dioxus's `wdio-dioxus` get their own release notes because apps install them directly: the plugins as Cargo dependencies with capability and permission setup, `wdio-dioxus` as a Cargo dependency. Their breaking changes need their own changelog entries. The packages these pull in, such as the Dioxus bridge and embedded driver, are skipped, as Electron's internal packages are.
+Each service gets GitHub release notes, as do the packages an app installs itself: the Tauri plugins, `wdio-dioxus` and `wdio_flutter`. Their breaking changes need their own changelog entries. The packages listed in `publish.githubRelease.skipPackages` in `releasekit.config.json`, which users only get through a service or another package, are versioned and tagged without release notes.
 
 ## A New WebdriverIO Major
 
@@ -76,6 +69,6 @@ When a new WebdriverIO major ships:
 
 1. Move `default` to the new major and `minimum` to the one before it, and move the services' peer ranges with them. Dropping the oldest major is a breaking change for the services.
 2. Match the packages' Node `engines` to the new `webdriverio`'s.
-3. Rename `wdio-v9.yml`, its workflow name, its `v9` job names and the `ci:wdio-v9` label after the new previous major.
-4. Drop the job-wide Xvfb (`.github/workflows/actions/start-xvfb`) if the new previous major starts its own display, as v10 does.
+3. Rename `wdio-v<N>.yml`, its workflow name, its `v<N>` job names and the `ci:wdio-v<N>` label, from the dropped major to the new previous one.
+4. Remove what only the dropped major needed: search `.github/` and `scripts/` for its version. For v9, that's the job-wide Xvfb action, `.github/workflows/actions/start-xvfb`.
 5. Update the two checks on the `minimum` catalog in `test/scripts/switch-catalog.spec.ts`: the major it holds, and the WebdriverIO packages it may lack.

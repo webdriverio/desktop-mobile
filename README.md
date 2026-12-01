@@ -96,9 +96,9 @@ To contribute, you need:
 ### Setup
 
 ```bash
-pnpm install                               # Install dependencies
-pnpm build                                 # Build all packages
-pnpm turbo run test --filter=./packages/*  # Run the packages' tests
+pnpm install  # Install dependencies
+pnpm build    # Build all packages
+pnpm test     # Run the packages' tests
 ```
 
 See [docs/setup.md](./docs/setup.md) for detailed setup instructions and [CONTRIBUTING.md](./CONTRIBUTING.md) for the full command reference.

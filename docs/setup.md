@@ -16,10 +16,10 @@ git clone https://github.com/webdriverio/desktop-mobile.git
 cd desktop-mobile
 pnpm install   # also installs the Git hooks
 pnpm build     # every package in packages/, in dependency order
-pnpm turbo run test --filter=./packages/*
+pnpm test      # the packages' unit tests
 ```
 
-`pnpm build` doesn't build the fixture apps; see [e2e-testing.md](./e2e-testing.md) for those. Avoid the root `pnpm test`: it also runs the E2E and package tests, which need built apps.
+`pnpm build` doesn't build the fixture apps; see [e2e-testing.md](./e2e-testing.md) for those.
 
 ## Development Workflow
 

@@ -7,7 +7,7 @@ The E2E suite in `e2e/` runs each service against a real app from `fixtures/e2e-
 1. Build the packages: `pnpm build`.
 2. Build the fixture app for the suite, using the command in the table below.
 3. Meet the platform requirements:
-   - **Linux:** the configs have WebdriverIO start Xvfb, so install it (`sudo apt-get install -y xvfb`). Tauri's `external` provider also needs WebKitWebDriver.
+   - **Linux:** WebdriverIO starts a display server when none is running. The Tauri, Dioxus and Electrobun configs ask for Xvfb, and the Electron and browser-mode configs try Weston first, then Xvfb. Installing Xvfb (`sudo apt-get install -y xvfb`) covers every suite. On a desktop session WebdriverIO starts nothing, and the apps open on your screen. See [Headless and display servers](https://webdriver.io/docs/headless-and-display-servers). Tauri's `external` provider also needs WebKitWebDriver.
    - **macOS:** you may need to allow the app to run in System Settings → Privacy & Security.
    - **Mobile:** a booted Android emulator, or an iOS simulator on macOS, and the Appium drivers the suite uses. The CI workflows show the setup.
 
@@ -47,7 +47,7 @@ The Electron and Tauri suites run through `e2e/scripts/run-matrix.ts`, which rea
 
 ### Common Issues
 
-- **The tests hang:** another process may hold the driver's port (4444, or 4445 for the Dioxus embedded driver). Find it with `lsof -i :4444` and stop it.
+- **The tests hang:** another process may hold the driver's port (4444, or 4445 for Tauri's embedded driver). Find it with `lsof -i :4444` and stop it.
 - **The app isn't found:** build the fixture app. Tauri's binary is in `fixtures/e2e-apps/tauri/target/debug/`, and Dioxus's in `fixtures/e2e-apps/dioxus/target/debug/`.
 - **The Dioxus embedded driver doesn't start:** the bridge is compiled only into debug builds (`#[cfg(debug_assertions)]`), so build the fixture with `cargo build`, not `cargo build --release`.
 

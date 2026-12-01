@@ -1,2 +1,2 @@
-turbo run typecheck
-turbo run test --filter=./packages/*
+pnpm typecheck
+pnpm test

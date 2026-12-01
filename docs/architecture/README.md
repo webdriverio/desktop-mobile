@@ -4,45 +4,14 @@ How the services and their packages fit together. Decisions are recorded as [ADR
 
 ## Overview
 
-The desktop services and how each reaches its app. The mobile services drive apps through Appium; see [Mobile Services](#mobile-services).
+How each desktop service reaches its app. The mobile services drive apps through Appium; see [Mobile Services](#mobile-services).
 
-```
-+---------------------------------------------------------------------+
-|                        WebdriverIO Test Runner                      |
-+---------------------------------------------------------------------+
-                                 |
-          +-----------+----------+-----------+
-          |           |                      |
-          v           v                      v
-+------------------+ +------------------+ +------------------+
-| @wdio/electron-  | | @wdio/tauri-     | | @wdio/dioxus-    |
-| service          | | service          | | service          |
-| (Electron Tests) | | (Tauri Tests)    | | (Dioxus Tests)   |
-+------------------+ +------------------+ +------------------+
-         |                    |                    |
-         v                    v                    v
-+------------------+ +------------------+ +------------------+
-| @wdio/native-    | | @wdio/tauri-     | | wdio-dioxus-     |
-| cdp-bridge       | | plugin           | | bridge           |
-| (Chrome DevTools)| | (Execute, Mock,  | | (Execute, Mock,  |
-|                  | |  Logs)           | |  Logs, Embedded  |
-+------------------+ +------------------+  Driver)          |
-         |                    |            +------------------+
-         v           +--------+--------+           |
-+------------------+ |        |        |           v
-|   Chromedriver   | v        v        v  +------------------+
-|   (WebDriver)    | Embedded External CN | wdio-dioxus-     |
-+------------------+ (in-app) (tauri- (paid) embedded-driver |
-         |           server) driver)   |  (in-process       |
-         v                    |        |   WebDriver server) |
-+------------------+          +--------+  +------------------+
-| Electron App     |                v              |
-+------------------+     +------------------+      |
-                          |   Tauri App      |      v
-                          +------------------+ +------------------+
-                                               |   Dioxus App     |
-                                               +------------------+
-```
+| Service                    | Drives the app with                                                                                                         | Added to the app                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `@wdio/electron-service`   | Chromedriver for the renderer, and a CDP connection to the main process through `@wdio/native-cdp-bridge`                   | Nothing                                                                             |
+| `@wdio/tauri-service`      | A WebDriver server inside the app (the default `embedded` provider), tauri-driver (`external`) or CrabNebula (`crabnebula`) | `tauri-plugin-wdio`, plus `tauri-plugin-wdio-webdriver` for the `embedded` provider |
+| `@wdio/dioxus-service`     | A WebDriver server inside the app                                                                                           | `wdio-dioxus`, which installs the bridge and the WebDriver server                   |
+| `@wdio/electrobun-service` | Chromedriver (macOS) or msedgedriver (Windows) attached over CDP, or WebKitWebDriver (Linux); see [Electrobun](#electrobun) | Nothing                                                                             |
 
 ## Packages
 
@@ -57,29 +26,30 @@ The desktop services and how each reaches its app. The mobile services drive app
 | `@wdio/react-native-service` | WebdriverIO service for React Native mobile apps |
 | `@wdio/flutter-service`      | WebdriverIO service for Flutter mobile apps      |
 
-### Bridge/Plugin Packages
+### Bridge and Plugin Packages
 
-| Package                       | Responsibility                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@wdio/native-cdp-bridge`     | Shared CDP bridge: single-target (`CdpBridge`) + multi-target (`MultiTargetCdpBridge`, one connection per window), with target classification injected per service |
-| `@wdio/tauri-plugin`          | `tauri-plugin-wdio` and its guest JS: `execute`, mocking and log forwarding inside the app                                                                         |
-| `tauri-plugin-wdio-webdriver` | The WebDriver server inside the app, for Tauri's default `'embedded'` provider                                                                                     |
-| `wdio_flutter` (pub)          | Dart package an app adds so `@wdio/flutter-service` can mock its functions                                                                                         |
-| `wdio-dioxus`                 | App-side crate — `install()` installs the bridge, plus the embedded driver under the embedded provider                                                             |
-| `wdio-dioxus-bridge`          | Dioxus bridge crate — IPC channel, mock dispatch, log forwarding                                                                                                   |
-| `wdio-dioxus-embedded-driver` | In-process WebDriver HTTP server for Dioxus                                                                                                                        |
-| `wdio-dioxus-driver`          | WebDriver proxy forked from tauri-driver, for the `'external'` provider, which isn't implemented yet                                                               |
+| Package                       | Responsibility                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `@wdio/tauri-plugin`          | `tauri-plugin-wdio` and its guest JS: `execute`, mocking and log forwarding inside the app             |
+| `tauri-plugin-wdio-webdriver` | The WebDriver server inside the app, for Tauri's default `'embedded'` provider                         |
+| `wdio_flutter` (pub)          | Dart package an app adds so `@wdio/flutter-service` can mock its functions                             |
+| `wdio-dioxus`                 | App-side crate — `install()` installs the bridge, plus the embedded driver under the embedded provider |
+| `wdio-dioxus-bridge`          | Dioxus bridge crate — IPC channel, mock dispatch, log forwarding                                       |
+| `@wdio/dioxus-bridge`         | The bridge's guest JS, which `wdio-dioxus-bridge` embeds in the app                                    |
+| `wdio-dioxus-embedded-driver` | In-process WebDriver HTTP server for Dioxus                                                            |
+| `wdio-dioxus-driver`          | WebDriver proxy forked from tauri-driver, for the `'external'` provider, which isn't implemented yet   |
 
 ### Shared Packages
 
-| Package                    | Responsibility                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `@wdio/native-core`        | Launcher, driver lifecycle, log capture and port management shared by the desktop services                    |
-| `@wdio/native-mobile-core` | Appium launcher, device pool, capabilities, contexts, deeplinks and device logs shared by the mobile services |
-| `@wdio/native-utils`       | Cross-platform utilities (logging, binary detection)                                                          |
-| `@wdio/native-types`       | Shared TypeScript type definitions                                                                            |
-| `@wdio/native-spy`         | Spy utilities for mocking                                                                                     |
-| `@wdio/bundler`            | Build tooling for package compilation                                                                         |
+| Package                    | Responsibility                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@wdio/native-cdp-bridge`  | CDP connections for the Electron, Electrobun and React Native services: one target (`CdpBridge`) or one per window (`MultiTargetCdpBridge`) |
+| `@wdio/native-core`        | Launcher, driver lifecycle, log capture and port management shared by the desktop services                                                  |
+| `@wdio/native-mobile-core` | Appium launcher, device pool, capabilities, contexts, deeplinks and device logs shared by the mobile services                               |
+| `@wdio/native-utils`       | Cross-platform utilities (logging, binary detection)                                                                                        |
+| `@wdio/native-types`       | Shared TypeScript type definitions                                                                                                          |
+| `@wdio/native-spy`         | Spy utilities for mocking                                                                                                                   |
+| `@wdio/bundler`            | Build tooling for package compilation                                                                                                       |
 
 Each service splits into a launcher and a worker service; see [service-architecture](./service-architecture.md).
 
@@ -229,7 +199,7 @@ The `'embedded'` provider is the only one implemented. `src/providers/embedded.t
 +---------------------------------------------------------------------+
 ```
 
-The key architectural difference from Tauri is that Dioxus has no plugin-trait system. The bridge integrates at the `dioxus::desktop::Config` level (via the `install()` function) rather than through a registered plugin chain. The IPC channel is a Wry custom protocol (`wdio://`) rather than Tauri's IPC machinery. The guest JS defines `window.__WDIO_DIOXUS__.invoke`, which the service's mocks intercept; `packages/dioxus-bridge/dist-js/` is its committed build.
+Unlike Tauri, Dioxus has no plugin system, so `install()` sets the bridge up on the app's `dioxus::desktop::Config`. Its IPC channel is a Wry custom protocol, `wdio://`, rather than Tauri's IPC. The guest JS defines `window.__WDIO_DIOXUS__.invoke`, which the service's mocks intercept; `packages/dioxus-bridge/dist-js/` is its committed build.
 
 ## Electrobun
 
