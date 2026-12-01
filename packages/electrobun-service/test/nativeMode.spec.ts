@@ -365,7 +365,7 @@ describe('nativeMode', () => {
       renderer: 'native',
     };
 
-    it('injects --remote-debugging-port via WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and spawns the binary in place', () => {
+    it('should inject --remote-debugging-port via WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and spawn the binary in place', () => {
       mockPlatform('win32');
 
       const result = spawnElectrobunApp({
@@ -389,7 +389,7 @@ describe('nativeMode', () => {
       expect(writeRemoteDebuggingPortMock).not.toHaveBeenCalled();
     });
 
-    it('keeps the remote-debugging port first and appends caller-supplied WebView2 args', () => {
+    it("should keep the remote-debugging port first and append the user's WebView2 args", () => {
       mockPlatform('win32');
 
       spawnElectrobunApp({
@@ -403,7 +403,7 @@ describe('nativeMode', () => {
       expect(opts.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--remote-debugging-port=9444 --lang=en-GB');
     });
 
-    it('merges user env and injected WebView2 keys case-insensitively on Windows', () => {
+    it("should let the user's env replace a variable whatever its case on Windows, but not the WebView2 ones", () => {
       mockPlatform('win32');
       vi.stubEnv('WDIO_ELECTROBUN_WV2_CASE', 'from-process');
 
@@ -429,7 +429,7 @@ describe('nativeMode', () => {
       expect('webview2_additional_browser_arguments' in opts.env).toBe(false);
     });
 
-    it('merges CEF user env case-insensitively on Windows without duplicate keys', () => {
+    it("should let the user's env replace a CEF app's variable whatever its case on Windows", () => {
       mockPlatform('win32');
       vi.stubEnv('WDIO_ELECTROBUN_CEF_CASE', 'from-process');
       const cefApp: ResolvedElectrobunApp = { ...winApp, renderer: 'cef' };

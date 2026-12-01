@@ -179,24 +179,18 @@ export function spawnElectrobunApp(params: SpawnElectrobunAppParams): Electrobun
 function spawnWebView2App(params: SpawnElectrobunAppParams): ElectrobunAppProcess {
   const { app, appArgs, port, options, instanceId } = params;
 
-  // Preserve any caller-supplied WebView2 args, but always keep our remote-debugging port
-  // first so it can't be dropped. WebView2 merges switches per-switch, and Electrobun's own
-  // hardcoded args target different switches, so they coexist.
-  const baseEnv = mergeEnv(process.env, options.env);
-  const callerArgs = getEnv(baseEnv, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS') ?? '';
-
-  // Per-instance WebView2 data isolation. Electrobun derives the WebView2 user-data folder
-  // from %LOCALAPPDATA%\<identifier>\<channel>\WebView2 and passes it to
-  // CreateCoreWebView2EnvironmentWithOptions (so the WEBVIEW2_USER_DATA_FOLDER env var is
-  // ignored). Two instances sharing that folder with different --remote-debugging-port
-  // collide ("Failed to create WebView2 controller, HRESULT: 0x8007139F" = ERROR_INVALID_STATE).
-  // Redirect LOCALAPPDATA to a unique temp dir per spawn so each instance gets its own
-  // WebView2 root: the WebView2 analog of CEF's root_cache_path single-instance issue; also
-  // a prerequisite for multiremote.
+  // Electrobun puts the WebView2 user-data folder under %LOCALAPPDATA% and ignores
+  // WEBVIEW2_USER_DATA_FOLDER. Two instances sharing that folder with different debugging ports
+  // fail to start, so each spawn gets its own LOCALAPPDATA.
   const dataParent = mkdtempSync(join(tmpdir(), 'wdio-electrobun-webview2-'));
+
+  // Keep the user's WebView2 arguments, with our remote-debugging port first so it can't be
+  // dropped. WebView2 combines these with Electrobun's own arguments, which set other switches.
+  const baseEnv = mergeEnv(process.env, options.env);
+  const userArgs = getEnv(baseEnv, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS') ?? '';
   const env = mergeEnv(baseEnv, {
     LOCALAPPDATA: dataParent,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${callerArgs ? ` ${callerArgs}` : ''}`,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${userArgs ? ` ${userArgs}` : ''}`,
   });
 
   return startAppProcess({
