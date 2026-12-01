@@ -23,3 +23,12 @@ export function mergeEnv(...layers: Array<Record<string, string | undefined> | u
   }
   return env;
 }
+
+/** Read an environment variable, ignoring the case of its name on Windows as `mergeEnv` does. */
+export function getEnv(env: Record<string, string | undefined>, name: string): string | undefined {
+  if (process.platform !== 'win32') {
+    return env[name];
+  }
+  const folded = name.toUpperCase();
+  return Object.entries(env).find(([key]) => key.toUpperCase() === folded)?.[1];
+}

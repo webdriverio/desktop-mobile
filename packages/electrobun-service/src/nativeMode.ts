@@ -23,7 +23,7 @@ import { basename, join, relative } from 'node:path';
 import type { Interface as ReadlineInterface } from 'node:readline';
 
 import { createLogCapture } from '@wdio/native-core';
-import { createLogger, mergeEnv } from '@wdio/native-utils';
+import { createLogger, getEnv, mergeEnv } from '@wdio/native-utils';
 
 import { SERVICE_NAME } from './constants.js';
 import { needsOwnDisplay, x11Env } from './display.js';
@@ -183,10 +183,7 @@ function spawnWebView2App(params: SpawnElectrobunAppParams): ElectrobunAppProces
   // first so it can't be dropped. WebView2 merges switches per-switch, and Electrobun's own
   // hardcoded args target different switches, so they coexist.
   const baseEnv = mergeEnv(process.env, options.env);
-  const callerArgs =
-    (process.platform === 'win32'
-      ? Object.entries(baseEnv).find(([k]) => k.toUpperCase() === 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS')?.[1]
-      : baseEnv.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS) ?? '';
+  const callerArgs = getEnv(baseEnv, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS') ?? '';
 
   // Per-instance WebView2 data isolation. Electrobun derives the WebView2 user-data folder
   // from %LOCALAPPDATA%\<identifier>\<channel>\WebView2 and passes it to

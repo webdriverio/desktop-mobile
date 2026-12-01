@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { mergeEnv } from '../src/env.js';
+import { getEnv, mergeEnv } from '../src/env.js';
 
 const originalPlatform = process.platform;
 
@@ -24,5 +24,25 @@ describe('mergeEnv', () => {
       Path: 'C:\\tools',
       Other: '1',
     });
+  });
+});
+
+describe('getEnv', () => {
+  afterEach(() => {
+    setPlatform(originalPlatform);
+  });
+
+  it('should match the name exactly off Windows', () => {
+    setPlatform('linux');
+
+    expect(getEnv({ Path: '/usr/bin' }, 'PATH')).toBeUndefined();
+    expect(getEnv({ PATH: '/usr/bin' }, 'PATH')).toBe('/usr/bin');
+  });
+
+  it('should match the name whatever its case on Windows', () => {
+    setPlatform('win32');
+
+    expect(getEnv({ Path: 'C:\\tools' }, 'PATH')).toBe('C:\\tools');
+    expect(getEnv({ Other: '1' }, 'PATH')).toBeUndefined();
   });
 });

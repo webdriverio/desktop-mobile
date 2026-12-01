@@ -69,7 +69,6 @@ async function pollWebDriverStatus(port: number, timeoutMs: number): Promise<voi
 
 function spawnDioxusApp(binaryPath: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess {
   log.info(`Spawning Dioxus app: ${binaryPath} ${args.join(' ')}`);
-  log.debug(`Environment: ${JSON.stringify(env, null, 2)}`);
 
   const child = spawn(binaryPath, args, {
     env,
@@ -120,6 +119,7 @@ export async function startEmbeddedDriver(
     DIOXUS_WEBVIEW_AUTOMATION: 'true',
   });
 
+  log.debug(`App env: ${Object.keys(options.env ?? {}).join(', ') || 'none'}`);
   const child = spawnDioxusApp(appBinaryPath, appArgs, env);
   const logHandlers: ReadlineInterface[] = [];
   const identifier = `embedded-${port}`;
