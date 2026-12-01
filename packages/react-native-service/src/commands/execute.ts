@@ -18,7 +18,7 @@
 
 import type { CdpBridge } from '@wdio/native-cdp-bridge';
 import type { ReactNativeAPIs, ReactNativeExecuteOptions } from '@wdio/native-types';
-import { wrapStringScriptBody } from '@wdio/native-utils';
+import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 /** True for the per-call options object (the `__wdioOptions__` sentinel set by withExecuteOptions). */
 export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions {
@@ -110,11 +110,12 @@ export async function evaluateInRealm<ReturnValue>(
  * Run a user function (or raw expression string) in the app's Hermes realm and
  * return its (JSON-serialisable) result.
  *
- * Function form: the source is wrapped in a synchronous IIFE that passes the Hermes
- * realm (`globalThis`) as the first arg, then the inlined user args. String form:
- * wrapped via `wrapStringScript` so both a bare expression and a statement body
- * return their value. The wrapper is synchronous (and so user callbacks must be too)
- * because Hermes can't eval async source — see the file header.
+ * Function form (or a string holding a function's source): wrapped in a synchronous
+ * IIFE that passes the Hermes realm (`globalThis`) as the first arg, then the inlined
+ * user args. Other string scripts are wrapped via `wrapStringScript` so both a bare
+ * expression and a statement body return their value. The wrapper is synchronous (and
+ * so user callbacks must be too) because Hermes can't eval async source — see the file
+ * header.
  */
 export async function executeScript<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -124,20 +125,26 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
   // Strip the per-call options sentinel (RN has no per-call options yet, but the
   // overload accepts one) so it isn't inlined as a positional arg and shift the user's.
   const innerArgs = (isExecuteOptions(args[0]) ? args.slice(1) : args) as InnerArguments;
-  if (typeof script !== 'function' && innerArgs.length > 0) {
+  let functionSource: string | undefined;
+  if (typeof script === 'function') {
+    functionSource = script.toString();
+  } else if (isFunctionSource(script)) {
+    functionSource = script;
+  }
+  if (functionSource === undefined && innerArgs.length > 0) {
     throw new Error(
       `browser.reactNative.execute: positional arguments are not supported with string-form scripts — ` +
         `there is no arguments binding in Runtime.evaluate. Use the function form: execute((rn, ...args) => ..., ...args).`,
     );
   }
   const expression =
-    typeof script === 'function'
+    functionSource !== undefined
       ? `(function () {
-          var userFn = (${script.toString()}\n);
+          var userFn = (${functionSource}\n);
           var rn = globalThis;
           return userFn(rn, ${inlineArgs(innerArgs)});
         })()`
-      : wrapStringScript(script);
+      : wrapStringScript(script as string);
 
   return evaluateInRealm<ReturnValue>(bridge, expression);
 }

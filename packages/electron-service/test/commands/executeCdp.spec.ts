@@ -245,6 +245,38 @@ describe('execute Command', () => {
     );
   });
 
+  it('should run a called anonymous function as an expression instead of a function source', async () => {
+    await execute(globalThis.browser, client, 'function () { return 42 }()');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('async function() { return (function () { return 42 }()\n);}');
+    expect(await new Function(`return (${decl})()`)()).toBe(42);
+  });
+
+  it('should route single-param arrow function strings through recast and strip the electron param', async () => {
+    await execute(globalThis.browser, client, 'electron => 42');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('() => 42\n');
+    expect(new Function(`return (${decl})`)()()).toBe(42);
+  });
+
+  it('should route async single-param arrow function strings through recast and strip the electron param', async () => {
+    await execute(globalThis.browser, client, 'async electron => 42');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('async () => 42\n');
+    expect(await new Function(`return (${decl})`)()()).toBe(42);
+  });
+
+  it('should route function sources with leading comments through recast', async () => {
+    await execute(globalThis.browser, client, '// helper\n(electron, a) => a + 1', 41);
+    const arrowDecl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(new Function(`return (${arrowDecl})`)()(41)).toBe(42);
+
+    vi.mocked(client.send).mockClear();
+    await execute(globalThis.browser, client, '// helper\nfunction (electron, a) { return a + 1; }', 41);
+    const fnDecl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(new Function(`return (${fnDecl})`)()(41)).toBe(42);
+  });
+
   it('should route anonymous function expression strings through recast and strip the electron param', async () => {
     await execute(globalThis.browser, client, 'function(electron) { return 42; }');
     expect(client.send).toHaveBeenCalledWith(

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import type { ElectrobunAPIs, Result } from '@wdio/native-types';
-import { errorMessage, wrapStringScriptBody } from '@wdio/native-utils';
+import { errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 import { STASH_NODES_JS } from './stashNodes.js';
 
@@ -183,11 +183,12 @@ async function withElementReferences(
  * target and return its result. DOM elements and shadow roots in the result come
  * back as W3C references, as `browser.execute()` returns them.
  *
- * Function form: the source is wrapped in an async IIFE that passes
- * `window.__WDIO_ELECTROBUN__` (defaulting to `{}`) as the first arg, then the
- * inlined user args. String form: wrapped via `wrapStringScript` so both a bare
- * expression (`1 + 2`) and a statement body (`return 42`, `const x = …; return x`)
- * return their value — matching the convergent execute surface.
+ * Function form (or a string holding a function's source): wrapped in an async
+ * IIFE that passes `window.__WDIO_ELECTROBUN__` (defaulting to `{}`) as the
+ * first arg, then the inlined user args. Other string scripts are wrapped via
+ * `wrapStringScript` so both a bare expression (`1 + 2`) and a statement body
+ * (`return 42`, `const x = …; return x`) return their value — matching the
+ * convergent execute surface.
  */
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -198,14 +199,20 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
   const token = randomUUID().replace(/-/g, '');
   const mark = `__wdio_node_${token}__`;
   const stash = `__wdio_electrobun_nodes_${token}`;
+  let functionSource: string | undefined;
+  if (typeof script === 'function') {
+    functionSource = script.toString();
+  } else if (isFunctionSource(script)) {
+    functionSource = script;
+  }
   const run =
-    typeof script === 'function'
+    functionSource !== undefined
       ? `(async () => {
-          const userFn = (${script.toString()}\n);
+          const userFn = (${functionSource}\n);
           const eb = window.__WDIO_ELECTROBUN__ || {};
           return await userFn(eb, ${inlineArgs(args)});
         })()`
-      : wrapStringScript(script);
+      : wrapStringScript(script as string);
   // The helper goes after the user's code, so line numbers in the user's errors still match their script
   const expression = `(async () => { return __wdioStashNodes(await ${run}, ${sourceLiteral(stash)}, ${sourceLiteral(mark)});
 ${STASH_NODES_JS}

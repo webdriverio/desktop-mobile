@@ -59,6 +59,18 @@ describe('execute', () => {
     expect(await execute(pageBridge(win).bridge, noNodes, 'window.title // a; b')).toBe('My App');
   });
 
+  it('should call string function sources with the electrobun API object and positional args', async () => {
+    const win: FakeWindow = { __WDIO_ELECTROBUN__: { tag: 'eb' } };
+
+    expect(await execute(pageBridge(win).bridge, noNodes, '(eb) => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'eb => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'async eb => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, '// note\n(eb, suffix) => eb.tag + suffix', '!')).toBe('eb!');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function (eb, n) { return eb.tag + n; }', 2)).toBe('eb2');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function () { return 42 }()')).toBe(42);
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function foo() { return 42 }\nreturn foo()')).toBe(42);
+  });
+
   it("should put a string script on the expression's first line, so its errors keep their line numbers", async () => {
     const { bridge, send } = makeBridge({ result: { value: 1 } });
 

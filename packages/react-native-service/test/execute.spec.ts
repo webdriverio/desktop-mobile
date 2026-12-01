@@ -99,13 +99,27 @@ describe('executeScript', () => {
     );
   });
 
-  it('should treat a function declaration as a statement body, not an expression', async () => {
+  it('should call string function sources with the realm object and positional args', async () => {
+    const evalScript = async (script: string, ...args: unknown[]): Promise<unknown> => {
+      const { bridge, send } = fakeBridge({ result: { value: undefined } });
+      await executeScript(bridge, script, ...args);
+      return new Function(`return ${lastExpression(send)}`)();
+    };
+
+    expect(await evalScript('(rn) => typeof rn')).toBe('object');
+    expect(await evalScript('rn => typeof rn')).toBe('object');
+    expect(await evalScript('// note\n(rn, n) => n + 1', 41)).toBe(42);
+    expect(await evalScript('function (_rn, a, b) { return a + b; }', 20, 22)).toBe(42);
+    expect(await evalScript('function foo() { return 42; }')).toBe(42);
+    expect(await evalScript('function () { return 42 }()')).toBe(42);
+    expect(await evalScript('function foo() { return 42 }\nreturn foo()')).toBe(42);
+  });
+
+  it('should treat a non-function declaration as a statement body, not an expression', async () => {
     const { bridge, send } = fakeBridge({ result: { value: undefined } });
-    await executeScript(bridge, 'function foo() { return 42; }');
+    await executeScript(bridge, 'class Foo {}');
     const expr = lastExpression(send);
-    // A function declaration at the top level is a statement — wrapping it as `return (function foo…)`
-    // would return the function object instead of undefined (expected for a declaration with no call).
-    expect(expr).not.toContain('return (function foo');
-    expect(expr).toContain('function foo');
+    expect(expr).not.toContain('return (class Foo');
+    expect(expr).toContain('class Foo');
   });
 });

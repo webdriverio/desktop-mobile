@@ -4,7 +4,7 @@ import { createLogger, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
-import { hasTopLevelArrow, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 import { parse, print } from 'recast';
 import type { ElectronCdpBridge } from '../bridge';
 import mockStore from '../mockStore.js';
@@ -42,23 +42,14 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     return undefined;
   }
 
-  // Handle string scripts - wrap them in async IIFE before parsing
-  // This prevents recast from trying to parse them as function definitions
-  // Only pass through to recast if it's clearly a function-like string that needs transformation
+  // Route string function sources through recast so the electron param is stripped,
+  // and wrap expression/statement string scripts in an async function body.
   let functionDeclaration: string;
   if (typeof script === 'string') {
-    const trimmed = script.trim();
-    // Route function-like strings through recast so the electron param is stripped.
-    // Covers: (e, ...args) => ..., async (e, ...args) => ..., function(e) {...}, async function(e) {...}
-    const isFunctionLike =
-      (/^(async\s+)?function\b/.test(trimmed) ||
-        ((trimmed.startsWith('(') || /^async\s*\(/.test(trimmed)) && hasTopLevelArrow(trimmed))) &&
-      isFunctionSource(trimmed);
-
-    if (isFunctionLike) {
-      // Babel rejects an anonymous function, comments after `function` included, at statement level, so a
-      // `function` source is parsed in parens. Arrow functions parse fine as-is.
-      const needsParens = /^(async\s+)?function\b/.test(trimmed);
+    if (isFunctionSource(script)) {
+      // Babel rejects an anonymous function, comments before/after `function` included, at statement level,
+      // so any `function` source is parsed in parens. Arrow functions parse fine as-is.
+      const needsParens = startsWithFunctionKeyword(script);
       // The newline ends a `//` comment at the end of the source, which recast keeps
       functionDeclaration = `${getCachedOrParse(needsParens ? `(${script.trim()}\n)` : script)}\n`;
     } else {
@@ -94,6 +85,24 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
   }
 
   return result.result.value as ReturnValue;
+}
+
+function startsWithFunctionKeyword(script: string): boolean {
+  let i = 0;
+  while (i < script.length) {
+    if (/\s/.test(script[i])) {
+      i++;
+    } else if (script.startsWith('//', i)) {
+      const end = script.slice(i).search(/[\n\r\u2028\u2029]/);
+      i = end === -1 ? script.length : i + end;
+    } else if (script.startsWith('/*', i)) {
+      const end = script.indexOf('*/', i + 2);
+      i = end === -1 ? script.length : end + 2;
+    } else {
+      break;
+    }
+  }
+  return /^(?:async\s+)?function\b/.test(script.slice(i));
 }
 
 /**
