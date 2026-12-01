@@ -56,7 +56,7 @@ Husky runs Biome and ESLint on your staged files when you commit, and the type c
 
 ## Fork PRs that change Tauri
 
-The macOS CrabNebula E2E suite needs a secret that GitHub withholds from forks. On a fork PR, its required `CrabNebula / macOS` check stays pending until a maintainer reviews your diff and runs the suite. Each new push resets the check. Maintainers verify these PRs with [docs/fork-pr-verification.md](docs/fork-pr-verification.md).
+The macOS CrabNebula E2E suite needs a secret that GitHub withholds from forks. On a fork PR, its required `CrabNebula / macOS` check stays pending until a maintainer reviews your diff and runs the suite. Each new push resets the check. The [workflows README](./.github/workflows/README.md#fork-prs-that-change-tauri) explains how maintainers verify these PRs.
 
 ## Service-Specific Notes
 

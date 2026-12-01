@@ -2,7 +2,7 @@ name: CrabNebula Mirror Dispatch
 
 # Mirrors the reviewed fork head — squash-merged onto main with .github pinned to main — to a fresh
 # per-dispatch branch and dispatches the keyed run. Runs NO fork code: only git file ops and a push.
-# See docs/fork-pr-verification.md.
+# See .github/workflows/README.md.
 
 on:
   pull_request_target:
