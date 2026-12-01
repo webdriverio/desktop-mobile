@@ -271,7 +271,7 @@ it('re-registers a mock after navigation', async () => {
 
 ### Timing Caveat
 
-The service patches `ipcRenderer` once the page has loaded, after `browser.url()` resolves. Calls your app makes before then, while its modules load or in `DOMContentLoaded` and `load` handlers, go to the real `ipcRenderer` and miss your mocks. Make those calls from a user action, or test them in native mode.
+The service patches `ipcRenderer` once the page has loaded, after `browser.url()` resolves. Calls your app makes before then, while its modules load or in `DOMContentLoaded` and `load` handlers, go to the real `ipcRenderer` and miss your mocks ([#1172](https://github.com/webdriverio/desktop-mobile/issues/1172)). Make those calls from a user action, or test them in native mode.
 
 ## Limitations
 
