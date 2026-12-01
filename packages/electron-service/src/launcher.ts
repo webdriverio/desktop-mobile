@@ -145,8 +145,9 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           (multiremoteOption) => (multiremoteOption as Capabilities.WithRequestedCapabilities).capabilities,
         );
 
-    // Extract all Electron capabilities once — handles both standard and W3C alwaysMatch format
-    const caps = capsList.flatMap((cap) => getElectronCapabilities(cap) as WebdriverIO.Capabilities);
+    // Extract all Electron capabilities once — handles both standard and W3C alwaysMatch format.
+    // A config can list one cap object twice; preparing it twice would append its appArgs twice.
+    const caps = [...new Set(capsList.flatMap((cap) => getElectronCapabilities(cap) as WebdriverIO.Capabilities))];
 
     // Determine and validate run mode across all Electron capabilities
     const modes = caps.map((cap) => {

@@ -965,6 +965,16 @@ describe('Electron Launch Service', () => {
         expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt', '--output', 'a.txt']);
       });
 
+      it('should pass appArgs once when the config lists one capability object twice', async () => {
+        const cap: WebdriverIO.Capabilities = {
+          browserName: 'electron',
+          browserVersion: '26.2.2',
+          'wdio:electronServiceOptions': { appArgs: ['--input', 'a.txt'] },
+        };
+        await instance?.onPrepare({} as never, [cap, cap]);
+        expect(cap['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt']);
+      });
+
       it('should set the expected capabilities when the detected app path exists for a Forge dependency', async () => {
         delete options.appBinaryPath;
         (getBinaryPath as Mock).mockResolvedValueOnce({
