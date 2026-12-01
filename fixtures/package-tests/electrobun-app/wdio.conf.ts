@@ -60,7 +60,6 @@ const appBinaryPath = resolveAppBinaryPath();
 const electrobunServiceOptions: ElectrobunServiceOptions = {
   appBinaryPath,
   captureBackendLogs: true,
-  backendLogLevel: 'info',
 };
 
 type ElectrobunCapability = ElectrobunCapabilities & {
