@@ -286,7 +286,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - uses: cargo-bins/cargo-binstall@v1.25.3
+      - uses: cargo-bins/cargo-binstall@v1.29.0
 
       - name: Install Dioxus CLI
         # Match the dioxus version in your Cargo.lock.
