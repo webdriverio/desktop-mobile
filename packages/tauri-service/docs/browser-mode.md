@@ -1,22 +1,10 @@
 # Browser Mode
 
-Browser mode lets you test your Tauri frontend UI in plain Chrome against a running Vite dev server — no Tauri binary, no tauri-driver, no WebKitWebDriver or msedgedriver. Tauri commands are intercepted at the `window.__TAURI_INTERNALS__.invoke()` JavaScript boundary in the renderer, so you can mock individual commands and assert on call arguments just like in native mode.
+Browser mode tests your Tauri frontend in Chrome against a Vite dev server, without building or launching the app, and without tauri-driver or a platform driver. The service sets `browserName` to `'chrome'`, opens your dev server's URL, and patches the page's `window.__TAURI_INTERNALS__.invoke` and event plugin, so you can mock each command and check the calls it receives, as in native mode.
 
-## Overview
+You don't build the app or start it for each run, and Chrome's DevTools and hot reloading work as usual.
 
-### What Is It?
-
-Browser mode is a **frontend-only test mode**. Your frontend code runs for real in Chrome; the Tauri Rust backend is replaced by mocks you define per command. Same WDIO API, same frontend code path — the only thing that changes is what's on the other end of `invoke(...)` and the event plugin.
-
-In normal (`native`) mode the service launches your compiled Tauri app, drives it via tauri-driver and a platform WebDriver, and communicates with the backend through the plugin bridge. Browser mode replaces all of that with a standard Chrome session: it sets `browserName` to `'chrome'`, navigates to your dev server URL, and injects a lightweight script that patches `window.__TAURI_INTERNALS__.invoke` so your Tauri commands can be intercepted in tests.
-
-### Why Use It?
-
-- **No build step needed** — point the service at `vite dev` and start testing immediately.
-- **Fast feedback** — no Tauri startup, no Rust compilation, no driver negotiation.
-- **Standard browser devtools** — Chrome DevTools and HMR work as normal during development.
-
-### When to Use It
+## When to Use It
 
 Browser mode is the right choice when your tests are renderer-focused: asserting UI state, verifying that components call the correct Tauri commands with the right arguments, or checking that the renderer handles mock responses correctly.
 
@@ -40,7 +28,7 @@ vite dev
 # or: pnpm tauri dev (starts Vite and the Tauri binary; only Vite is needed for browser mode)
 ```
 
-Or let the service **start and stop it for you** with the optional `devServer` option (see [Auto-managing the dev server](#auto-managing-the-dev-server) below) — then you don't need to run Vite yourself.
+Or have the service start and stop it with the `devServer` option; see [Auto-managing the dev server](#auto-managing-the-dev-server).
 
 ### 2. Configure the Service
 
@@ -92,7 +80,7 @@ By default you start the dev server yourself. The optional `devServer` service o
 // 1. A shell command (the common case)
 devServer: 'pnpm dev'
 
-// 2. An object — command plus cwd/env/timeout, and reuse control
+// 2. An object: the command, plus cwd, env, a timeout and reuse control
 devServer: {
   command: 'pnpm dev',
   cwd: './app',
@@ -101,8 +89,8 @@ devServer: {
   reuseExistingServer: true,   // default: reuse a running server locally, always spawn in CI
 }
 
-// 3. A function — start it programmatically and return how to close it.
-//    No subprocess/quoting/child-kill involved; the returned `url` supplies/overrides devServerUrl.
+// 3. A function that starts the server and returns its URL and how to close it.
+//    The returned `url` takes the place of devServerUrl.
 devServer: async () => {
   const server = await createServer();
   await server.listen();
@@ -115,7 +103,7 @@ Notes:
 - `devServer` is a **service-level** option (one dev server per run) and only applies in browser mode. The service ignores a `devServer` set in a capability.
 - Every capability opens the managed server's URL, in place of its own `devServerUrl`. With the string or object form, set `devServerUrl` in the service options: it is the URL the service waits for.
 - In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanup()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
-- With `reuseExistingServer` (default off in CI, on locally), if `devServerUrl` is already reachable the spawn is skipped — handy when you already have `pnpm dev` running during local iteration.
+- With `reuseExistingServer`, on by default locally and off in CI, the service starts nothing if `devServerUrl` already answers, such as a dev server you left running.
 - The command form spawns in a shell and tears down the whole process tree (so `pnpm dev → vite → esbuild` grandchildren don't orphan); the function form avoids subprocesses entirely.
 - The same option is available on the Dioxus, Electron, and Electrobun services.
 
@@ -125,7 +113,7 @@ Notes:
 
 When the session starts, the service injects a script into the page that:
 
-1. Creates `window.__wdio_mocks__` — a registry of per-command mock functions.
+1. Creates `window.__wdio_mocks__`, which holds a mock function per command.
 2. Patches `window.__TAURI_INTERNALS__.invoke` to look up `window.__wdio_mocks__[command]` and call it; throws if the command has no registered mock.
 3. Stubs `window.__TAURI_INTERNALS__.transformCallback` and related internals as no-ops where applicable.
 
@@ -192,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` deregisters the command from `window.__wdio_mocks__`. After restoring, any `invoke` call to that command will throw the "unmocked command" error.
+`mockRestore()` deregisters the command from `window.__wdio_mocks__`. After restoring, any `invoke` call to that command will throw the "unmocked command" error. The Electron service keeps the command registered instead ([#1174](https://github.com/webdriverio/desktop-mobile/issues/1174)), so with `restoreMocks: true`, mock every command the app calls again in each test.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -283,9 +271,9 @@ await browser.tauri.emitEvent('one-shot');
 
 ## Mock Lifecycle Across Tests
 
-### `mock(command)` Is Idempotent
+### Calling `mock()` Again Resets the Mock
 
-Calling `browser.tauri.mock(command)` multiple times for the same command is safe, but the service always **fully resets** the existing mock (via `mockReset()`) before returning it — both call history and any previously-set implementation are cleared on every call. Set the implementation in `beforeEach` rather than relying on `beforeAll` setup persisting.
+Calling `browser.tauri.mock(command)` again for a command returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. Set the implementation in `beforeEach`, not `beforeAll`.
 
 ```ts
 describe('File panel', () => {
@@ -340,29 +328,29 @@ it('re-registers mocks after navigation', async () => {
 
 ### Timing Caveat
 
-The injection script runs after `browser.url()` resolves (document `readyState` is `complete`). Any `invoke()` calls your app makes during module-level initialization — before the first `DOMContentLoaded` — happen before the script is injected and will not be intercepted.
+Browser mode's Chrome session uses WebDriver BiDi by default, and the service then registers the interceptor as a preload script, which runs before any of the page's scripts. So calls the app makes while it loads reach your mocks, as long as you create the mocks before the page loads.
 
-**Workaround:** Create a Vite plugin that imports the injection script as a top-level module in your dev build, so it runs before any app code.
+With classic WebDriver, such as with `wdio:enforceWebDriverClassic`, there's no preload. The service patches `invoke` once the page has loaded, so calls made before then go to the real `invoke` and miss your mocks.
 
 ## Limitations
 
-| Feature                                      | Browser Mode                                        |
-| -------------------------------------------- | --------------------------------------------------- |
-| `browser.tauri.execute()`                    | Throws — no Tauri backend or plugin bridge          |
-| `browser.tauri.triggerDeeplink()`            | Throws — no Tauri process                           |
-| `browser.tauri.switchWindow()`               | Throws — multi-window requires a native Tauri app   |
-| `browser.tauri.listWindows()`                | Throws — same reason as `switchWindow()`            |
-| Backend log capture (`captureBackendLogs`)   | Not available — no Rust process                     |
-| Frontend log capture (`captureFrontendLogs`) | Not available — it reads the app's process output   |
-| Automatic window focus management            | Disabled — standard Chrome window switching applies |
-| `mock.withImplementation()`                  | Serialised to browser page — see below              |
+| Feature                                      | Browser Mode                             |
+| -------------------------------------------- | ---------------------------------------- |
+| `browser.tauri.execute()`                    | Throws: there's no app or plugin         |
+| `browser.tauri.triggerDeeplink()`            | Throws: there's no app to receive it     |
+| `browser.tauri.switchWindow()`               | Throws: there's only the page's window   |
+| `browser.tauri.listWindows()`                | Throws, as `switchWindow()` does         |
+| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process    |
+| Frontend log capture (`captureFrontendLogs`) | Not available: it reads the app's output |
+| Automatic window focus management            | Off: switch windows yourself             |
+| `mock.withImplementation()`                  | Runs in the page; see below              |
 
 ### `withImplementation` in browser mode
 
 `mock.withImplementation(implFn, callbackFn)` serialises **both** functions via `.toString()` and runs them inside the browser page. This means:
 
 - The `callbackFn` runs in the browser page, **not** in the Node.js test-runner process. It receives `{ core: { invoke } }`, as in native mode.
-- It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs (`fs`, `path`, etc.) — those symbols do not exist in the page context.
+- It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page context.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
 For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockRestore` instead:
@@ -409,7 +397,7 @@ export const config = {
 Each instance's `devServerUrl` sets only its first page. Afterwards, `browser.url(href)` on the root navigates every instance to `href`. To navigate one instance, call `url()` on it: `browser.getInstance('app1').url(href)`.
 
 ```ts
-// In tests — each instance mocks independently
+// In a test, each instance has its own mocks
 const mock1 = await browser.getInstance('app1').tauri.mock('read_file');
 const mock2 = await browser.getInstance('app2').tauri.mock('read_file');
 
@@ -423,14 +411,14 @@ await mock2.mockResolvedValue('content from app2');
 
 Your renderer called `invoke(command)` before a mock was registered for that command. Call `browser.tauri.mock(command)` before the code path that triggers the command.
 
-### Mock returns `undefined` after navigation
+### `"unmocked Tauri command"` after navigation
 
-The browser-side entry was wiped by the navigation, and calling `mock(command)` alone will not re-register it (the worker-side mock is reset but the browser-side spy is not re-created). Call `mock.mockRestore()` first to delete the worker-side entry, then call `browser.tauri.mock(command)` to re-create both sides, and re-apply any implementation you need.
+Navigating empties the page's mocks, and calling `mock(command)` alone doesn't put the mock back. Call `mockRestore()` on the mock, then `browser.tauri.mock(command)` to create it again, and set its implementation again; see [Navigation](#navigation).
 
 ### App commands during startup are not intercepted
 
-The injection script runs after page load. If your app invokes commands during module initialization, those calls happen before the script is active. See the [timing caveat](#timing-caveat) above.
+The session is using classic WebDriver, so the service can't patch `invoke` before the page's scripts run; see [Timing Caveat](#timing-caveat).
 
-### Dev server not running
+### "Dev server not reachable at …"
 
-The service throws a `SevereServiceError` if `devServerUrl` is missing or not a valid URL. A connection-refused error from Chrome means the dev server is not running — start Vite before launching the test suite.
+The service checks each `devServerUrl` before the tests start, and stops the run if one is missing, isn't a valid URL, or doesn't answer. Start the dev server, or let the service start it with `devServer`.

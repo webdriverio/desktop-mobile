@@ -26,17 +26,6 @@ describe('Tauri App Interactions', () => {
     expect(text).toBe('Success!');
   });
 
-  it('should handle multiple elements', async () => {
-    const buttons = await browser.$$('button');
-    expect(buttons).toHaveLength(5);
-
-    // Interact with each button
-    for (const button of buttons) {
-      const text = await button.getText();
-      console.log('Button text:', text);
-    }
-  });
-
   it('should navigate and wait', async () => {
     // Navigate within the app
     const link = await browser.$('a[href="#settings"]');
@@ -58,10 +47,8 @@ Use `browser.tauri.execute()` to run JavaScript in the app's frontend. A functio
 ```typescript
 describe('Running code in the app', () => {
   it('should access window location', async () => {
-    const url = await browser.tauri.execute(() => {
-      return window.location.href;
-    });
-    console.log('Current URL:', url);
+    const url = await browser.tauri.execute(() => window.location.href);
+    expect(url).toContain('localhost'); // tauri://localhost, or http://tauri.localhost on Windows
   });
 
   it('should call a command', async () => {
@@ -94,14 +81,12 @@ describe('Running code in the app', () => {
     expect(result.received).toBe('test_user');
   });
 
-  it('should handle errors', async () => {
-    try {
-      await browser.tauri.execute(() => {
+  it('should reject when the script throws', async () => {
+    await expect(
+      browser.tauri.execute(() => {
         throw new Error('Test error');
-      });
-    } catch (error) {
-      expect(error.message).toContain('Test error');
-    }
+      }),
+    ).rejects.toThrow('Test error');
   });
 });
 ```
@@ -165,13 +150,9 @@ describe('Command Mocking', () => {
     const mock = await browser.tauri.mock('risky_operation');
     await mock.mockRejectedValue(new Error('Operation failed'));
 
-    try {
-      await browser.tauri.execute(({ core }) => {
-        return core.invoke('risky_operation');
-      });
-    } catch (error) {
-      expect(error.message).toBe('Operation failed');
-    }
+    await expect(browser.tauri.execute(({ core }) => core.invoke('risky_operation'))).rejects.toThrow(
+      'Operation failed',
+    );
   });
 
   it('should restore mocks after test', async () => {
@@ -226,63 +207,12 @@ describe('Custom Tauri Commands', () => {
 
     expect(result).toContain('fn main()');
   });
-
-  it('should handle command timeout', async () => {
-    try {
-      await browser.tauri.execute(async ({ core }) => {
-        // Simulate a slow operation
-        return core.invoke('slow_operation');
-      });
-    } catch (error) {
-      // Handle timeout
-      console.log('Command timed out:', error.message);
-    }
-  });
 });
 ```
 
 ## Testing with Logs
 
-### Capture and Verify Logs
-
-Test that your app produces expected logs:
-
-```typescript
-describe('Log Capture', () => {
-  before(async () => {
-    // Enable log capture in wdio.conf.ts:
-    // captureBackendLogs: true,
-    // captureFrontendLogs: true,
-    // backendLogLevel: 'debug',
-    // frontendLogLevel: 'debug',
-  });
-
-  it('should verify console logs', async () => {
-    // Clear previous logs
-    const logs = await browser.getLogs('browser');
-
-    // Perform action that logs
-    await browser.$('button').click();
-
-    // Get new logs
-    const newLogs = await browser.getLogs('browser');
-
-    const hasExpectedLog = newLogs.some((log) => log.message.includes('Button clicked'));
-    expect(hasExpectedLog).toBe(true);
-  });
-
-  it('should track debug logs', async () => {
-    await browser.tauri.execute(() => {
-      console.debug('Debug message from test');
-    });
-
-    const logs = await browser.getLogs('browser');
-    const debugLogs = logs.filter((log) => log.level === 'DEBUG');
-
-    expect(debugLogs.length).toBeGreaterThan(0);
-  });
-});
-```
+The service writes the app's logs to a log file rather than returning them to the test; see [Log Forwarding](./log-forwarding.md).
 
 ## Multiremote Testing
 

@@ -9,16 +9,11 @@ This is a fork of [`Choochmeque/tauri-plugin-webdriver`](https://github.com/Choo
 
 ## When to Use This Plugin
 
-This plugin is required when using the `'embedded'` driver provider with `@wdio/tauri-service`:
-
-- **macOS** — auto-detected, no configuration needed
-- **Windows/Linux** — set `driverProvider: 'embedded'` or `TAURI_WEBDRIVER_PORT` env var
-
-It is **not needed** if you use the `'external'` or `'crabnebula'` driver providers.
+`@wdio/tauri-service` needs this plugin for its `'embedded'` driver provider, the default on every platform. You don't need it with the `'external'` or `'crabnebula'` providers.
 
 ## Features
 
-- **Full W3C WebDriver compliance** — 47 endpoints implementing the W3C WebDriver specification
+- **W3C WebDriver** — the endpoints are listed under [W3C WebDriver Endpoints](#w3c-webdriver-endpoints)
 - **Native platform integration** — Uses native WebView APIs (WKWebView, WebView2, WebKitGTK)
 - **Zero configuration** — Add the plugin, and `@wdio/tauri-service` handles the rest
 - **No external drivers** — No need to install `tauri-driver`, `msedgedriver`, or `WebKitWebDriver`
