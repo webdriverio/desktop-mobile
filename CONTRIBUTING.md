@@ -28,14 +28,13 @@ Name it after the kind of change: `feat/`, `fix/`, `docs/`, `refactor/`, `test/`
 
 ### 2. Make Your Changes
 
-- New logic needs unit tests. Each package's `vitest.config.ts` sets its coverage thresholds.
+- New logic needs unit tests. Each package's `vitest.config.ts` sets its coverage thresholds. Most services also have integration tests, run with `pnpm --filter <package> test:integration`. If you change how a service drives an app, run that service's E2E suite and consider updating the suite for your change: [docs/e2e-testing.md](docs/e2e-testing.md) covers building the fixture apps and running the suites.
 - Update the docs your change affects. Don't edit `CHANGELOG.md`: ReleaseKit generates it.
-- The linters check formatting and most rules. [AGENTS.md](./AGENTS.md#code-conventions-the-linters-dont-check) lists the conventions they don't check, such as returning a `Result` from operations that can fail and preferring `undefined` to `null`.
 - A feature added to one service takes the same shape in the others; see [AGENTS.md](./AGENTS.md#how-the-services-fit-together).
 
 ### 3. Commit Your Changes
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/), and ReleaseKit versions the packages from them:
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). ReleaseKit reads them to choose each package's next version and write its changelog, e.g. `fix` makes a patch release and `feat` a minor one. When a PR is squash-merged, its title becomes the commit message, so CI checks that the title follows the same format.
 
 ```
 <type>(<scope>): <description>
@@ -55,27 +54,9 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/), and
 
 Husky runs Biome and ESLint on your staged files when you commit, and the type check and package tests when you push. CI runs the rest, including the E2E suites for the services you changed. Fill in the [PR template](./.github/PULL_REQUEST_TEMPLATE.md), and a maintainer will review it.
 
-## Fork PR macOS CrabNebula verification
+## Fork PRs that change Tauri
 
-The macOS CrabNebula E2E leg needs `CN_API_KEY`, which GitHub withholds from forks — so on a fork PR
-it is skipped, and a required **`CrabNebula / macOS`** check blocks merge until a maintainer verifies it.
-
-**Contributors:** if your fork PR changes Tauri, that check stays _pending_ until a maintainer reviews
-the diff and runs it — nothing for you to do. Keep `pnpm-lock.yaml`, `build.rs`, and `.github` changes
-minimal and clearly explained to make review quick; pushing a new commit re-opens the check.
-
-**Maintainers:** verifying runs the fork's untrusted code **with the key**, so review the diff first
-(the `Fork Risk Scan` status arms this, with detail in the Security tab) — look for non-registry
-dependencies, unexpected `preinstall`/`postinstall` scripts or a `.pnpmfile.cjs`, `build.rs` /
-`[build-dependencies]` additions, `.github` edits, and env-read → network shapes. Then apply one label:
-
-- **`crabnebula:run`** (preferred) — mirrors the reviewed head onto an internal branch and runs macOS
-  CrabNebula with only `CN_API_KEY` (no other secrets), posting the result back as `CrabNebula / macOS`.
-- **`crabnebula:verified`** — manual attestation, e.g. after running the E2E locally with the key. ⚠️ Do
-  **not** verify by opening an internal PR from the fork's code: that runs with the full secret set
-  (`TURBO_TOKEN`, `DEPLOY_KEY`), not just `CN_API_KEY`.
-
-A new push clears both labels, so re-verify after any change. If `CN_API_KEY` ever leaks, rotate it.
+The macOS CrabNebula E2E suite needs a secret that GitHub withholds from forks. On a fork PR, its required `CrabNebula / macOS` check stays pending until a maintainer reviews your diff and runs the suite. Each new push resets the check. Maintainers verify these PRs with [docs/fork-pr-verification.md](docs/fork-pr-verification.md).
 
 ## Service-Specific Notes
 
@@ -85,7 +66,7 @@ A new push clears both labels, so re-verify after any change. If `CN_API_KEY` ev
 
 ## Maintenance and Releases
 
-There are no maintenance branches. Changes target `main`. A critical or security fix for the previous major is backported only on request. See [MAINTENANCE.md](./MAINTENANCE.md). Maintainers release from `main`; [docs/releasing.md](./docs/releasing.md) has the process.
+There are no maintenance branches. Changes target `main`. A critical or security fix for the previous major is backported only on request. See [MAINTENANCE.md](./MAINTENANCE.md). Maintainers release from `main`; see [docs/releasing.md](./docs/releasing.md) for the process.
 
 ## Getting Help
 

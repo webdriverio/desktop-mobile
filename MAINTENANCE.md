@@ -8,7 +8,7 @@ Each package's latest major gets new features and fixes. Releases come from `mai
 
 ### WebdriverIO
 
-The current majors support WebdriverIO v9 (9.33.0+) and v10 (10.2.0+); their peer range is `^9.33.0 || ^10.2.0`. They support v9 until it leaves maintenance. WebdriverIO's [LTS](https://webdriver.io/versions) "typically guarantees that critical bugs will be fixed for a total of 12 months". The next major after that drops v9.
+The current majors support WebdriverIO v9 and v10. They support v9 until it leaves maintenance. WebdriverIO's [LTS](https://webdriver.io/versions) "typically guarantees that critical bugs will be fixed for a total of 12 months". The next major after that drops v9.
 
 ### Node.js
 
