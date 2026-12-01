@@ -139,10 +139,10 @@ A release build works with the `external` provider, and with `crabnebula` on Win
 npm install --save-dev @wdio/cli @wdio/tauri-service
 ```
 
-To use the service without the test runner, through `startWdioSession()`, also install `webdriverio` and `@wdio/globals`:
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
 
 ```bash
-npm install --save-dev @wdio/tauri-service webdriverio @wdio/globals
+npm install --save-dev @wdio/tauri-service webdriverio
 ```
 
 ### 2. Initialize Configuration

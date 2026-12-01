@@ -1,6 +1,6 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 import { isMultiremote } from '@wdio/native-utils';
-import { browser, withExecuteOptions } from '@wdio/tauri-service';
+import { withExecuteOptions } from '@wdio/tauri-service';
 
 interface NativeWindowMetrics {
   x: number;
