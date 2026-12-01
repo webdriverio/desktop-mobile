@@ -20,7 +20,7 @@
     "@tauri-apps/plugin-log": "2.10.2"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.6",
+    "@tauri-apps/cli": "2.13.0",
     "@wdio/cli": "^10.2.0",
     "@wdio/globals": "^10.2.0",
     "@wdio/local-runner": "^10.2.0",

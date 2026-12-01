@@ -15,7 +15,7 @@
     "type-check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@wdio/cli": "^10.2.0",
     "@wdio/electron-service": "workspace:*",
     "@wdio/globals": "^10.2.0",
