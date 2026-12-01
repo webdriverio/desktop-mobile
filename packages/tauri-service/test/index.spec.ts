@@ -39,7 +39,7 @@ describe('Tauri Service package exports', () => {
     expect(typeof mod().withExecuteOptions).toBe('function');
   });
 
-  it('should not re-export browser from @wdio/globals', () => {
+  it('should not export browser', () => {
     expect('browser' in mod()).toBe(false);
   });
 });

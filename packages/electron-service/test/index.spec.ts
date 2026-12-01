@@ -13,13 +13,11 @@ vi.mock('@wdio/native-utils', () => ({
 describe('Electron Service package exports', () => {
   const mod = coldImport(() => import('../src/index.js'));
 
-  it('should export default as ElectronWorkerService', () => {
-    expect(mod().default).toBeDefined();
+  it('should export the worker service as the default export', () => {
     expect(typeof mod().default).toBe('function');
   });
 
-  it('should export launcher as named export', () => {
-    expect(mod().launcher).toBeDefined();
+  it('should export the launcher', () => {
     expect(typeof mod().launcher).toBe('function');
   });
 
@@ -29,7 +27,7 @@ describe('Electron Service package exports', () => {
     expect(typeof mod().cleanupWdioSession).toBe('function');
   });
 
-  it('should not re-export browser from @wdio/globals', () => {
+  it('should not export browser', () => {
     expect('browser' in mod()).toBe(false);
   });
 });
