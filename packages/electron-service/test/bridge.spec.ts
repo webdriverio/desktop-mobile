@@ -32,6 +32,15 @@ describe('getDebuggerEndpoint', () => {
     });
   });
 
+  it('should use the last `--inspect`, which the app uses', () => {
+    const result = getDebuggerEndpoint({
+      'goog:chromeOptions': {
+        args: ['--inspect=localhost:9229', '--inspect=localhost:50000'],
+      },
+    });
+    expect(result).toStrictEqual({ host: 'localhost', port: 50000 });
+  });
+
   it('should throw the error when `--inspect` is not set', () => {
     expect(() =>
       getDebuggerEndpoint({
