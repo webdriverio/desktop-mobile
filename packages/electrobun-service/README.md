@@ -1,16 +1,10 @@
 # @wdio/electrobun-service
 
-WebdriverIO service for end-to-end testing [Electrobun](https://electrobun.dev)
-desktop applications — the TypeScript-first, Bun-powered desktop framework.
+WebdriverIO service for testing [Electrobun](https://electrobun.dev) desktop apps on macOS, Windows and Linux.
 
-It has the same API as the sibling services (`@wdio/electron-service`, `@wdio/tauri-service`,
-`@wdio/dioxus-service`): `browser.electrobun.execute`, Vitest-style mocking, log capture, browser
-mode and standalone sessions.
+It has the same API as the other desktop services (`@wdio/electron-service`, `@wdio/tauri-service` and `@wdio/dioxus-service`): `browser.electrobun.execute`, Vitest-style mocking, log capture, browser mode and standalone sessions. It has no `emitEvent` yet, and no `execute` or `mock` in browser mode.
 
-> **Status: `0.x`** — macOS (CEF), Windows (WebView2) and Linux (WebKitGTK); see
-> [Automation coverage](#automation-coverage-os--renderer). It stays `0.x` until the macOS CEF
-> path's upstream gaps, multiremote and deeplinks, are fixed
-> ([#320](https://github.com/webdriverio/desktop-mobile/issues/320)).
+> **Status: 0.x.** The service stays at 0.x until the upstream CEF gaps that block multiremote and deeplinks on macOS are fixed ([#320](https://github.com/webdriverio/desktop-mobile/issues/320)).
 
 ## Installation
 
@@ -24,26 +18,28 @@ To use the service without the test runner, through `startWdioSession()`, also i
 npm install --save-dev @wdio/electrobun-service webdriverio
 ```
 
-## Quick start
+## Quick Start
 
 ```ts
 // wdio.conf.ts
 export const config = {
-  services: ['electrobun'],
+  services: ['@wdio/electrobun-service'],
   capabilities: [
     {
-      // The launcher rewrites this to 'chrome'/'MicrosoftEdge' + sets the CDP debuggerAddress.
+      // The launcher replaces this with the browser for your platform.
       browserName: 'electrobun',
-      // macOS/CEF: pin Chromedriver to the Chromium major of the CEF your Electrobun version bundles.
-      // On Windows, omit this — the launcher pins msedgedriver to the WebView2 runtime version.
-      browserVersion: '147',
+      // macOS: the Chromium major of the CEF your Electrobun version bundles, which Chromedriver has to match.
+      // Leave it out on Windows, where the launcher matches msedgedriver to the WebView2 runtime.
+      browserVersion: '156',
+      // Windows: set this until the launcher does (#1171).
+      // 'wdio:enforceWebDriverClassic': true,
       'wdio:electrobunServiceOptions': {
-        // macOS: the .app bundle; Windows: the built `…\bin\launcher.exe`.
+        // macOS: the .app bundle. Windows and Linux: the build's bin/launcher.exe or bin/launcher.
         appBinaryPath: '/path/to/build/<env>/MyApp.app',
       },
     },
   ],
-  // ...mocha/spec config
+  // ...framework and reporter config
 };
 ```
 
@@ -53,45 +49,37 @@ const title = await browser.electrobun.execute(() => document.title);
 expect(title).toBe('My App');
 ```
 
-## Automation coverage (OS × renderer)
+## Platforms and Renderers
 
-Electrobun renders through either the **OS's native webview** (WKWebView on macOS, WebView2 on
-Windows, WebKitGTK on Linux) or a **bundled CEF** (Chromium) renderer. The service drives whichever
-exposes an automation surface: **CDP** for the Chromium-based renderers — macOS CEF and Windows
-WebView2, where the launcher spawns the app and a Chromedriver attaches via `debuggerAddress` — and
-**W3C WebDriver** for Linux WebKitGTK, where `WebKitWebDriver` launches the app and drives it
-directly. Build each OS with its drivable renderer:
+Electrobun renders with the system webview (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux) or with a bundled CEF, which is Chromium. The service can drive only some of them, so build each platform with a renderer it supports:
 
-| OS          | Renderer  | Automation surface              | Transport           | Status                                                                                                                                                                               |
-| ----------- | --------- | ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **macOS**   | CEF       | CDP                             | Chromedriver attach | ✅ supported — recommended macOS path                                                                                                                                                |
-| **macOS**   | WKWebView | none (local Web Inspector only) | —                   | ❌ unsupported — no remote automation surface; build with CEF. A future self-shipped embedded driver is tracked in [#629](https://github.com/webdriverio/desktop-mobile/issues/629). |
-| **Windows** | WebView2  | CDP                             | msedgedriver attach | ✅ supported — multi-window + multiremote                                                                                                                                            |
-| **Windows** | CEF       | —                               | —                   | ❌ unsupported — CEF can't create its profile on Windows; use the native renderer                                                                                                    |
-| **Linux**   | WebKitGTK | W3C WebDriver                   | `WebKitWebDriver`   | ✅ supported — single-window ([requirements](#linux-webkitgtk-requirements))                                                                                                         |
-| **Linux**   | CEF       | —                               | —                   | ❌ unsupported — CEF serves no `/json` off macOS ([upstream #380](https://github.com/blackboardsh/electrobun/issues/380)); use the native renderer                                   |
+| Platform | Renderer  | Driven by                                  | Supported                                                                                                                                         |
+| -------- | --------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS    | CEF       | Chromedriver, attached to the app over CDP | Yes                                                                                                                                               |
+| macOS    | WKWebView |                                            | No: WKWebView has no remote automation. A driver built into the app is planned ([#629](https://github.com/webdriverio/desktop-mobile/issues/629)) |
+| Windows  | WebView2  | msedgedriver, attached to the app over CDP | Yes                                                                                                                                               |
+| Windows  | CEF       |                                            | No: CEF can't create its profile on Windows                                                                                                       |
+| Linux    | WebKitGTK | WebKitWebDriver, which launches the app    | Yes, with electrobun 2.0.1 or later; see [Linux Requirements](#linux-requirements)                                                                |
+| Linux    | CEF       |                                            | No: CEF serves no `/json` endpoint off macOS ([blackboardsh/electrobun#380](https://github.com/blackboardsh/electrobun/issues/380))               |
 
 ```ts
-// electrobun.config.ts — build each OS with its drivable renderer
+// electrobun.config.ts
 export default {
   build: {
-    mac: { bundleCEF: true, defaultRenderer: 'cef' }, // WKWebView can't be driven → use CEF over CDP
-    win: { bundleCEF: false, defaultRenderer: 'native' }, // WebView2 over CDP
-    linux: { bundleCEF: false, defaultRenderer: 'native' }, // WebKitGTK over W3C WebDriver
+    mac: { bundleCEF: true, defaultRenderer: 'cef' },
+    win: { bundleCEF: false, defaultRenderer: 'native' },
+    linux: { bundleCEF: false, defaultRenderer: 'native' },
   },
 };
 ```
 
-A build with the **wrong renderer for its OS** (the ❌ rows above) is an explicit, documented
-unsupported configuration — the launcher fails fast with a clear error.
+With a renderer the service can't drive, the launcher stops the run with an error that says which renderer to build with.
 
-### Linux (WebKitGTK) requirements
+### Linux Requirements
 
-The Linux path drives the native WebKitGTK renderer over **W3C WebDriver** via
-**`WebKitWebDriver`**, which launches the app. The app runs on X11, because it doesn't start under a
-headless Weston. If an X display is set (`DISPLAY`), such as your desktop's, the service uses it.
-Otherwise, including when only a Wayland display is set, it runs the driver under `xvfb-run`. Install
-both the WebKitGTK driver and Xvfb:
+On Linux, WebKitWebDriver launches the app, and `execute` and mocking go through the WebDriver session rather than CDP. It needs electrobun 2.0.1 or later, the first release that lets WebKitGTK be automated ([blackboardsh/electrobun#467](https://github.com/blackboardsh/electrobun/issues/467)).
+
+The app needs X11, because it doesn't start under a headless Weston. If `DISPLAY` is set, such as on your desktop, the service uses that display. Otherwise, including when only a Wayland display is set, it runs the driver under `xvfb-run`. Install WebKitWebDriver and Xvfb:
 
 ```sh
 sudo apt-get install webkitgtk-webdriver xvfb     # Ubuntu 26.04+, Debian 13+
@@ -100,84 +88,52 @@ sudo apt-get install webkitgtk-webdriver xvfb     # Ubuntu 26.04+, Debian 13+
 # pacman -S webkitgtk-6.0 xorg-server-xvfb        # Arch
 ```
 
-Native Linux support requires **electrobun ≥ 2.0.1**, which exposes WebKitGTK automation upstream
-([blackboardsh/electrobun#467](https://github.com/blackboardsh/electrobun/issues/467)). No CDP
-bridge is used on Linux — `browser.electrobun.execute` and mocking run over the W3C session.
-
 ## API
 
 ### `browser.electrobun.execute(script, ...args)`
 
-Runs a function or a string of code in the app's webview and resolves with its result. A function
-receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the
-test's variables. On the multiremote root, it runs in every instance and resolves with one result
-per instance.
+Runs a function or a string of code in the app's webview and resolves with its result. A function receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. On the multiremote root, it runs in every instance and resolves with one result per instance.
 
 DOM nodes and lists in the result:
 
-- An element or shadow root comes back as a W3C reference, so pass it to `browser.$()` to get an element.
-  On Linux, WebKitWebDriver returns a shadow root as an element reference instead
-  ([#1052](https://github.com/webdriverio/desktop-mobile/issues/1052)).
-- An iterable with a numeric length, such as a `NodeList`, an `HTMLCollection` or a typed array, comes back
-  as an array.
-- A result that holds an element or a list goes through `JSON.stringify`'s rules, so a `Date` in it comes
-  back as a string, for example.
-- The service reads the references through the WebDriver session. Switch windows with
-  `browser.electrobun.switchWindow()`, which moves the session too, and don't leave the session in a frame.
-- Unlike with `browser.execute()`, an element passed as an argument reaches the script as a plain object,
-  because the arguments are inlined as JSON.
+- An element or shadow root comes back as a W3C reference, so pass it to `browser.$()` to get an element. On Linux, WebKitWebDriver returns a shadow root as an element reference instead ([#1052](https://github.com/webdriverio/desktop-mobile/issues/1052)).
+- An iterable with a numeric length, such as a `NodeList`, an `HTMLCollection` or a typed array, comes back as an array.
+- A result that holds an element or a list goes through `JSON.stringify`'s rules, so a `Date` in it comes back as a string, for example.
+- The service reads the references through the WebDriver session. Switch windows with `browser.electrobun.switchWindow()`, which moves the session too, and don't leave the session in a frame.
+- Unlike with `browser.execute()`, an element passed as an argument reaches the script as a plain object, because the arguments are inlined as JSON.
 
 ### `browser.electrobun.mock(target)`
 
-Mocks a function in the webview's global scope, named by its dotted path, such as `'api.saveFile'`.
-Resolves with a Vitest-style mock: `mockReturnValue`, `mockImplementation`, `mock.calls` and the rest,
-as in the sibling services.
+Mocks a function in the webview's global scope, named by its dotted path, such as `'api.saveFile'`. Resolves with a Vitest-style mock: `mockReturnValue`, `mockImplementation`, `mock.calls` and the rest, as in the other services.
 
-### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
+### `browser.electrobun.clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock, or only those whose path starts with `prefix`: `'api'` covers
-`api.*`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
+Clear, reset or restore every mock, or only those whose path starts with `prefix`: `'api'` covers `api.*`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
-### `switchWindow(label)`, `listWindows()`
+### `browser.electrobun.switchWindow(label)`, `browser.electrobun.listWindows()`
 
-Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the
-window labels in the order the windows opened.
+Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened.
 
-### `triggerDeeplink(url)`
+### `browser.electrobun.triggerDeeplink(url)`
 
-Opens a custom-scheme URL through the OS, so the app's `open-url` handler receives it. macOS only;
-see [Known limitations](#known-limitations).
+Opens a custom-scheme URL through the OS, so the app's `open-url` handler receives it. It works only on macOS, and not reliably there; see [Platform Support by Feature](#platform-support-by-feature).
 
-### Standalone sessions
+### Standalone Sessions
 
-`startWdioSession(capabilities, globalOptions?)` starts a session without the test runner, and
-`createElectrobunCapabilities(options)` builds its capability. End the session with
-`cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the
-session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
+`startWdioSession(capabilities, globalOptions?)` starts a session without the test runner, and `createElectrobunCapabilities(options)` builds its capability. End the session with `cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
 
-## Browser mode
+## Browser Mode
 
-With `mode: 'browser'`, the frontend runs in plain Chrome against your dev server, without
-`browser.electrobun`, so the service's `execute` and `mock` aren't available. All capabilities in a
-run must use the same `mode`; mixing `'native'` and `'browser'` throws a `SevereServiceError`. Each
-capability opens its own `devServerUrl`, or the service-level one if it sets none.
+With `mode: 'browser'`, the frontend runs in Chrome against your dev server. The service adds no `browser.electrobun` in browser mode, so there's no `execute` or `mock`, and calling `browser.electrobun.execute()` fails with a `TypeError` rather than an error that explains why ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).
 
-Browser mode also supports the optional **`devServer`** service option — the launcher spawns your dev server in `onPrepare`, waits until `devServerUrl` is reachable, and tears it down afterwards (and on a startup failure). It accepts a shell command (`'pnpm dev'`), a config object (`{ command, cwd, env, timeoutMs, reuseExistingServer }`), or an `async () => ({ url, close })` function.
+All capabilities in a run must use the same `mode`; mixing `'native'` and `'browser'` throws a `SevereServiceError`. Each capability opens its own `devServerUrl`, or the service-level one if it sets none.
+
+The `devServer` service option has the launcher start your dev server before the run, wait until `devServerUrl` answers, and stop it afterwards, or when startup fails. It takes a shell command (`'pnpm dev'`), an object (`{ command, cwd, env, timeoutMs, reuseExistingServer }`) or an `async () => ({ url, close })` function.
 
 - `devServer` is service-level only: the service ignores it in a capability.
 - Every capability opens the managed server's URL, in place of its own `devServerUrl`. With the string or object form, set `devServerUrl` in the service options: it is the URL the service waits for.
-- `reuseExistingServer` defaults to reusing a running server locally and always spawning fresh in CI.
+- `reuseExistingServer` defaults to reusing a running server locally and always starting a new one in CI.
 - In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanupWdioSession()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
-
-## Feature support
-
-| Feature                                                                 | Status                                                                                                                                                                                                                                                            |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `execute`                                                               | ✅                                                                                                                                                                                                                                                                |
-| mocking (`mock` + `clear`/`reset`/`restoreAllMocks` + `isMockFunction`) | ✅                                                                                                                                                                                                                                                                |
-| log capture                                                             | ✅ backend on macOS and Windows (`captureBackendLogs`); frontend on Linux (`captureFrontendLogs`), written to the log when the session ends. Windows builds on the `dev` channel also print the webview's console to stdout, which `captureBackendLogs` picks up. |
-| browser mode (`mode: 'browser'` against a dev server)                   | ✅ — see [Browser mode](#browser-mode)                                                                                                                                                                                                                            |
-| standalone / session mode                                               | ✅                                                                                                                                                                                                                                                                |
 
 ## Options
 
@@ -185,12 +141,12 @@ Set options on the service, or per capability in `wdio:electrobunServiceOptions`
 
 | Option                       | Type                                                | Default    | Description                                                                                                                                                                                                              |
 | ---------------------------- | --------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `appBinaryPath`              | `string`                                            | —          | The built app: the `.app` bundle on macOS, `…\bin\launcher.exe` on Windows. Required in native mode; the service doesn't detect it.                                                                                      |
+| `appBinaryPath`              | `string`                                            |            | The built app: the `.app` bundle on macOS, `…\bin\launcher.exe` on Windows and `…/bin/launcher` on Linux. Required in native mode; the service doesn't detect it.                                                        |
 | `appArgs`                    | `string[]`                                          | `[]`       | Arguments passed to the app.                                                                                                                                                                                             |
-| `env`                        | `Record<string, string>`                            | —          | Environment variables for the app, merged over the test process's. Ignored on Linux, where WebKitWebDriver launches the app ([#935](https://github.com/webdriverio/desktop-mobile/issues/935)).                          |
-| `mode`                       | `'native' \| 'browser'`                             | `'native'` | `'browser'` runs the frontend in Chrome against `devServerUrl`. See [Browser mode](#browser-mode).                                                                                                                       |
-| `devServerUrl`               | `string`                                            | —          | The dev server URL each browser-mode session opens.                                                                                                                                                                      |
-| `devServer`                  | see [Browser mode](#browser-mode)                   | —          | Starts and stops the dev server in browser mode. Service level only.                                                                                                                                                     |
+| `env`                        | `Record<string, string>`                            |            | Environment variables for the app, merged over the test process's. Ignored on Linux, where WebKitWebDriver launches the app ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).                        |
+| `mode`                       | `'native' \| 'browser'`                             | `'native'` | `'browser'` runs the frontend in Chrome against `devServerUrl`. See [Browser Mode](#browser-mode).                                                                                                                       |
+| `devServerUrl`               | `string`                                            |            | The dev server URL each browser-mode session opens.                                                                                                                                                                      |
+| `devServer`                  | see [Browser Mode](#browser-mode)                   |            | Starts and stops the dev server in browser mode. Service level only.                                                                                                                                                     |
 | `remoteDebuggingPort`        | `number`                                            | `9333`     | The port the launcher tries first: CDP on macOS and Windows, WebKitWebDriver on Linux. If it's taken, including by another instance in the run, the launcher picks a free port. Service level only. Usually unnecessary. |
 | `cdpConnectionTimeout`       | `number`                                            | `10000`    | Milliseconds to wait for the CDP port to open, and for each CDP request. macOS and Windows.                                                                                                                              |
 | `cdpConnectionRetryCount`    | `number`                                            | `3`        | Times to retry connecting once the CDP port is open. macOS and Windows.                                                                                                                                                  |
@@ -204,23 +160,22 @@ Set options on the service, or per capability in `wdio:electrobunServiceOptions`
 
 In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`.
 
-## Known limitations
+## Platform Support by Feature
 
-Most of these are **upstream Electrobun/CEF limitations**, not service bugs. The macOS root cause: CEF's chrome-runtime can't
-create the `persist:default` profile its `BrowserWindow` forces and falls back to a global browser
-context, which folds parallel instances together (blocking multiremote). Upstream CEF fixes are
-tracked in [#320](https://github.com/webdriverio/desktop-mobile/issues/320).
+Most of the gaps come from Electrobun or CEF, not the service. On macOS, CEF can't create the `persist:default` profile that Electrobun's `BrowserWindow` asks for, so it falls back to one global browser context, which every instance shares. [#320](https://github.com/webdriverio/desktop-mobile/issues/320) tracks the upstream fixes.
 
-| Area                           | Status                                                                                                                                                                                                                                                                                                         |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| multiremote / parallel workers | ✅ Windows — WebView2 isolates each instance, so parallel workers and multiremote both work; ✅ Linux — WebKitGTK clones the bundle per instance (each gets its own `WebKitWebDriver` + app), so parallel workers and multiremote both work; ❌ macOS CEF — instances fold together, per the root cause above. |
-| `switchWindow` / `listWindows` | ✅ Windows; ⚠️ macOS CEF unreliable — two windows race in the shared global context, so run locally; ⚠️ Linux best-effort — W3C window handles mapped by order.                                                                                                                                                |
-| `triggerDeeplink`              | ⚠️ macOS unreliable — no `open-url` routing to the spawned instance; ❌ Windows/Linux upstream-blocked — Electrobun registers URL schemes and wires `open-url` macOS-only ([blackboardsh/electrobun#465](https://github.com/blackboardsh/electrobun/issues/465)).                                              |
-| single-window apps             | ⚠️ a lone CEF window doesn't reliably appear in `/json`, so the bridge can intermittently find no target to attach to. Opening a second window stabilises target exposure — the fixtures open it staggered behind the first window's `dom-ready`.                                                              |
-| `emitEvent`                    | deferred — the Bun event bus isn't CDP-reachable.                                                                                                                                                                                                                                                              |
+| Feature                           | macOS (CEF)                                                                                                                                                                         | Windows (WebView2)                                                                                                                     | Linux (WebKitGTK)                                                                                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `execute` and mocking             | ✅                                                                                                                                                                                  | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
+| Log capture                       | Backend only                                                                                                                                                                        | Backend only. Builds on Electrobun's `dev` channel also print the webview's console to stdout, which it captures                       | Frontend only, written when the session ends. A full-page navigation loses what the page logged before it ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)) |
+| Multiremote and parallel workers  | ❌ Instances share one browser context                                                                                                                                              | ✅                                                                                                                                     | ✅ Each instance gets its own copy of the app and its own WebKitWebDriver                                                                                                      |
+| `switchWindow` and `listWindows`  | ⚠️ Unreliable: windows race in the shared context                                                                                                                                   | ✅                                                                                                                                     | ⚠️ Best effort: windows are matched to WebDriver handles by the order they opened                                                                                              |
+| `triggerDeeplink`                 | ⚠️ Unreliable: the URL isn't routed to the instance the service started                                                                                                             | ❌ Electrobun handles URL schemes only on macOS ([blackboardsh/electrobun#465](https://github.com/blackboardsh/electrobun/issues/465)) | ❌ As on Windows                                                                                                                                                               |
+| An app with one window            | ⚠️ A lone CEF window doesn't always appear in `/json`, so the service can fail to find it. Opening a second window after the first's `dom-ready` avoids it, as the E2E fixture does | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
+| `emitEvent`                       | ❌ Not implemented: Bun's event bus can't be reached from the test                                                                                                                  | ❌                                                                                                                                     | ❌                                                                                                                                                                             |
+| Browser mode, standalone sessions | ✅                                                                                                                                                                                  | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
 
-As each upstream fix lands, the corresponding platform/feature is re-enabled and
-the service advances toward `1.0`.
+With a capabilities array whose entries set different `appBinaryPath`s, every worker starts the first capability's app ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)). Multiremote isn't affected.
 
 ## License
 
