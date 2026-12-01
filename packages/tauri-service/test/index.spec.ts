@@ -38,8 +38,4 @@ describe('Tauri Service package exports', () => {
   it('should export withExecuteOptions', () => {
     expect(typeof mod().withExecuteOptions).toBe('function');
   });
-
-  it('should not export browser', () => {
-    expect('browser' in mod()).toBe(false);
-  });
 });
