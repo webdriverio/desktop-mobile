@@ -328,9 +328,11 @@ it('re-registers mocks after navigation', async () => {
 
 ### Timing Caveat
 
-Browser mode's Chrome session uses WebDriver BiDi by default, and the service then registers the interceptor as a preload script, which runs before any of the page's scripts. So calls the app makes while it loads reach your mocks, as long as you create the mocks before the page loads.
+Commands the app calls while a page loads can't be mocked. The first page loads before `browser.tauri.mock()` is available, and each navigation starts the page with no mocks, so there's nothing to answer those calls.
 
-With classic WebDriver, such as with `wdio:enforceWebDriverClassic`, there's no preload. The service patches `invoke` once the page has loaded, so calls made before then go to the real `invoke` and miss your mocks.
+With WebDriver BiDi, which browser mode's Chrome session uses by default, the service installs its interceptor as a preload script, before any of the page's scripts. Calls made while the page loads then reach the interceptor, which rejects them as unmocked. With classic WebDriver, such as with `wdio:enforceWebDriverClassic`, the service patches `invoke` only once the page has loaded, so those calls don't reach it at all.
+
+Make such calls from a user action that your test triggers after creating the mocks, or test them in native mode.
 
 ## Limitations
 
@@ -415,9 +417,9 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 Navigating empties the page's mocks, and calling `mock(command)` alone doesn't put the mock back. Call `mockRestore()` on the mock, then `browser.tauri.mock(command)` to create it again, and set its implementation again; see [Navigation](#navigation).
 
-### App commands during startup are not intercepted
+### Commands the app calls while loading aren't mocked
 
-The session is using classic WebDriver, so the service can't patch `invoke` before the page's scripts run; see [Timing Caveat](#timing-caveat).
+Commands called while a page loads can't be mocked, because the page has no mocks yet; see [Timing Caveat](#timing-caveat).
 
 ### "Dev server not reachable at …"
 

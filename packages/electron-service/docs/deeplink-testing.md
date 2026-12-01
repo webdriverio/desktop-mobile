@@ -77,10 +77,19 @@ import { app, BrowserWindow } from 'electron';
 const SCHEME = 'myapp';
 const findDeeplink = (args: string[]) => args.find((arg) => arg.startsWith(`${SCHEME}://`));
 
+// A link opened through the OS can be malformed, so parse it without throwing
+function parseDeeplink(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
 // 1. Use the test instance's user data directory, so the single-instance lock finds it
 if (process.platform === 'win32' || process.platform === 'linux') {
   const url = findDeeplink(process.argv);
-  const userData = url && new URL(url).searchParams.get('userData');
+  const userData = url && parseDeeplink(url)?.searchParams.get('userData');
   if (userData) {
     app.setPath('userData', userData);
   }
@@ -121,7 +130,10 @@ app.whenReady().then(() => {
 });
 
 function handleDeeplink(url: string) {
-  const parsed = new URL(url);
+  const parsed = parseDeeplink(url);
+  if (!parsed) {
+    return;
+  }
   parsed.searchParams.delete('userData');
 
   // Record what the test checks, then handle the deeplink as your app does
