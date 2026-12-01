@@ -1,7 +1,9 @@
 import {
+  type LauncherCapabilities,
   mixedModesError,
   nonChromeBrowserNameError,
   resolveDevServerUrls,
+  sharedInstanceCapsError,
   startManagedDevServer,
 } from '@wdio/native-core';
 import type {
@@ -236,6 +238,11 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
       this.#browserMode = true;
       log.info('Browser mode enabled — skipping Electron binary and CDP bridge setup');
       return;
+    }
+
+    const sharedCapsError = sharedInstanceCapsError(capabilities as LauncherCapabilities<object>);
+    if (sharedCapsError) {
+      throw new SevereServiceError(sharedCapsError);
     }
     const pkg =
       (await readPackageUp({ cwd: this.#projectRoot })) ||

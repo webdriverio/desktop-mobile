@@ -102,3 +102,26 @@ function capabilitiesEntry(capabilities: unknown, name: string): WebdriverIO.Cap
   const entry = (capabilities as Record<string, unknown> | undefined)?.[name];
   return isCapabilitiesEntry(entry) ? (entry.capabilities as WebdriverIO.Capabilities) : undefined;
 }
+
+/**
+ * An error message if two multiremote instances share one capabilities object, or undefined if
+ * none do. A launcher that sets an instance's debugging port on its capabilities would set every
+ * sharing instance's port to the last one, so they would all drive one app.
+ */
+export function sharedInstanceCapsError<C extends object>(capabilities: LauncherCapabilities<C>): string | undefined {
+  const names = new Map<C, string>();
+  for (const { name, caps } of normaliseInstanceCaps(capabilities)) {
+    if (name === undefined) {
+      continue;
+    }
+    const sharedWith = names.get(caps);
+    if (sharedWith !== undefined) {
+      return (
+        `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object. ` +
+        'Give each instance its own, for example `capabilities: { ...appCaps }`.'
+      );
+    }
+    names.set(caps, name);
+  }
+  return undefined;
+}

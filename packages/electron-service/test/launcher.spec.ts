@@ -1223,6 +1223,17 @@ describe('Electron Launch Service', () => {
         });
       });
 
+      it('should reject multiremote instances that share one capabilities object', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, { app1: { capabilities: caps }, app2: { capabilities: caps } }),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
       it('should set the expected capabilities when parallel multiremote', async () => {
         const capabilities: Capabilities.RequestedMultiremoteCapabilities[] = [
           {
