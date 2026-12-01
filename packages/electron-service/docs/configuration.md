@@ -69,21 +69,21 @@ If you manually set the path to the Electron binary, the path will be in differe
 
 Here are some examples of binary paths using default build configurations for a hypothetical app called `myApp` which is built in the `workspace/myApp` directory:
 
-#### MacOS (Arm)
+#### macOS (Arm)
 
 ```ts
 '/workspace/myApp/dist-electron/mac-arm64/myApp.app/Contents/MacOS/myApp'; // Electron Builder
 '/workspace/myApp/out/myApp-darwin-arm64/myApp.app/Contents/MacOS/myApp'; // Electron Forge
 ```
 
-#### MacOS (Intel)
+#### macOS (Intel)
 
 ```ts
 '/workspace/myApp/dist-electron/mac/myApp.app/Contents/MacOS/myApp'; // Electron Builder
 '/workspace/myApp/out/myApp-darwin-x64/myApp.app/Contents/MacOS/myApp'; // Electron Forge
 ```
 
-#### MacOS (Universal)
+#### macOS (Universal)
 
 ```ts
 '/workspace/myApp/dist-electron/mac-universal/myApp.app/Contents/MacOS/myApp'; // Electron Builder
@@ -381,80 +381,9 @@ const browser = await startWdioSession([
 ]);
 ```
 
-## Log Output Format
+## Log Capture
 
-### Test Runner Mode
-
-Logs are forwarded to WDIO's logger and appear in your test output with appropriate prefixes:
-
-```
-[Electron:MainProcess] Application started
-[Electron:Renderer] Page loaded successfully
-[Electron:MainProcess:app1] Multiremote instance log
-```
-
-### Standalone Mode
-
-Logs are written to timestamped files with full metadata:
-
-```
-2025-12-29T19:07:00.123Z INFO electron-service:service: [Electron:MainProcess] Application started
-2025-12-29T19:07:01.456Z WARN electron-service:service: [Electron:Renderer] Deprecated API used
-```
-
-## Multiremote Support
-
-When using multiremote configurations, logs automatically include the instance ID:
-
-```ts
-export const config = {
-  capabilities: {
-    app1: {
-      capabilities: {
-        browserName: 'electron',
-        'wdio:electronServiceOptions': {
-          appBinaryPath: '/path/to/app1',
-          captureMainProcessLogs: true,
-        },
-      },
-    },
-    app2: {
-      capabilities: {
-        browserName: 'electron',
-        'wdio:electronServiceOptions': {
-          appBinaryPath: '/path/to/app2',
-          captureMainProcessLogs: true,
-        },
-      },
-    },
-  },
-};
-```
-
-Output:
-
-```
-[Electron:MainProcess:app1] App 1 started
-[Electron:MainProcess:app2] App 2 started
-```
-
-Each instance applies `captureMainProcessLogs`, `captureRendererLogs`, `mainProcessLogLevel` and `rendererLogLevel` from its own `wdio:electronServiceOptions`. An instance that doesn't set one uses the service-level value, so service-level capture covers every instance.
-
-## Log Capture Requirements
-
-**Main Process Logs:**
-
-- Requires the `EnableNodeCliInspectArguments` Electron fuse to be enabled
-- Requires CDP bridge connection to main process
-- If CDP bridge is unavailable (e.g., fuse disabled), main process log capture will be disabled with a warning
-
-**Renderer Process Logs:**
-
-- Uses Puppeteer CDP sessions - works independently of main process CDP bridge
-- Does NOT require the `EnableNodeCliInspectArguments` fuse
-- Will continue to work even if main process CDP bridge is unavailable
-
-This means you can capture renderer logs even when the CDP bridge is unavailable for the main process.
+[Log Forwarding](./log-forwarding.md) covers the log output, multiremote and what each kind of capture needs.
 
 ## Automatic detection of App binary
 
@@ -486,12 +415,7 @@ To use a different build, set [`appBinaryPath`](#appbinarypath).
 
 ### Build tool compatibility
 
-The v10 release is exercised in CI against:
-
-- **electron-builder** 26.x
-- **@electron-forge/cli** 7.x
-
-Other 2.x and 7.x versions generally work because the layout of `dist-electron/` and `out/` paths has been stable across these majors. If you run into a detection issue with a specific version, please open an issue with your build tool config so the path resolver can be updated.
+CI tests the service against electron-builder 26 and Electron Forge 7. Other 26.x and 7.x versions should work, as their output folders haven't changed. If the service can't find your build, open an issue with your build tool's config.
 
 ### Supported config locations:
 
@@ -514,7 +438,7 @@ Other 2.x and 7.x versions generally work because the layout of `dist-electron/`
 
 ## Chromedriver Configuration
 
-`wdio-electron-service` needs Chromedriver to work. The Chromedriver version needs to be appropriate for the version of Electron that your app was built with, you can either let the service handle this (default) or manage it yourself.
+The service needs Chromedriver. The Chromedriver version needs to be appropriate for the version of Electron that your app was built with, you can either let the service handle this (default) or manage it yourself.
 
 ### Service Managed
 

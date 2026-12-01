@@ -45,8 +45,8 @@ This document provides a complete reference for all `browser.electron.*` methods
 - [Electron Class Mock](#electron-class-mock)
   - [`__constructor`](#__constructor)
   - [`[methodName]`](#methodname)
-  - [`getMockName()`](#getmockname)
-  - [`mockRestore()`](#mockrestore)
+  - [`getMockName()`](#getmockname-1)
+  - [`mockRestore()`](#mockrestore-1)
 
 ---
 
@@ -218,7 +218,7 @@ try {
 
 ### `cleanupWdioSession()`
 
-Tears down a standalone session started with [`startWdioSession()`](#startwdiosession). Calls `browser.deleteSession()` and runs the launcher's `onComplete` cleanup so the Electron process and any spawned drivers are released.
+Ends a standalone session started with [`startWdioSession()`](#startwdiosession). It runs the service's `after` and `afterSession` hooks, deletes the session, then runs the launcher's `onComplete` to stop the app and Chromedriver. `browser.deleteSession()` alone skips that cleanup.
 
 **Signature:**
 
@@ -477,15 +477,11 @@ expect(mockedShowOpenDialog).toHaveBeenCalledWith({
 const mockTray = await browser.electron.mock('Tray');
 await mockTray.setTitle.mockReturnValue(undefined);
 
-// Track constructor calls
-const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
-expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
-
-// Mock instance methods
 await browser.electron.execute((electron) => {
   const tray = new electron.Tray('/path/to/icon.png');
   tray.setTitle('My App');
 });
+expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
 expect(mockTray.setTitle).toHaveBeenCalledWith('My App');
 ```
 
@@ -1482,10 +1478,6 @@ const mockTray = await browser.electron.mock('Tray');
 // Mock some behavior
 await mockTray.setTitle.mockReturnValue(undefined);
 
-// Restore original class
+// Put the real Tray class back in the app
 await mockTray.mockRestore();
-
-// Original Tray class is now available
-const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
-expect(tray).toBeDefined();
 ```

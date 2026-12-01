@@ -145,12 +145,8 @@ const logContent = readFileSync(join(logDir, latestLog), 'utf-8');
 const mainProcessLogs = logContent.split('\n').filter((line) => line.includes('[Electron:MainProcess]'));
 ```
 
-### Important Notes
+### Notes
 
-- **`logDir` is required**: Logs cannot be captured in standalone mode without specifying `logDir`
-- **Automatic cleanup**: Call `cleanupWdioSession()` to ensure log files are properly closed
-- **CDP requirements**:
-  - **Main process logs**: Require the `EnableNodeCliInspectArguments` fuse to be enabled
-  - **Renderer process logs**: Work independently via Puppeteer, no fuse requirement
-  - If the CDP bridge is unavailable, only main process logs will be disabled (renderer logs continue to work)
-- **No WDIO logger**: In standalone mode, logs are written to files, not forwarded to WDIO's logger
+- Without `logDir`, standalone mode captures no logs.
+- Call `cleanupWdioSession()` so the log file is closed.
+- Each kind of capture needs what it needs under the test runner; see [Log Forwarding](./log-forwarding.md#log-capture-requirements).

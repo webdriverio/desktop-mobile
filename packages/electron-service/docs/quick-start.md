@@ -1,6 +1,6 @@
 # Quick Start
 
-Install WebdriverIO first; [Getting Started](https://webdriver.io/docs/gettingstarted) has the instructions. Before WebdriverIO 9.19.1, Linux needs `xvfb-run` or `xvfb-maybe` for headless runs; see [Troubleshooting](./troubleshooting.md).
+Install WebdriverIO first; [Getting Started](https://webdriver.io/docs/gettingstarted) has the instructions.
 
 ## Configuration Wizard
 

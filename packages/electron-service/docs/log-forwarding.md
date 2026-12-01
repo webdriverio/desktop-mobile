@@ -49,78 +49,22 @@ rendererLogLevel: 'debug';
 mainProcessLogLevel: 'trace';
 ```
 
-## Debugging with Logs
+## Multiremote
 
-**Scenario 1: IPC Communication Issues**
-
-Enable main process logs to see IPC handler execution:
-
-```ts
-// In main process
-ipcMain.handle('user-action', async (event, data) => {
-  console.log('[IPC] Received user-action:', data);
-  const result = await processAction(data);
-  console.log('[IPC] Sending response:', result);
-  return result;
-});
-```
-
-Test output:
+In multiremote, each line names its instance:
 
 ```
-[Electron:MainProcess] [IPC] Received user-action: { type: 'save' }
-[Electron:MainProcess] [IPC] Sending response: { success: true }
+[Electron:MainProcess:app1] App 1 started
+[Electron:MainProcess:app2] App 2 started
 ```
 
-**Scenario 2: Renderer Lifecycle Issues**
-
-Enable renderer logs to debug component initialization:
-
-```ts
-// In renderer
-console.log('[Lifecycle] App component mounting');
-console.log('[Lifecycle] Loading user data');
-console.log('[Lifecycle] Render complete');
-```
-
-**Scenario 3: Crash Investigation**
-
-Set log level to `debug` or `trace` to capture detailed diagnostic information:
-
-```ts
-export const config = {
-  services: [
-    [
-      'electron',
-      {
-        captureMainProcessLogs: true,
-        mainProcessLogLevel: 'debug', // Capture detailed logs
-        captureRendererLogs: true,
-        rendererLogLevel: 'debug',
-      },
-    ],
-  ],
-};
-```
+Each instance applies `captureMainProcessLogs`, `captureRendererLogs`, `mainProcessLogLevel` and `rendererLogLevel` from its own `wdio:electronServiceOptions`. An instance that doesn't set one uses the service-level value, so service-level capture covers every instance.
 
 ## Log Capture Requirements
 
-**Main Process Logs:**
+Main process capture goes through the service's connection to the main process, which needs the app's `EnableNodeCliInspectArguments` fuse. Without that connection, the service logs a warning, turns main process capture off and runs the tests as usual. See [the fuse is disabled](./troubleshooting.md#cdp-bridge-cannot-be-initialized-enablenodecliinspectarguments-fuse-is-disabled) and [the connection fails](./troubleshooting.md#cdp-bridge-could-not-connect-to-the-main-process).
 
-- Require the `EnableNodeCliInspectArguments` Electron fuse to be enabled
-- Require CDP bridge connection to main process
-- If the CDP bridge is unavailable:
-  - ⚠️ Main process log capture will be disabled with a warning
-  - ⚠️ Warning visible with `DEBUG=wdio-electron-service:*`
-  - ✅ Tests continue normally - no failures
-  - See [EnableNodeCliInspectArguments fuse is disabled](./troubleshooting.md#cdp-bridge-cannot-be-initialized-enablenodecliinspectarguments-fuse-is-disabled) or [CDP bridge could not connect](./troubleshooting.md#cdp-bridge-could-not-connect-to-the-main-process) for troubleshooting
-
-**Renderer Process Logs:**
-
-- Use Puppeteer CDP sessions - work independently of main process CDP bridge
-- Do NOT require the `EnableNodeCliInspectArguments` fuse
-- Will continue to work even if main process CDP bridge is unavailable
-- Useful for debugging when the fuse is disabled
+Renderer capture connects to each window separately, so it works without the fuse or the main process connection.
 
 ## Standalone Mode Logging
 

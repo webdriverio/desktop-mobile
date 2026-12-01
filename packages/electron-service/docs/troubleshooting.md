@@ -42,15 +42,7 @@ This warning appears when your Electron app has the `EnableNodeCliInspectArgumen
 
 #### Impact
 
-When this fuse is disabled:
-
-- ❌ `browser.electron.execute()` - main process API access will not work
-- ❌ `browser.electron.mock()` - mocking main process APIs will not work
-- ❌ Main process log capture will not work (see [Log Capture Requirements](./log-forwarding.md#log-capture-requirements))
-- ✅ Renderer process testing continues to work normally
-- ✅ Renderer process log capture continues to work (uses Puppeteer, not CDP bridge)
-- ✅ Service initialization continues normally - no crashes or failures
-- ✅ Clear error messages when attempting to use disabled APIs
+Without the fuse, `browser.electron.execute()`, `browser.electron.mock()` and main process log capture don't work, and calling either method throws an error that says why. Everything else works as usual, including tests of the renderer and renderer log capture.
 
 #### Solution
 
@@ -88,7 +80,7 @@ Check that:
 
 This is a Chromium error which may appear when using Docker or CI. Most of the "fixes" discussed online are based around passing different combinations of args to Chromium - you can set these via [`appArgs`](./configuration.md#appargs), though in most cases running under a virtual display such as Xvfb has proven more effective.
 
-WebdriverIO 9.19.1+ starts a virtual display on Linux when none is set; older versions need `xvfb-run` or `xvfb-maybe`. WebdriverIO v10 starts Weston if it's installed and Xvfb otherwise, and the service is tested on both. See [Headless & Display Servers](https://webdriver.io/docs/headless-and-display-servers).
+WebdriverIO starts a virtual display on Linux when none is set: Xvfb with v9, and with v10 Weston if it's installed, Xvfb otherwise. The service is tested on both. See [Headless and Display Servers](https://webdriver.io/docs/headless-and-display-servers).
 
 ### Failed to create session. session not created: probably user data directory is already in use, please specify a unique value for --user-data-dir argument, or don't use --user-data-dir
 
