@@ -22,10 +22,10 @@ WebdriverIO service for testing Tauri apps on Windows, Linux and macOS.
 npm install --save-dev @wdio/tauri-service
 ```
 
-The service supports the current and maintenance versions of WebdriverIO (currently v9 and v10). To use it without the test runner ([standalone mode](./docs/api-reference.md#startwdiosessioncapabilities-globaloptions)), also install `webdriverio` and `@wdio/globals`:
+The service supports the current and maintenance versions of WebdriverIO (currently v9 and v10). To use it without the test runner ([standalone mode](./docs/api-reference.md#startwdiosessioncapabilities-globaloptions)), also install `webdriverio`:
 
 ```bash
-npm install --save-dev webdriverio @wdio/globals
+npm install --save-dev webdriverio
 ```
 
 ## Quick Start

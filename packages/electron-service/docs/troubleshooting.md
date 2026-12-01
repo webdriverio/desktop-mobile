@@ -127,7 +127,7 @@ export const config = {
 
 ### TypeError: logger is not a function
 
-> Applies to v10 and earlier. From v11 onwards, `@wdio/electron-service` no longer re-exports `browser`; import `browser` directly from `@wdio/globals` instead.
+> Applies to v10 and earlier. v11 no longer exports `browser` from `@wdio/electron-service`, so import it from `@wdio/globals` at the top of the spec. The workaround below doesn't compile on v11.
 
 In v10 and earlier, this error occurs when importing the re-exported `browser` object directly at the top level of test files:
 
@@ -147,7 +147,7 @@ The service's internal logger and other dependencies aren't fully initialized wh
 The solution is to use dynamic import within a `before` hook to ensure the service is fully initialized:
 
 ```typescript
-// ✅ Correct approach - dynamic import in before hook
+// ✅ v10 and earlier: dynamic import in a before hook
 import type { Mock } from '@vitest/spy';
 import { $, expect } from '@wdio/globals';
 import type { browser as WdioBrowser } from '@wdio/electron-service';

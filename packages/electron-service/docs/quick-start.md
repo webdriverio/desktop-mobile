@@ -16,10 +16,10 @@ npm install --save-dev @wdio/cli @wdio/electron-service
 
 Or use your package manager of choice - pnpm, yarn, etc.
 
-To use the service without the test runner, through `startWdioSession()`, also install `webdriverio` and `@wdio/globals`:
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
 
 ```bash
-npm install --save-dev @wdio/electron-service webdriverio @wdio/globals
+npm install --save-dev @wdio/electron-service webdriverio
 ```
 
 Next, create your WDIO configuration file. For inspiration, see the self-contained [package test apps](../../../fixtures/package-tests/) in this repository or the [WDIO configuration reference](https://webdriver.io/docs/configuration).
