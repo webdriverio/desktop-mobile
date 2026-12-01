@@ -64,7 +64,6 @@
     "@types/debug": "^4.1.12",
     "@types/node": "^26.6.10",
     "@wdio/bundler": "workspace:*",
-    "@wdio/globals": "catalog:default",
     "@wdio/types": "catalog:default",
     "recast": "^0.24.3",
     "shx": "^0.4.0",
@@ -74,14 +73,10 @@
     "webdriverio": "catalog:default"
   },
   "peerDependencies": {
-    "@wdio/globals": "^9.33.0 || ^10.2.0",
     "@wdio/types": "^9.33.0 || ^10.2.0",
     "webdriverio": "^9.33.0 || ^10.2.0"
   },
   "peerDependenciesMeta": {
-    "@wdio/globals": {
-      "optional": true
-    },
     "@wdio/types": {
       "optional": true
     },

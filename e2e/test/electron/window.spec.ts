@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 import { isMultiremote } from '@wdio/native-utils';
 
 describe('application window tests', () => {

@@ -127,9 +127,9 @@ export const config = {
 
 ### TypeError: logger is not a function
 
-> Still applies in v10. The package was renamed from `wdio-electron-service` to `@wdio/electron-service`, but the import-time initialization order didn't change — the same workaround is needed.
+> Applies to v10 and earlier. From v11 onwards, `@wdio/electron-service` no longer re-exports `browser`; import `browser` directly from `@wdio/globals` instead.
 
-This error occurs when importing the `browser` object directly at the top level of test files:
+In v10 and earlier, this error occurs when importing the re-exported `browser` object directly at the top level of test files:
 
 ```typescript
 // ❌ This may cause "TypeError: logger is not a function"

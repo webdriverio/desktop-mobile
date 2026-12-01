@@ -10,10 +10,6 @@ vi.mock('@wdio/native-utils', () => ({
   }),
 }));
 
-vi.mock('@wdio/globals', () => ({
-  browser: {},
-}));
-
 describe('Tauri Service package exports', () => {
   const mod = coldImport(() => import('../src/index.js'));
 
@@ -43,7 +39,7 @@ describe('Tauri Service package exports', () => {
     expect(typeof mod().withExecuteOptions).toBe('function');
   });
 
-  it('should export browser', () => {
-    expect(mod().browser).toBeDefined();
+  it('should not re-export browser from @wdio/globals', () => {
+    expect('browser' in mod()).toBe(false);
   });
 });
