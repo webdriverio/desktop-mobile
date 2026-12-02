@@ -15,7 +15,7 @@
     "test:browser": "cross-env DEBUG=@wdio/tauri-service wdio run wdio.browser.conf.ts"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.12.5",
+    "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-fs": "2.7.1",
     "@tauri-apps/plugin-log": "2.10.2"
   },

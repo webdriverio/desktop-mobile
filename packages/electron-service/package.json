@@ -73,11 +73,11 @@
     "compare-versions": "^6.1.1",
     "debug": "^4.4.3",
     "deepmerge-ts": "^8.0.2",
-    "electron-to-chromium": "^1.5.494",
+    "electron-to-chromium": "^1.5.495",
     "fast-copy": "^4.3.4",
     "find-versions": "^6.0.0",
     "get-port": "^7.1.0",
-    "puppeteer-core": "^25.18.1",
+    "puppeteer-core": "^25.19.0",
     "recast": "^0.24.3",
     "yaml": "^2.9.1"
   },
