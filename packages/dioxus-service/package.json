@@ -60,7 +60,7 @@
   "devDependencies": {
     "@repo/test-utils": "workspace:*",
     "@types/debug": "^4.1.12",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "@wdio/bundler": "workspace:*",
     "@wdio/types": "catalog:default",
