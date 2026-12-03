@@ -80,15 +80,13 @@ function fetchNpmVersions(packageName: string): string[] {
   }
 }
 
-// crates.io enforces a User-Agent policy (https://crates.io/data-access): a generic UA (curl's
-// default) gets a 403 with an `{ errors }` body, which previously slipped through as 0 versions.
+// crates.io rejects generic User-Agents such as curl's default with a 403 (https://crates.io/data-access).
 const USER_AGENT = 'wdio-desktop-mobile update-tauri-version (https://github.com/webdriverio/desktop-mobile)';
 
 function fetchCrateVersions(packageName: string): CrateVersion[] {
-  const userAgent = USER_AGENT;
   let output: string;
   try {
-    output = execSync(`curl -s -A ${JSON.stringify(userAgent)} https://crates.io/api/v1/crates/${packageName}`, {
+    output = execSync(`curl -s -A ${JSON.stringify(USER_AGENT)} https://crates.io/api/v1/crates/${packageName}`, {
       encoding: 'utf8',
     });
   } catch (error) {
@@ -205,16 +203,16 @@ export function resolveTauriVersions(registry: Registry, specifiedVersion?: stri
 
 type Requirement = string | { version?: string } | undefined;
 
-/** The version a requirement such as `2.13.0`, `^2.13` or `~2.8.0` starts at. */
+/** The lowest version a requirement such as `^2.13` or `~2.8.0` allows. */
 export function requirementFloor(requirement: Requirement): string | undefined {
   const version = typeof requirement === 'string' ? requirement : requirement?.version;
   return version?.replace(/^[\^~=\s]+/, '');
 }
 
 /**
- * The tauri crates break across minors despite their caret ranges, so crate-drift's floor job pins the whole family to
- * what shipped with the floor's tauri: the runtimes and macros as tauri@floor requires them, codegen as that macros
- * release requires it, and tauri-plugin at the floor the crate's own build dependency declares.
+ * Pins the tauri family to the releases that shipped with the floor's tauri, as caret ranges don't hold across its
+ * minors. The runtimes and macros come from tauri's requirements, codegen from macros', and tauri-plugin from the
+ * crate's own build dependency.
  */
 export function resolveFloorPins(registry: DependencyRegistry, tauriFloor: string, tauriPluginFloor: string): string {
   const requiredBy = (crate: string, version: string, name: string) => {
@@ -240,7 +238,7 @@ export function resolveFloorPins(registry: DependencyRegistry, tauriFloor: strin
     .join(' ');
 }
 
-/** Rewrites the pins of each crate's line in crate-drift.yml's `FLOORS` block, leaving the rest as it is. */
+/** Rewrites each crate's pins in crate-drift.yml's `FLOORS` block. */
 export function setCrateDriftFloors(content: string, pinsByCrate: Record<string, string>): string {
   let updated = content;
   for (const [crate, pins] of Object.entries(pinsByCrate)) {
