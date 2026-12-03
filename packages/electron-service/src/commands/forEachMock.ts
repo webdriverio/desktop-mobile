@@ -27,10 +27,14 @@ export async function getMockOwners(browser: MockOwner): Promise<MockOwnerTarget
 
 export async function runOnMockOwners(
   commandName: string,
-  targets: MockOwnerTarget[],
-  run: (owner: MockOwner) => Promise<unknown>,
+  targets: Array<MockOwnerTarget & { prefix?: string }>,
+  op: MockLifecycleOp,
 ): Promise<void> {
-  const { failures } = await settleOnEach(targets, ({ owner }) => run(owner));
+  const { failures } = await settleOnEach(targets, ({ owner, prefix }) =>
+    runBulkMockOp(mockStore.getMocks(owner), op, {
+      matches: (name) => !prefix || name.startsWith(`electron.${prefix}`),
+    }),
+  );
   if (failures.length === 0) {
     return;
   }
@@ -39,12 +43,6 @@ export async function runOnMockOwners(
     throw failures[0].error;
   }
   throw instanceFailuresError(commandName, failures);
-}
-
-export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, apiName?: string): Promise<void> {
-  await runBulkMockOp(mockStore.getMocks(owner), op, {
-    matches: (name) => !apiName || name.startsWith(`electron.${apiName}`),
-  });
 }
 
 export async function forEachMock(
@@ -57,5 +55,10 @@ export async function forEachMock(
   if (!browser) {
     throw new Error(`${commandName} requires a valid browser context`);
   }
-  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, apiName));
+  const targets = await getMockOwners(browser);
+  await runOnMockOwners(
+    commandName,
+    targets.map((target) => ({ ...target, prefix: apiName })),
+    op,
+  );
 }

@@ -26,7 +26,7 @@ import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
-import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
+import { getMockOwners, runOnMockOwners } from './commands/forEachMock.js';
 import { isMockFunction } from './commands/isMockFunction.js';
 import { mock } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
@@ -295,9 +295,9 @@ interface ElectronInstance {
 }
 
 const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
+  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
@@ -465,13 +465,16 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     const targets = await getMockOwners(this.browser);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.filter(({ caps }) => this.mockOptions(caps)[option]);
+    for (const [option, prefixOption, commandName, op] of MOCK_OPTION_OPS) {
+      const enabled = targets.flatMap((target) => {
+        const options = this.instanceOptions(target.caps);
+        return options[option] ? [{ ...target, prefix: options[prefixOption] }] : [];
+      });
       if (enabled.length === 0) {
         continue;
       }
       try {
-        await runOnMockOwners(commandName, enabled, (owner) => runMockOp(owner, op));
+        await runOnMockOwners(commandName, enabled, op);
       } catch (error) {
         failures.push(error);
       }

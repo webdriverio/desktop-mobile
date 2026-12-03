@@ -156,10 +156,7 @@ type ElectronUnsupportedBaseOptions =
   | 'captureBackendLogs'
   | 'captureFrontendLogs'
   | 'backendLogLevel'
-  | 'frontendLogLevel'
-  | 'clearMocksPrefix'
-  | 'resetMocksPrefix'
-  | 'restoreMocksPrefix';
+  | 'frontendLogLevel';
 
 /**
  * The options for the Electron Service.
@@ -228,13 +225,7 @@ export interface ElectronServiceOptions extends Omit<BaseServiceOptions, Electro
 export interface ElectronServiceGlobalOptions
   extends Omit<
     BaseServiceGlobalOptions,
-    | 'captureBackendLogs'
-    | 'captureFrontendLogs'
-    | 'backendLogLevel'
-    | 'frontendLogLevel'
-    | 'clearMocksPrefix'
-    | 'resetMocksPrefix'
-    | 'restoreMocksPrefix'
+    'captureBackendLogs' | 'captureFrontendLogs' | 'backendLogLevel' | 'frontendLogLevel'
   > {
   /**
    * Where the service looks for the app's `package.json`, searching upward. It reads the Electron version and the
