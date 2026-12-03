@@ -240,7 +240,10 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
       return;
     }
 
-    const sharedCapsError = sharedInstanceCapsError(capabilities as LauncherCapabilities<object>);
+    const sharedCapsError = sharedInstanceCapsError(
+      capabilities as LauncherCapabilities<Capabilities.RequestedStandaloneCapabilities>,
+      (cap) => getElectronCapabilities(cap)[0],
+    );
     if (sharedCapsError) {
       throw new SevereServiceError(sharedCapsError);
     }

@@ -1234,6 +1234,43 @@ describe('Electron Launch Service', () => {
         });
       });
 
+      it('should reject multiremote instances whose W3C wrappers share one alwaysMatch object', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, {
+            app1: { capabilities: { alwaysMatch: caps, firstMatch: [] } },
+            app2: { capabilities: { alwaysMatch: caps, firstMatch: [] } },
+          }),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
+      it('should reject instances that share one capabilities object within a parallel multiremote group', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, [{ app1: { capabilities: caps }, app2: { capabilities: caps } }]),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
+      it('should allow browser instances that share one capabilities object', async () => {
+        const chromeCaps = { browserName: 'chrome' };
+
+        await expect(
+          instance?.onPrepare({} as never, {
+            app: { capabilities: { browserName: 'electron', browserVersion: '32.0.1' } },
+            chromeA: { capabilities: chromeCaps },
+            chromeB: { capabilities: chromeCaps },
+          }),
+        ).resolves.toBeUndefined();
+      });
+
       it('should set the expected capabilities when parallel multiremote', async () => {
         const capabilities: Capabilities.RequestedMultiremoteCapabilities[] = [
           {

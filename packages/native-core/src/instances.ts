@@ -104,24 +104,39 @@ function capabilitiesEntry(capabilities: unknown, name: string): WebdriverIO.Cap
 }
 
 /**
- * An error message if two multiremote instances share one capabilities object, or undefined if
- * none do. A launcher that sets an instance's debugging port on its capabilities would set every
- * sharing instance's port to the last one, so they would all drive one app.
+ * An error message if two instances of one multiremote group share the capabilities object a
+ * launcher writes to, or undefined if none do. A launcher that sets an instance's debugging port on
+ * its capabilities would set every sharing instance's port to the last one, so they would all drive
+ * one app.
+ *
+ * `target` returns the object the launcher writes to for an instance, or undefined for an instance
+ * it leaves alone; by default, the instance's capabilities.
  */
-export function sharedInstanceCapsError<C extends object>(capabilities: LauncherCapabilities<C>): string | undefined {
-  const names = new Map<C, string>();
-  for (const { name, caps } of normaliseInstanceCaps(capabilities)) {
-    if (name === undefined) {
-      continue;
+export function sharedInstanceCapsError<C extends object>(
+  capabilities: LauncherCapabilities<C> | Array<Record<string, { capabilities: C }>>,
+  target: (caps: C) => object | undefined = (caps) => caps,
+): string | undefined {
+  // A parallel multiremote array holds one multiremote group per entry; each runs in its own worker.
+  const groups = (Array.isArray(capabilities) ? capabilities : [capabilities]) as LauncherCapabilities<C>[];
+  for (const group of groups) {
+    const names = new Map<object, string>();
+    for (const { name, caps } of normaliseInstanceCaps(group)) {
+      if (name === undefined) {
+        continue;
+      }
+      const written = target(caps);
+      if (written === undefined) {
+        continue;
+      }
+      const sharedWith = names.get(written);
+      if (sharedWith !== undefined) {
+        return (
+          `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object. ` +
+          'Give each instance its own, for example `capabilities: { ...appCaps }`.'
+        );
+      }
+      names.set(written, name);
     }
-    const sharedWith = names.get(caps);
-    if (sharedWith !== undefined) {
-      return (
-        `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object. ` +
-        'Give each instance its own, for example `capabilities: { ...appCaps }`.'
-      );
-    }
-    names.set(caps, name);
   }
   return undefined;
 }
