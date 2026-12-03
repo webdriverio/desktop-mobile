@@ -158,7 +158,7 @@ Set options on the service, or per capability in `wdio:electrobunServiceOptions`
 | `resetMocks`                 | `boolean`                                           | `false`    | Resets every mock before each test. `resetMocksPrefix` limits it to the mocks under a target path.                                                                                                                       |
 | `restoreMocks`               | `boolean`                                           | `false`    | Restores every mock before each test. `restoreMocksPrefix` limits it to the mocks under a target path.                                                                                                                   |
 
-In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`.
+In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`. Give each instance its own capabilities object, such as `{ ...appCaps }`. The service writes each instance's debugging port into its capabilities, so instances that share an object would all connect to the same app, and it stops the run if they do.
 
 ## Platform Support by Feature
 

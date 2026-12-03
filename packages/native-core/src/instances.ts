@@ -104,19 +104,18 @@ function capabilitiesEntry(capabilities: unknown, name: string): WebdriverIO.Cap
 }
 
 /**
- * An error message if two instances of one multiremote group share the capabilities object a
- * launcher writes to, or undefined if none do. A launcher that sets an instance's debugging port on
- * its capabilities would set every sharing instance's port to the last one, so they would all drive
- * one app.
+ * An error message if two instances in one multiremote group share the object a launcher writes
+ * to, or undefined if none do. Launchers write each instance's debugging port to that object, so
+ * instances sharing it all get the last port and drive one app.
  *
- * `target` returns the object the launcher writes to for an instance, or undefined for an instance
- * it leaves alone; by default, the instance's capabilities.
+ * `target` returns the object the launcher writes to, or undefined for an instance it leaves alone.
+ * It defaults to the instance's capabilities.
  */
 export function sharedInstanceCapsError<C extends object>(
   capabilities: LauncherCapabilities<C> | Array<Record<string, { capabilities: C }>>,
   target: (caps: C) => object | undefined = (caps) => caps,
 ): string | undefined {
-  // A parallel multiremote array holds one multiremote group per entry; each runs in its own worker.
+  // Each parallel multiremote group runs in its own worker, so instances only clash within a group.
   const groups = (Array.isArray(capabilities) ? capabilities : [capabilities]) as LauncherCapabilities<C>[];
   for (const group of groups) {
     const names = new Map<object, string>();
@@ -131,7 +130,7 @@ export function sharedInstanceCapsError<C extends object>(
       const sharedWith = names.get(written);
       if (sharedWith !== undefined) {
         return (
-          `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object. ` +
+          `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object, so they'd get the same debugging port. ` +
           'Give each instance its own, for example `capabilities: { ...appCaps }`.'
         );
       }
