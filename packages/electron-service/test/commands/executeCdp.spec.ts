@@ -36,6 +36,21 @@ describe('execute Command', () => {
     send: vi.fn().mockResolvedValue({ result: { result: { value: 6 } } }),
   } as unknown as ElectronCdpBridge;
 
+  const declaration = (index: number): string =>
+    (vi.mocked(client.send).mock.calls[index][1] as { functionDeclaration: string }).functionDeclaration;
+  const lastDeclaration = (): string => declaration(vi.mocked(client.send).mock.calls.length - 1);
+  // Runs the sent declaration as the bridge would, with the global `electron` it defines
+  const callDeclaration = (index: number, ...args: unknown[]): unknown => {
+    const scope = globalThis as { electron?: unknown };
+    const previous = scope.electron;
+    scope.electron = { tag: 'eb' };
+    try {
+      return new Function(`return (${declaration(index)})`)()(...args);
+    } finally {
+      scope.electron = previous;
+    }
+  };
+
   it('should throw an error when called with a script argument of the wrong type', async () => {
     await expect(() => execute(globalThis.browser, client, {} as string)).rejects.toThrowError(
       new Error('Expecting script to be type of "string" or "function"'),
@@ -66,9 +81,25 @@ describe('execute Command', () => {
       arguments: [{ value: 1 }, { value: 2 }, { value: 3 }],
       awaitPromise: true,
       executionContextId: 9999,
-      functionDeclaration: '(a, b, c) => a + b + c',
+      functionDeclaration: expect.any(String),
       returnByValue: true,
     });
+    expect(callDeclaration(0, 1, 2, 3)).toBe(6);
+  });
+
+  it('should strip a first parameter named electron', async () => {
+    await execute(globalThis.browser, client, (electron) => electron.app.getName());
+    expect(lastDeclaration()).toBe('() => electron.app.getName()');
+  });
+
+  it.each([
+    ['a function whose first parameter has another name', (e: { tag: string }, n: number) => e.tag + n],
+    ['a function that destructures its first parameter', ({ tag }: { tag: string }, n: number) => tag + n],
+    ['a single-parameter arrow string', 'e => e.tag + 1'],
+    ['a function source string with another parameter name', 'function (e, n) { return e.tag + n; }'],
+  ])('should pass the electron module to %s', async (_name, script) => {
+    await execute(globalThis.browser, client, script as never, 1);
+    expect(callDeclaration(0, 1)).toBe('eb1');
   });
 
   it('should execute a stringified function', async () => {
@@ -117,7 +148,7 @@ describe('execute Command', () => {
       arguments: [{ value: 1 }, { value: 2 }, { value: 3 }],
       awaitPromise: true,
       executionContextId: 9999,
-      functionDeclaration: expect.stringMatching(/function test\(a, b, c\)\s*\{\s*return a \+ b \+ c;\s*\}/),
+      functionDeclaration: expect.stringContaining('function test(_electron, a, b, c)'),
       returnByValue: true,
     });
   });
@@ -245,6 +276,38 @@ describe('execute Command', () => {
     );
   });
 
+  it('should run a called anonymous function as an expression instead of a function source', async () => {
+    await execute(globalThis.browser, client, 'function () { return 42 }()');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('async function() { return (function () { return 42 }()\n);}');
+    expect(await new Function(`return (${decl})()`)()).toBe(42);
+  });
+
+  it('should route single-param arrow function strings through recast and strip the electron param', async () => {
+    await execute(globalThis.browser, client, 'electron => 42');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('() => 42\n');
+    expect(new Function(`return (${decl})`)()()).toBe(42);
+  });
+
+  it('should route async single-param arrow function strings through recast and strip the electron param', async () => {
+    await execute(globalThis.browser, client, 'async electron => 42');
+    const decl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(decl).toBe('async () => 42\n');
+    expect(await new Function(`return (${decl})`)()()).toBe(42);
+  });
+
+  it('should route function sources with leading comments through recast', async () => {
+    await execute(globalThis.browser, client, '// helper\n(electron, a) => a + 1', 41);
+    const arrowDecl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(new Function(`return (${arrowDecl})`)()(41)).toBe(42);
+
+    vi.mocked(client.send).mockClear();
+    await execute(globalThis.browser, client, '// helper\nfunction (electron, a) { return a + 1; }', 41);
+    const fnDecl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    expect(new Function(`return (${fnDecl})`)()(41)).toBe(42);
+  });
+
   it('should route anonymous function expression strings through recast and strip the electron param', async () => {
     await execute(globalThis.browser, client, 'function(electron) { return 42; }');
     expect(client.send).toHaveBeenCalledWith(
@@ -313,8 +376,7 @@ describe('parsed function cache', () => {
     const firstDecl = calls[0][1] as { functionDeclaration: string };
     const secondDecl = calls[1][1] as { functionDeclaration: string };
 
-    expect(firstDecl.functionDeclaration).toBe('(a, b) => a + b');
-    expect(secondDecl.functionDeclaration).toBe('(a, b) => a + b');
+    expect(secondDecl.functionDeclaration).toBe(firstDecl.functionDeclaration);
   });
 
   it('should clear cache when clearParsedFunctionCache is called', async () => {

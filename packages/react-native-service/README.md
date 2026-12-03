@@ -24,7 +24,7 @@ npm install --save-dev @wdio/react-native-service webdriverio
 
 ```ts
 // wdio.conf.ts
-import type { ReactNativeCapabilities } from '@wdio/native-types';
+import type { ReactNativeCapabilities } from '@wdio/react-native-service';
 
 export const config = {
   services: ['appium', ['@wdio/react-native-service', { captureFrontendLogs: true }]],
@@ -143,7 +143,7 @@ Each of these applies only what you haven't set yourself.
 
 ### `browser.reactNative.execute(script, ...args)`
 
-Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables.
+Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function, or a string holding a function's source, receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression; it takes no `args`, and passing some throws.
 
 ```ts
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
