@@ -24,7 +24,7 @@ npm install --save-dev @wdio/react-native-service webdriverio
 
 ```ts
 // wdio.conf.ts
-import type { ReactNativeCapabilities } from '@wdio/native-types';
+import type { ReactNativeCapabilities } from '@wdio/react-native-service';
 
 export const config = {
   services: ['appium', ['@wdio/react-native-service', { captureFrontendLogs: true }]],
