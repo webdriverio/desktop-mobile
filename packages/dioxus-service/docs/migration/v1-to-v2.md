@@ -237,6 +237,10 @@ With the embedded driver, `browser.execute()` and `browser.dioxus.execute()` ret
 
 `browser.dioxus.execute()` resolves to the script's awaited return type, so a script that returns `invoke(...)` is no longer typed `Promise<Promise<unknown>>`. `invoke` takes the result type as a generic: `invoke<Metrics>('get_metrics')`. Remove any casts that worked around the old type.
 
+#### A string holding a function's source gets `dx`
+
+`browser.dioxus.execute()` treats a string holding a function's source as it treats a function: it calls it with `dx` and then your arguments. v1 passed every string to `browser.execute()`, which ran `'(dx) => dx.invoke("ping")'` as a statement and resolved with `undefined`. A lone named declaration counts too: `'function init(dx) { … }'` now calls `init` instead of only defining it. Other strings still run as in `browser.execute()`, with your arguments in `arguments`.
+
 #### The root's `execute()` and `listWindows()` resolve with one result per instance
 
 - On the multiremote root, `browser.dioxus.execute()` is typed as resolving with an array, one result per instance, in instance order, which is what it resolves with at runtime. It was typed as one result.
