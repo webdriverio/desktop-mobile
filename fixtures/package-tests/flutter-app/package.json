@@ -18,8 +18,8 @@
     "@wdio/mocha-framework": "^10.2.0",
     "@wdio/native-types": "workspace:*",
     "@wdio/spec-reporter": "^10.2.0",
-    "appium": "^3.9.0",
-    "appium-flutter-driver": "^4.1.0",
+    "appium": "^3.9.1",
+    "appium-flutter-driver": "^4.2.0",
     "typescript": "^6.0.3"
   }
 }
