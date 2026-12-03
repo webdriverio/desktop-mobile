@@ -29,13 +29,37 @@ Every package needs Node.js 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+). Node.
 
 #### WebdriverIO packages are optional peers
 
-`webdriverio`, `@wdio/globals` and `@wdio/types` are now optional peer dependencies of the service, where they used to be exact 9.x dependencies. They need WebdriverIO 9.33.0+ or 10.2.0+, the first releases with the new Node.js floors.
+`webdriverio` and `@wdio/types` are now optional peer dependencies of the service, where they used to be exact 9.x dependencies, and the service no longer depends on `@wdio/globals`. They need WebdriverIO 9.33.0+ or 10.2.0+, the first releases with the new Node.js floors.
 
 - **Testrunner mode:** nothing new to install. `@wdio/cli` and `@wdio/local-runner` provide all of them, and the service uses those copies. Update `@wdio/cli` and its packages to 9.33.0+ or 10.2.0+.
-- **Standalone mode** (no testrunner): install `webdriverio` and `@wdio/globals` next to the service. The service's entry point imports `@wdio/globals`, and its own dependencies used to bring both.
-- **pnpm with hoisting turned off, or Yarn Plug'n'Play:** these don't let a package see what it hasn't declared, so list `webdriverio`, `@wdio/types` and `@wdio/globals` as direct dependencies, even in testrunner mode.
+- **Standalone mode** (no testrunner): install `webdriverio` next to the service. The service's own dependencies used to bring it.
+- **pnpm with hoisting turned off, or Yarn Plug'n'Play:** these don't let a package see what it hasn't declared, so list `webdriverio` and `@wdio/types` as direct dependencies, even in testrunner mode.
 
 They're optional rather than required because npm and pnpm install a missing required peer at the newest version in range, so a project even one release behind got a second copy of each package.
+
+#### The service no longer exports `browser`
+
+Import `browser` from `@wdio/globals` instead. The service no longer depends on `@wdio/globals`, so standalone scripts don't need it installed.
+
+```ts
+import { browser } from '@wdio/globals';
+```
+
+If the old import was the only thing loading the `browser.tauri` types, add the service to `types` in your `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "types": [
+      "node",
+      "@wdio/globals/types",
+      "@wdio/tauri-service"
+    ]
+  }
+}
+```
+
+If you set `typeRoots`, it must include `./node_modules` for that entry to resolve.
 
 #### Update the service, the plugin and the embedded driver together
 
@@ -359,7 +383,7 @@ The app's capabilities need `wdio:allow-emit-deep-link`, which `wdio:default` in
 
 ### Standalone mode
 
-- **Peers:** install `webdriverio` and `@wdio/globals` next to the service; see [WebdriverIO packages are optional peers](#webdriverio-packages-are-optional-peers).
+- **Peers:** install `webdriverio` next to the service; see [WebdriverIO packages are optional peers](#webdriverio-packages-are-optional-peers).
 - **Request timeout:** [`startWdioSession()`](../api-reference.md#startwdiosessioncapabilities-globaloptions) no longer sets the session's request timeout to four times `startTimeout`, or retries each request 10 times; both are WebdriverIO's defaults now. To change the timeout, pass `connectionRetryTimeout` with the service options.
 - **Cleanup:** [`cleanupWdioSession()`](../api-reference.md#cleanupwdiosessionbrowser) runs the service's `after` and `afterSession`, then deletes the session. Call it instead of `browser.deleteSession()`.
 - **`rootDir` and `tauriDriverPort`:** drop `rootDir`, and pass `tauriDriverPort` in the second argument; see [`rootDir` is removed](#rootdir-is-removed) and [Driver options that are service-level only](#driver-options-that-are-service-level-only).
