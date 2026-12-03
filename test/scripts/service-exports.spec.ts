@@ -113,6 +113,8 @@ function surfaceOf(file: string): Surface {
         statement.name
       ) {
         values.add(statement.name.text);
+      } else {
+        throw new Error(`${file} has an export this check can't list: ${statement.getText(source).split('\n')[0]}`);
       }
     }
   }
