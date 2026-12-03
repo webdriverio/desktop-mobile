@@ -82,8 +82,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
   return Object.values(caps as RequestedMultiremoteCapabilities)
     .map(
       (options) =>
-        (options.capabilities as Capabilities.W3CCapabilities)?.alwaysMatch ||
-        (options.capabilities as WebdriverIO.Capabilities),
+        (options?.capabilities as Capabilities.W3CCapabilities)?.alwaysMatch ||
+        (options?.capabilities as WebdriverIO.Capabilities),
     )
     .filter((caps) => filter(caps));
 }

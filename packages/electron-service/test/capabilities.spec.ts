@@ -149,6 +149,10 @@ describe('Capabilities Utilities', () => {
     it('should return an empty array for non-Electron capabilities with an undefined value', () => {
       expect(getElectronCapabilities({ browserName: 'chrome', browserVersion: undefined })).toStrictEqual([]);
     });
+
+    it('should return an empty array for capabilities without a browserName that hold an undefined value', () => {
+      expect(getElectronCapabilities({ platformName: 'Android', 'appium:udid': undefined })).toStrictEqual([]);
+    });
   });
 });
 
