@@ -45,8 +45,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
    * ```
    */
   const standardCaps = caps as WebdriverIO.Capabilities;
-  if (typeof standardCaps.browserName === 'string' && filter(standardCaps)) {
-    return [caps];
+  if (typeof standardCaps.browserName === 'string') {
+    return filter(standardCaps) ? [caps] : [];
   }
   /**
    * W3C specific capabilities, e.g.:
@@ -59,8 +59,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
    * ```
    */
   const w3cCaps = (caps as Capabilities.W3CCapabilities).alwaysMatch;
-  if (w3cCaps && typeof w3cCaps.browserName === 'string' && filter(w3cCaps)) {
-    return [w3cCaps];
+  if (w3cCaps && typeof w3cCaps.browserName === 'string') {
+    return filter(w3cCaps) ? [w3cCaps] : [];
   }
   /**
    * Multiremote capabilities, e.g.:

@@ -1259,6 +1259,17 @@ describe('Electron Launch Service', () => {
         });
       });
 
+      it('should accept a parallel multiremote group with Chrome capabilities holding an undefined value', async () => {
+        await expect(
+          instance?.onPrepare({} as never, [
+            {
+              app: { capabilities: { browserName: 'electron', browserVersion: '32.0.1' } },
+              chrome: { capabilities: { browserName: 'chrome', browserVersion: undefined } },
+            },
+          ]),
+        ).resolves.toBeUndefined();
+      });
+
       it('should allow browser instances that share one capabilities object', async () => {
         const chromeCaps = { browserName: 'chrome' };
 
