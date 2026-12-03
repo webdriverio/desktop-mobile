@@ -74,7 +74,7 @@ version = "0.22"
 features = [ "png" ]
 
 [build-dependencies.tauri-plugin]
-version = "2.5.3"
+version = "2.8.0"
 features = [ "build" ]
 
 [dev-dependencies.tower]
