@@ -79,11 +79,13 @@ tauri-plugin-wdio-webdriver = "2"
 
 Leave out `tauri-plugin-wdio-webdriver` if you use the `external` or `crabnebula` provider.
 
-#### Tauri 2.10 and Rust
+#### Tauri and Rust versions
 
-Both crates require `tauri` 2.10 or later. `tauri-plugin-wdio` used to declare 2.0.0, which was never tested. `tauri-plugin-wdio-webdriver` already required 2.10, so most apps, which use the default `embedded` provider, already meet it.
+`tauri-plugin-wdio` requires `tauri` 2.10 or later. It used to declare 2.0.0, which was never tested.
 
-The crates also declare the Rust versions they build with: `tauri-plugin-wdio` needs Rust 1.77.2+ and `tauri-plugin-wdio-webdriver` Rust 1.83+.
+`tauri-plugin-wdio-webdriver`, the embedded driver, requires `tauri` 2.13 or later, where v1 required 2.10, because it builds against Tauri 2.13's GTK bindings on Linux. Apps on the default `embedded` provider update `tauri` to 2.13.
+
+`tauri-plugin-wdio` needs Rust 1.77.2+. `tauri-plugin-wdio-webdriver` needs Rust 1.92+, the version `tauri` 2.13 needs.
 
 #### `@tauri-apps/api` is a peer of `@wdio/tauri-plugin`
 
@@ -446,7 +448,7 @@ Capabilities or instances that resolve to different `driverProvider` values stop
 
 After updating:
 
-1. **Check your versions:** `@wdio/tauri-service` and `@wdio/tauri-plugin` at 2.x, `tauri-plugin-wdio` and `tauri-plugin-wdio-webdriver` at `"2"`, `tauri` at 2.10+, and WebdriverIO at 9.33.0+ or 10.2.0+.
+1. **Check your versions:** `@wdio/tauri-service` and `@wdio/tauri-plugin` at 2.x, `tauri-plugin-wdio` and `tauri-plugin-wdio-webdriver` at `"2"`, `tauri` at 2.13+ (2.10+ without `tauri-plugin-wdio-webdriver`), and WebdriverIO at 9.33.0+ or 10.2.0+.
 2. **Check your Node.js version:** 22.23.4+, 24.22.1+ or 26.12.1+.
 3. **Search your config** for `'official'`, `commandTimeout`, `rootDir`, `webviewOptions.width` or `height`, and `devServer` or `tauriDriverPort` inside `wdio:tauriServiceOptions`.
 4. **Run your tests**, and look first at tests that wait for `change`, check key codes, press Enter or Tab, assert mock calls with `null`, or read elements from `execute()` results.
