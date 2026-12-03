@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -14,6 +15,9 @@ interface Fixture {
   cargoToml: string;
   tauriConf: string;
 }
+
+const ROOT = join(__dirname, '..');
+const CRATE_DRIFT_WORKFLOW = join(ROOT, '.github', 'workflows', 'crate-drift.yml');
 
 const FIXTURES: Fixture[] = [
   {
@@ -45,6 +49,16 @@ export interface Registry {
   crateVersions(crateName: string): CrateVersion[];
 }
 
+export interface CrateDependency {
+  crate_id: string;
+  req: string;
+  kind: string;
+}
+
+export interface DependencyRegistry {
+  crateDependencies(crateName: string, version: string): CrateDependency[];
+}
+
 export function isStableVersion(version: string): boolean {
   return /^\d+\.\d+\.\d+$/.test(version);
 }
@@ -66,10 +80,12 @@ function fetchNpmVersions(packageName: string): string[] {
   }
 }
 
+// crates.io enforces a User-Agent policy (https://crates.io/data-access): a generic UA (curl's
+// default) gets a 403 with an `{ errors }` body, which previously slipped through as 0 versions.
+const USER_AGENT = 'wdio-desktop-mobile update-tauri-version (https://github.com/webdriverio/desktop-mobile)';
+
 function fetchCrateVersions(packageName: string): CrateVersion[] {
-  // crates.io enforces a User-Agent policy (https://crates.io/data-access): a generic UA (curl's
-  // default) gets a 403 with an `{ errors }` body, which previously slipped through as 0 versions.
-  const userAgent = 'wdio-desktop-mobile update-tauri-version (https://github.com/webdriverio/desktop-mobile)';
+  const userAgent = USER_AGENT;
   let output: string;
   try {
     output = execSync(`curl -s -A ${JSON.stringify(userAgent)} https://crates.io/api/v1/crates/${packageName}`, {
@@ -92,6 +108,24 @@ const liveRegistry: Registry = {
   npmVersions: fetchNpmVersions,
   crateVersions: fetchCrateVersions,
 };
+
+function fetchCrateDependencies(crateName: string, version: string): CrateDependency[] {
+  let output: string;
+  try {
+    output = execSync(
+      `curl -s -A ${JSON.stringify(USER_AGENT)} https://crates.io/api/v1/crates/${crateName}/${version}/dependencies`,
+      { encoding: 'utf8' },
+    );
+  } catch (error) {
+    throw new Error(`Failed to fetch dependencies of ${crateName}@${version}: ${(error as Error).message}`);
+  }
+  const info = JSON.parse(output);
+  if (!Array.isArray(info.dependencies)) {
+    const detail = info?.errors?.[0]?.detail ?? 'crates.io response had no "dependencies" array';
+    throw new Error(`Failed to fetch dependencies of ${crateName}@${version}: ${detail}`);
+  }
+  return info.dependencies;
+}
 
 function compareVersions(v1: string, v2: string): number {
   const parse = (v: string) => {
@@ -167,6 +201,78 @@ export function resolveTauriVersions(registry: Registry, specifiedVersion?: stri
   const cli = npm('@tauri-apps/cli').sort(compareVersions)[0];
 
   return versionsFor(core, build, fs, log, cli);
+}
+
+type Requirement = string | { version?: string } | undefined;
+
+/** The version a requirement such as `2.13.0`, `^2.13` or `~2.8.0` starts at. */
+export function requirementFloor(requirement: Requirement): string | undefined {
+  const version = typeof requirement === 'string' ? requirement : requirement?.version;
+  return version?.replace(/^[\^~=\s]+/, '');
+}
+
+/**
+ * The tauri crates break across minors despite their caret ranges, so crate-drift's floor job pins the whole family to
+ * what shipped with the floor's tauri: the runtimes and macros as tauri@floor requires them, codegen as that macros
+ * release requires it, and tauri-plugin at the floor the crate's own build dependency declares.
+ */
+export function resolveFloorPins(registry: DependencyRegistry, tauriFloor: string, tauriPluginFloor: string): string {
+  const requiredBy = (crate: string, version: string, name: string) => {
+    const dependency = registry
+      .crateDependencies(crate, version)
+      .find((dep) => dep.crate_id === name && dep.kind === 'normal');
+    const floor = requirementFloor(dependency?.req);
+    if (floor === undefined) {
+      throw new Error(`${crate}@${version} has no normal dependency on ${name}`);
+    }
+    return floor;
+  };
+  const macros = requiredBy('tauri', tauriFloor, 'tauri-macros');
+  return [
+    ['tauri', tauriFloor],
+    ['tauri-runtime-wry', requiredBy('tauri', tauriFloor, 'tauri-runtime-wry')],
+    ['tauri-runtime', requiredBy('tauri', tauriFloor, 'tauri-runtime')],
+    ['tauri-macros', macros],
+    ['tauri-codegen', requiredBy('tauri-macros', macros, 'tauri-codegen')],
+    ['tauri-plugin', tauriPluginFloor],
+  ]
+    .map(([name, version]) => `${name}=${version}`)
+    .join(' ');
+}
+
+/** Rewrites the pins of each crate's line in crate-drift.yml's `FLOORS` block, leaving the rest as it is. */
+export function setCrateDriftFloors(content: string, pinsByCrate: Record<string, string>): string {
+  let updated = content;
+  for (const [crate, pins] of Object.entries(pinsByCrate)) {
+    const line = new RegExp(`^(\\s+${crate}: ).*$`, 'm');
+    if (!line.test(updated)) {
+      throw new Error(`crate-drift.yml has no FLOORS line for ${crate}`);
+    }
+    updated = updated.replace(line, (_match, prefix) => `${prefix}${pins}`);
+  }
+  return updated;
+}
+
+function updateCrateDriftFloors(registry: DependencyRegistry) {
+  console.log('\n📝 Updating the tauri floors in crate-drift.yml...');
+  const workflow = readFileSync(CRATE_DRIFT_WORKFLOW, 'utf8');
+  const crates = [...workflow.matchAll(/^\s+(packages\/tauri-plugin[\w-]*): /gm)].map((match) => match[1]);
+  const pinsByCrate: Record<string, string> = {};
+  for (const crate of crates) {
+    const manifest = parseToml(readFileSync(join(ROOT, crate, 'Cargo.toml'), 'utf8')) as {
+      dependencies?: Record<string, Requirement>;
+      'build-dependencies'?: Record<string, Requirement>;
+    };
+    const tauriFloor = requirementFloor(manifest.dependencies?.tauri);
+    const pluginFloor = requirementFloor(manifest['build-dependencies']?.['tauri-plugin']);
+    if (tauriFloor === undefined || pluginFloor === undefined) {
+      throw new Error(`${crate}/Cargo.toml needs a tauri dependency and a tauri-plugin build dependency`);
+    }
+    pinsByCrate[crate] = resolveFloorPins(registry, tauriFloor, pluginFloor);
+    console.log(`  ✓ ${crate}: tauri ${tauriFloor}`);
+  }
+  writeFileSync(CRATE_DRIFT_WORKFLOW, setCrateDriftFloors(workflow, pinsByCrate));
+  console.log('✅ crate-drift.yml updated\n');
 }
 
 function updatePackageJson(path: string, versions: TauriVersions) {
@@ -317,6 +423,8 @@ function main() {
 
     updateCargoLock(dirname(fixture.packageJson));
   }
+
+  updateCrateDriftFloors({ crateDependencies: fetchCrateDependencies });
 
   console.log('📦 Installing dependencies...');
   for (const fixture of FIXTURES) {
