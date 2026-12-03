@@ -8,6 +8,7 @@ import {
   mixedModesError,
   normaliseInstanceCaps,
   resolveDevServerUrls,
+  sharedInstanceCapsError,
   startManagedDevServer,
 } from '@wdio/native-core';
 import { createLogger, errorMessage, isErr, severeServiceError } from '@wdio/native-utils';
@@ -164,6 +165,11 @@ export default class ElectrobunLaunchService extends BaseLauncher {
       this.browserMode = true;
       log.info('Browser mode enabled — skipping Electrobun binary/CDP setup');
       return;
+    }
+
+    const sharedCapsError = sharedInstanceCapsError(capabilities);
+    if (sharedCapsError) {
+      throw new SevereServiceError(sharedCapsError);
     }
 
     // Only desktop platforms have an automation surface; fail fast before touching the bundle.

@@ -553,6 +553,17 @@ describe('ElectrobunLaunchService', () => {
       expect(record.instanceB.capabilities['goog:chromeOptions']).toBeDefined();
     });
 
+    it('should reject multiremote instances that share one capabilities object', async () => {
+      const launcher = makeLauncher({ appBinaryPath: '/apps/Demo.app' });
+      const caps = {} as ElectrobunCapabilities;
+      const record = { instanceA: { capabilities: caps }, instanceB: { capabilities: caps } };
+
+      await expect(launcher.onPrepare(baseConfig, record)).rejects.toMatchObject({
+        name: 'SevereServiceError',
+        message: expect.stringContaining('"instanceA" and "instanceB" share one capabilities object'),
+      });
+    });
+
     it('should NOT pin the port directly — clone + port-write happen inside the spawn path', async () => {
       const launcher = makeLauncher({ appBinaryPath: '/apps/Demo.app' });
       await launcher.onPrepare(baseConfig, [{}]);
