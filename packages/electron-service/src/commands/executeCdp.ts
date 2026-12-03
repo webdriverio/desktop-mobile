@@ -42,8 +42,6 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     return undefined;
   }
 
-  // Route string function sources through recast so the electron param is stripped,
-  // and wrap expression/statement string scripts in an async function body.
   let functionDeclaration: string;
   if (typeof script === 'string') {
     if (isFunctionSource(script)) {
