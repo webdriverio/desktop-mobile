@@ -22,7 +22,7 @@ async-trait = "0.1"
 tempfile = "3"
 
 [dependencies.tauri]
-version = "2.10.0"
+version = "2.13.0"
 
 [dependencies.serde]
 version = "1.0"
@@ -64,13 +64,13 @@ version = "0.62"
 features = [ "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_WinRT" ]
 
 [target."cfg(target_os = \"linux\")".dependencies]
-webkit2gtk = "2.0"
-javascriptcore-rs = "1.1"
-glib = "0.21"
-gtk = "0.18"
+webkit2gtk = "3"
+javascriptcore-rs = "2"
+glib = "0.22"
+gtk = "0.19"
 
 [target."cfg(target_os = \"linux\")".dependencies.cairo-rs]
-version = "0.18"
+version = "0.22"
 features = [ "png" ]
 
 [build-dependencies.tauri-plugin]
