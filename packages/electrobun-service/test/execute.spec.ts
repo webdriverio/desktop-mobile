@@ -79,6 +79,14 @@ describe('execute', () => {
     expect((send.mock.calls[0][1].expression as string).split('\n')[0]).toContain('return 1');
   });
 
+  it("should put a string function source on the expression's first line, so its errors keep their line numbers", async () => {
+    const { bridge, send } = makeBridge({ result: { value: 1 } });
+
+    await execute(bridge, noNodes, '(eb) => { throw new Error("x") }');
+
+    expect((send.mock.calls[0][1].expression as string).split('\n')[0]).toContain('(eb) => { throw new Error("x") }');
+  });
+
   it('should throw a descriptive error for non-JSON-serialisable args', async () => {
     const { bridge } = makeBridge({ result: { value: undefined } });
     const circular: Record<string, unknown> = {};

@@ -207,8 +207,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
   }
   const run =
     functionSource !== undefined
-      ? `(async () => {
-          const userFn = (${functionSource}\n);
+      ? `(async () => { const userFn = (${functionSource}\n);
           const eb = window.__WDIO_ELECTROBUN__ || {};
           return await userFn(eb, ${inlineArgs(args)});
         })()`
