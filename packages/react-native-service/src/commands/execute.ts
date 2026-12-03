@@ -107,15 +107,10 @@ export async function evaluateInRealm<ReturnValue>(
 }
 
 /**
- * Run a user function (or raw expression string) in the app's Hermes realm and
- * return its (JSON-serialisable) result.
- *
- * Function form (or a string holding a function's source): wrapped in a synchronous
- * IIFE that passes the Hermes realm (`globalThis`) as the first arg, then the inlined
- * user args. Other string scripts are wrapped via `wrapStringScript` so both a bare
- * expression and a statement body return their value. The wrapper is synchronous (and
- * so user callbacks must be too) because Hermes can't eval async source — see the file
- * header.
+ * Run a function, or a string of code, in the app's Hermes realm and return its
+ * (JSON-serialisable) result. A function, or a string holding a function's source,
+ * gets `globalThis` and the inlined args; any other string runs through
+ * `wrapStringScript`.
  */
 export async function executeScript<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -133,8 +128,8 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
   }
   if (functionSource === undefined && innerArgs.length > 0) {
     throw new Error(
-      `browser.reactNative.execute: positional arguments are not supported with string-form scripts — ` +
-        `there is no arguments binding in Runtime.evaluate. Use the function form: execute((rn, ...args) => ..., ...args).`,
+      "browser.reactNative.execute: positional arguments need a function, or a string holding a function's source. " +
+        'Other string scripts run through Runtime.evaluate, which has no arguments binding.',
     );
   }
   const expression =

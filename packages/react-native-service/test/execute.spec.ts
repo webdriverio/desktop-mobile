@@ -95,7 +95,7 @@ describe('executeScript', () => {
   it('should throw when a string-form script receives positional arguments', async () => {
     const { bridge } = fakeBridge({ result: { value: undefined } });
     await expect(executeScript(bridge, 'return 1', 'extra' as never)).rejects.toThrow(
-      /positional arguments are not supported with string-form scripts/,
+      /positional arguments need a function, or a string holding a function's source/,
     );
   });
 

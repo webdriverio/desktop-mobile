@@ -183,12 +183,10 @@ async function withElementReferences(
  * target and return its result. DOM elements and shadow roots in the result come
  * back as W3C references, as `browser.execute()` returns them.
  *
- * Function form (or a string holding a function's source): wrapped in an async
- * IIFE that passes `window.__WDIO_ELECTROBUN__` (defaulting to `{}`) as the
- * first arg, then the inlined user args. Other string scripts are wrapped via
- * `wrapStringScript` so both a bare expression (`1 + 2`) and a statement body
- * (`return 42`, `const x = …; return x`) return their value — matching the
- * convergent execute surface.
+ * A function, or a string holding a function's source, is called with
+ * `window.__WDIO_ELECTROBUN__` (or `{}`) and the inlined args. Any other string
+ * runs through `wrapStringScript`, so an expression or a statement body returns
+ * its value.
  */
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,

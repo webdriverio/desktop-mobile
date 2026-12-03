@@ -45,8 +45,8 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
   let functionDeclaration: string;
   if (typeof script === 'string') {
     if (isFunctionSource(script)) {
-      // Babel rejects an anonymous function, comments before/after `function` included, at statement level,
-      // so any `function` source is parsed in parens. Arrow functions parse fine as-is.
+      // Babel rejects an anonymous function at statement level, even after a comment, so function sources
+      // parse in parens; arrows parse as they are
       const needsParens = startsWithFunctionKeyword(script);
       // The newline ends a `//` comment at the end of the source, which recast keeps
       functionDeclaration = `${getCachedOrParse(needsParens ? `(${script.trim()}\n)` : script)}\n`;
@@ -103,10 +103,6 @@ function startsWithFunctionKeyword(script: string): boolean {
   return /^(?:async\s+)?function\b/.test(script.slice(i));
 }
 
-/**
- * Wrap string scripts in async IIFE for proper CDP execution
- * Handles statement and expression scripts that would otherwise fail parsing
- */
 function wrapStringScriptForCdp(script: string): string {
   return `async function() { ${wrapStringScriptBody(script)}}`;
 }

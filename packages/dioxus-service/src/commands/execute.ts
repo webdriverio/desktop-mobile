@@ -5,9 +5,8 @@
 //   - `execute`: the user-facing API. Accepts a function or a raw string
 //     script. A function, or a string holding a function's source, is wrapped
 //     so the user's callback receives `dx = window.__WDIO_DIOXUS__` as its
-//     first arg. Other strings are passed through unchanged — users writing
-//     strings get the standard WDIO behaviour where the body is wrapped as
-//     `function() { ${body} }` and `arguments` is bound to the spread args.
+//     first arg. Other strings go to `browser.execute()` unchanged, so
+//     `arguments` holds the args.
 //
 //   - `runInterceptorScript`: calls DioxusAdapter's mock scripts, which are
 //     function literals, with `window.__WDIO_DIOXUS__` as `dx`.
