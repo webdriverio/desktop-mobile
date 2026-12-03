@@ -56,7 +56,8 @@ export abstract class ServiceConfig {
       return undefined;
     }
 
-    for (const arg of args) {
+    // Chromium uses the last --user-data-dir it's given
+    for (const arg of [...args].reverse()) {
       if (typeof arg === 'string' && arg.startsWith('--user-data-dir=')) {
         return arg.substring('--user-data-dir='.length);
       }

@@ -56,6 +56,8 @@ An array of string arguments to be passed through to the app on execution of the
 
 Setting `appArgs` replaces the default `['--no-sandbox']`. To keep the app running without the sandbox, include `--no-sandbox` in your list.
 
+The app receives both `goog:chromeOptions.args` and `appArgs`, so a flag in both lists is passed twice. In [browser mode](./browser-mode.md), `appArgs` aren't passed to Chrome; set Chrome flags in `goog:chromeOptions.args`.
+
 Type: `string[]`
 Default: `['--no-sandbox']`
 

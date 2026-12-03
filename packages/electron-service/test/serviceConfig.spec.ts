@@ -163,14 +163,14 @@ describe('ServiceConfig', () => {
       expect(config.userDataDir).toBe('/tmp/test');
     });
 
-    it('should use the first --user-data-dir argument when multiple are present', () => {
+    it('should use the last --user-data-dir, as Chromium does', () => {
       const capabilities = {
         'goog:chromeOptions': {
           args: ['--user-data-dir=/first/path', '--user-data-dir=/second/path'],
         },
       };
       const config = new MockServiceConfig({}, capabilities);
-      expect(config.userDataDir).toBe('/first/path');
+      expect(config.userDataDir).toBe('/second/path');
     });
   });
 
