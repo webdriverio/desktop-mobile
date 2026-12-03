@@ -14,6 +14,13 @@ async function closedPort(): Promise<number> {
 }
 
 describe('DevTool', () => {
+  it('should default to the CDP convention port 9222', async () => {
+    // A host that can't be resolved fails the port wait at once, and the error names the address
+    const devTool = new DevTool({ host: 'not a host', timeout: 100 });
+
+    await expect(devTool.list()).rejects.toMatchObject({ message: expect.stringMatching(/:9222$/) });
+  });
+
   it('should reject with TIMEOUT_WAIT_PORT and leave the port marked closed when the debugger port never opens', async () => {
     const port = await closedPort();
     const devTool = new DevTool({ host: 'localhost', port, timeout: 100 });
