@@ -114,12 +114,18 @@ describe('rewriteTauriConfSchema', () => {
 describe('requirementFloor', () => {
   it.each([
     ['2.13.0', '2.13.0'],
-    ['^2.13', '2.13'],
+    ['^2.13', '2.13.0'],
+    ['2', '2.0.0'],
     ['~2.8.0', '2.8.0'],
+    ['= 2.8.1', '2.8.1'],
     [{ version: '2.5.3' }, '2.5.3'],
     [undefined, undefined],
   ])('should read the floor of %j as %s', (requirement, floor) => {
     expect(requirementFloor(requirement)).toBe(floor);
+  });
+
+  it.each(['>=2.10', '>=2.10, <3', '*', '2.0.0-rc.1'])('should throw for %j', (requirement) => {
+    expect(() => requirementFloor(requirement)).toThrow(`Can't read a floor from the requirement "${requirement}"`);
   });
 });
 

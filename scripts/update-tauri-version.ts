@@ -80,6 +80,14 @@ function fetchNpmVersions(packageName: string): string[] {
   }
 }
 
+function parseCratesIoResponse(output: string, request: string) {
+  try {
+    return JSON.parse(output);
+  } catch {
+    throw new Error(`${request}: crates.io returned non-JSON: ${output.slice(0, 200)}`);
+  }
+}
+
 // crates.io rejects generic User-Agents such as curl's default with a 403 (https://crates.io/data-access).
 const USER_AGENT = 'wdio-desktop-mobile update-tauri-version (https://github.com/webdriverio/desktop-mobile)';
 
@@ -92,7 +100,7 @@ function fetchCrateVersions(packageName: string): CrateVersion[] {
   } catch (error) {
     throw new Error(`Failed to fetch versions for cargo package ${packageName}: ${(error as Error).message}`);
   }
-  const info = JSON.parse(output);
+  const info = parseCratesIoResponse(output, `Failed to fetch versions for cargo package ${packageName}`);
   if (!Array.isArray(info.versions)) {
     // A blocked/errored request returns `{ errors: [{ detail }] }` instead of versions — surface it
     // rather than silently yielding an empty list ("No common version found").
@@ -117,7 +125,7 @@ function fetchCrateDependencies(crateName: string, version: string): CrateDepend
   } catch (error) {
     throw new Error(`Failed to fetch dependencies of ${crateName}@${version}: ${(error as Error).message}`);
   }
-  const info = JSON.parse(output);
+  const info = parseCratesIoResponse(output, `Failed to fetch dependencies of ${crateName}@${version}`);
   if (!Array.isArray(info.dependencies)) {
     const detail = info?.errors?.[0]?.detail ?? 'crates.io response had no "dependencies" array';
     throw new Error(`Failed to fetch dependencies of ${crateName}@${version}: ${detail}`);
@@ -203,17 +211,19 @@ export function resolveTauriVersions(registry: Registry, specifiedVersion?: stri
 
 type Requirement = string | { version?: string } | undefined;
 
-/** The lowest version a requirement such as `^2.13` or `~2.8.0` allows. */
 export function requirementFloor(requirement: Requirement): string | undefined {
   const version = typeof requirement === 'string' ? requirement : requirement?.version;
-  return version?.replace(/^[\^~=\s]+/, '');
+  if (version === undefined) {
+    return undefined;
+  }
+  const match = version.trim().match(/^[\^~=]?\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?$/);
+  if (!match) {
+    throw new Error(`Can't read a floor from the requirement "${version}"; use a single version such as ^2.13`);
+  }
+  return [match[1], match[2] ?? '0', match[3] ?? '0'].join('.');
 }
 
-/**
- * Pins the tauri family to the releases that shipped with the floor's tauri, as caret ranges don't hold across its
- * minors. The runtimes and macros come from tauri's requirements, codegen from macros', and tauri-plugin from the
- * crate's own build dependency.
- */
+// Caret ranges don't hold across tauri's minors, so pin its family to what shipped with the floor's tauri.
 export function resolveFloorPins(registry: DependencyRegistry, tauriFloor: string, tauriPluginFloor: string): string {
   const requiredBy = (crate: string, version: string, name: string) => {
     const dependency = registry
@@ -238,7 +248,6 @@ export function resolveFloorPins(registry: DependencyRegistry, tauriFloor: strin
     .join(' ');
 }
 
-/** Rewrites each crate's pins in crate-drift.yml's `FLOORS` block. */
 export function setCrateDriftFloors(content: string, pinsByCrate: Record<string, string>): string {
   let updated = content;
   for (const [crate, pins] of Object.entries(pinsByCrate)) {
@@ -251,8 +260,8 @@ export function setCrateDriftFloors(content: string, pinsByCrate: Record<string,
   return updated;
 }
 
-function updateCrateDriftFloors(registry: DependencyRegistry) {
-  console.log('\n📝 Updating the tauri floors in crate-drift.yml...');
+function resolveCrateDriftFloors(registry: DependencyRegistry): string {
+  console.log('📦 Resolving the tauri floors for crate-drift.yml...');
   const workflow = readFileSync(CRATE_DRIFT_WORKFLOW, 'utf8');
   const crates = [...workflow.matchAll(/^\s+(packages\/tauri-plugin[\w-]*): /gm)].map((match) => match[1]);
   const pinsByCrate: Record<string, string> = {};
@@ -269,8 +278,8 @@ function updateCrateDriftFloors(registry: DependencyRegistry) {
     pinsByCrate[crate] = resolveFloorPins(registry, tauriFloor, pluginFloor);
     console.log(`  ✓ ${crate}: tauri ${tauriFloor}`);
   }
-  writeFileSync(CRATE_DRIFT_WORKFLOW, setCrateDriftFloors(workflow, pinsByCrate));
-  console.log('✅ crate-drift.yml updated\n');
+  console.log('');
+  return setCrateDriftFloors(workflow, pinsByCrate);
 }
 
 function updatePackageJson(path: string, versions: TauriVersions) {
@@ -404,6 +413,8 @@ function main() {
   console.log(`  CLI (@tauri-apps/cli): ${versions['npm:@tauri-apps/cli']}`);
   console.log('');
 
+  const crateDrift = resolveCrateDriftFloors({ crateDependencies: fetchCrateDependencies });
+
   const newMajor = getMajor(versions['cargo:tauri']);
   const majorUpgrades: { fixture: string; from: number }[] = [];
 
@@ -422,7 +433,9 @@ function main() {
     updateCargoLock(dirname(fixture.packageJson));
   }
 
-  updateCrateDriftFloors({ crateDependencies: fetchCrateDependencies });
+  console.log(`📝 Updating ${CRATE_DRIFT_WORKFLOW}...`);
+  writeFileSync(CRATE_DRIFT_WORKFLOW, crateDrift);
+  console.log('✅ crate-drift.yml updated\n');
 
   console.log('📦 Installing dependencies...');
   for (const fixture of FIXTURES) {
