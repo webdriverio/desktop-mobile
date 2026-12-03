@@ -86,7 +86,7 @@
     "@biomejs/biome": "2.6.9",
     "@inquirer/prompts": "^8.8.1",
     "@octokit/rest": "^22.0.1",
-    "@releasekit/release": "^0.47.1",
+    "@releasekit/release": "^0.48.0",
     "@types/node": "^26.6.11",
     "@types/shelljs": "^0.10.0",
     "@typescript-eslint/parser": "^8.74.0",
