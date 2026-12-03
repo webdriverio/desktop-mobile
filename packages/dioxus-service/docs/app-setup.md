@@ -5,23 +5,13 @@
 Your Dioxus app needs one crate, `wdio-dioxus`, and one call to `wdio_dioxus::install(config)`. When `@wdio/dioxus-service` launches the app, that call:
 
 - starts the WebDriver server that the service connects to, inside your app's process
-- installs the bridge, which provides the Execute API, mocking, log forwarding and window management
+- installs the bridge, which `browser.dioxus.execute()`, mocking, log capture and `listWindows()` and `switchWindow()` need
 
-When the app runs any other way, `install()` does nothing.
+When the app runs any other way, `install()` does nothing. `browser.dioxus.triggerDeeplink()` doesn't need it: it opens the URL through the operating system.
 
 Dioxus has no plugin system like Tauri's, so there are no plugins to register and no capability permissions to grant. `install()` wires everything into the Dioxus `desktop::Config`, and the bridge talks to the service over its own `wdio://` custom protocol on the webview.
 
-> **Upgrading from 1.0?** Apps that call `wdio_dioxus_embedded_driver::install(config)` keep working. To switch, replace the `wdio-dioxus-embedded-driver` dependency with `wdio-dioxus = "1"`, and the call with `wdio_dioxus::install(config)`. `install_with_commands` and `automation` work the same way. If your own `with_on_window` callback calls `window_state::register_window`, call `wdio_dioxus::on_window` instead (see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback)).
-
-## What `install()` Provides
-
-- The embedded WebDriver server
-- `browser.dioxus.execute()`
-- `browser.dioxus.mock()` and all mock operations
-- `browser.dioxus.listWindows()` and `switchWindow()`
-- Backend and frontend log capture (`captureBackendLogs`, `captureFrontendLogs`)
-
-`browser.dioxus.triggerDeeplink()` doesn't need `install()`: it opens the URL through the operating system.
+> **Upgrading from 1.0?** Apps that call `wdio_dioxus_embedded_driver::install(config)` keep working. To switch, replace the `wdio-dioxus-embedded-driver` dependency with `wdio-dioxus = "2"`, and the call with `wdio_dioxus::install(config)`. `install_with_commands` and `automation` work the same way. If your own `with_on_window` callback calls `window_state::register_window`, call `wdio_dioxus::on_window` instead (see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback)).
 
 ## Installation
 
@@ -37,7 +27,7 @@ edition = "2021"
 
 [dependencies]
 dioxus = { version = "0.7", features = ["desktop"] } # your Dioxus version (wdio-dioxus tracks the latest release)
-wdio-dioxus = "1"
+wdio-dioxus = "2"
 ```
 
 > **Why `[dependencies]` and not `[dev-dependencies]`?**
@@ -132,7 +122,7 @@ Once the app's window has loaded, the server reports it's ready:
 
 ## Apps With Their Own Window Callback
 
-`install()` registers each window with the bridge from a `with_on_window` callback, which with the embedded driver also turns on the focus emulation it needs on Windows, and Dioxus keeps only one. If your app needs its own, set it after `install()` and call `wdio_dioxus::on_window` from it:
+Dioxus keeps only one `with_on_window` callback. `install()` uses it to register each window with the bridge and, on Windows, to turn on the focus emulation the embedded driver needs. If your app needs its own callback, set it after `install()` and call `wdio_dioxus::on_window` from it:
 
 ```rust
 #[cfg(debug_assertions)]
@@ -172,48 +162,19 @@ Without `DIOXUS_WEBVIEW_AUTOMATION=true`, `install()` returns the config unchang
 
 ## Production Considerations
 
-The `#[cfg(debug_assertions)]` guard is the canonical way to ensure `wdio-dioxus` never ships in production:
+The `#[cfg(debug_assertions)]` guard in [Step 2](#step-2-call-install-in-mainrs) keeps `wdio-dioxus` out of release builds: `dx build --desktop --release` compiles no test code into the app you ship.
 
-```rust
-fn main() {
-    let mut config = dioxus::desktop::Config::new();
-
-    // This entire block is removed by the compiler in release builds.
-    #[cfg(debug_assertions)]
-    {
-        config = wdio_dioxus::install(config);
-    }
-
-    dioxus::LaunchBuilder::desktop().with_cfg(config).launch(App);
-}
-```
-
-When you build with `dx build --desktop --release`, the compiler strips `wdio-dioxus` entirely. No test plumbing is present in the binary that ships to users.
-
-If you want additional isolation, you can use a Cargo feature flag:
+To keep it out of debug builds too, unless you ask for it, make it an optional dependency behind a Cargo feature:
 
 ```toml
 [features]
 wdio = ["dep:wdio-dioxus"]
 
 [dependencies]
-wdio-dioxus = { version = "1", optional = true }
+wdio-dioxus = { version = "2", optional = true }
 ```
 
-```rust
-fn main() {
-    let mut config = dioxus::desktop::Config::new();
-
-    #[cfg(feature = "wdio")]
-    {
-        config = wdio_dioxus::install(config);
-    }
-
-    dioxus::LaunchBuilder::desktop().with_cfg(config).launch(App);
-}
-```
-
-Build with `dx build --desktop --features wdio` for test builds, and `dx build --desktop` for production.
+Guard the call with `#[cfg(feature = "wdio")]` in place of `#[cfg(debug_assertions)]`, and build test builds with `dx build --desktop --features wdio`.
 
 ## See Also
 

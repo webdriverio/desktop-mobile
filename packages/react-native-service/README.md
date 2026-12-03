@@ -1,297 +1,197 @@
 # @wdio/react-native-service
 
-WebdriverIO service for end-to-end testing [React Native](https://reactnative.dev)
-mobile applications on **Android and iOS**.
+WebdriverIO service for testing [React Native](https://reactnative.dev) apps on Android and iOS.
 
-React Native is a hybrid automation target. Native find/tap runs over an Appium W3C
-session (UiAutomator2 on Android, XCUITest on iOS). `execute` and `mock` run in the
-app's own **Hermes** JavaScript realm over the Chrome DevTools Protocol, attached
-through **Metro's inspector-proxy** — structurally identical to how
-`@wdio/electron-service` drives Electron, and reusing the same
-[`@wdio/native-cdp-bridge`](../native-cdp-bridge).
+Finding and tapping elements goes through Appium, with UiAutomator2 on Android and XCUITest on iOS. `execute` and `mock` run in the app's Hermes JavaScript runtime, which the service reaches over the Chrome DevTools Protocol through Metro's inspector proxy.
 
-> **Status: `1.0.0-next.x` pre-release.** Both platforms ship together; the feature
-> surface is complete. `execute` and `mock` require a **debug / Metro build**
-> (Hermes inspector is only active with `HERMES_ENABLE_DEBUGGER` / Fusebox). See
-> [Known limitations](#known-limitations).
+> **Status: 1.0.0-next.** Some options don't work as described yet ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)), and multiremote isn't supported ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)). `execute` and `mock` need a debug build with Metro running; see [Build Requirements](#build-requirements).
 
 ## Installation
 
-```sh
-npm install --save-dev @wdio/react-native-service
-```
-
-The service **composes with `@wdio/appium-service`** — install that too:
+The service runs alongside `@wdio/appium-service`, which starts Appium:
 
 ```sh
-npm install --save-dev @wdio/appium-service
+npm install --save-dev @wdio/react-native-service @wdio/appium-service
 ```
 
-## Quick start
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
+
+```sh
+npm install --save-dev @wdio/react-native-service webdriverio
+```
+
+## Quick Start
 
 ```ts
 // wdio.conf.ts
-import type { ReactNativeCapabilities, ReactNativeServiceOptions } from '@wdio/native-types';
-
-const rnOptions: ReactNativeServiceOptions = {
-  captureBackendLogs: true,
-  captureFrontendLogs: true,
-};
+import type { ReactNativeCapabilities } from '@wdio/native-types';
 
 export const config = {
-  services: [
-    'appium', // starts the local Appium server
-    ['react-native', { ...rnOptions }],
-  ],
+  services: ['appium', ['@wdio/react-native-service', { captureFrontendLogs: true }]],
   capabilities: [
     {
       platformName: 'Android',
       'appium:automationName': 'UiAutomator2',
       'appium:deviceName': 'emulator-5554',
       'appium:app': '/path/to/app-debug.apk',
-      'wdio:reactNativeServiceOptions': rnOptions,
     } satisfies ReactNativeCapabilities,
   ],
-  // ... mocha/spec config
+  // ...framework and reporter config
 };
 ```
 
 ```ts
 // a spec
-it('should run code in the Hermes realm', async () => {
+it('should run code in the app', async () => {
   const inHermes = await browser.reactNative.execute((rn) => typeof rn.HermesInternal !== 'undefined');
   expect(inHermes).toBe(true);
 });
 
-it('should mock a module function', async () => {
-  const greet = await browser.reactNative.mock('globalThis.MyModule.greet');
+it('should mock a function', async () => {
+  const greet = await browser.reactNative.mock('MyModule.greet');
   await greet.mockReturnValue('Hello, mock!');
   const result = await browser.reactNative.execute(() => globalThis.MyModule.greet('world'));
   expect(result).toBe('Hello, mock!');
-  await browser.reactNative.restoreAllMocks();
 });
 ```
 
-## Build requirement
+## Build Requirements
 
-The app must be a **debug / Metro build** for `execute` and `mock` to work. React
-Native ships the Hermes inspector only when `HERMES_ENABLE_DEBUGGER` is set — the
-default for `Debug` / `DebugOptimized` variants, and selectively for `Release` via
-Fusebox flags.
+`execute` and `mock` need the Hermes inspector, which React Native includes only when `HERMES_ENABLE_DEBUGGER` is set. Debug builds set it:
 
-For **Android**: `cd android && ./gradlew assembleDebug`
+- Android: `cd android && ./gradlew assembleDebug`
+- iOS: `cd ios && xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator`
 
-For **iOS**: `cd ios && xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator`
+They also need Metro running, so that Hermes shows up on its inspector proxy. Start it yourself with `npx react-native start`, or set `manageMetro: true` to have the service start it, wait for it and stop it afterwards. `prebundle: true` also builds the bundle before the first test, so the first `execute` doesn't wait for it.
 
-Native find/tap via Appium works with any build (debug or release).
-
-`execute` / `mock` also need **Metro running** so Hermes exposes its inspector target. Start
-it yourself (`npx react-native start`), or set **`manageMetro: true`** to have the service
-start it, wait for readiness, and tear it down on completion (optionally `prebundle: true`
-to warm the first cold compile). The preflight doctor warns if Metro is unreachable.
+Finding and tapping elements works with any build.
 
 ## Capabilities
 
-All standard [Appium capabilities](https://appium.io/docs/en/latest/guides/caps/) are
-supported. The service adds `wdio:reactNativeServiceOptions`:
+The service takes the standard [Appium capabilities](https://appium.io/docs/en/latest/guides/caps/), and adds `wdio:reactNativeServiceOptions` for per-capability service options.
 
-| Capability                       | Type                           | Description                              |
-| -------------------------------- | ------------------------------ | ---------------------------------------- |
-| `platformName`                   | `'Android' \| 'iOS'`           | Target platform (required)               |
-| `appium:automationName`          | `'UiAutomator2' \| 'XCUITest'` | Automation driver (defaults to platform) |
-| `appium:deviceName`              | `string`                       | Device name or emulator AVD name         |
-| `appium:udid`                    | `string`                       | Device serial (Android) or UDID (iOS)    |
-| `appium:app`                     | `string`                       | Path to the built APK / .app bundle      |
-| `appium:noReset`                 | `boolean`                      | Skip app reset between sessions          |
-| `wdio:reactNativeServiceOptions` | `ReactNativeServiceOptions`    | Service options                          |
+| Capability                       | Type                           | Description                                 |
+| -------------------------------- | ------------------------------ | ------------------------------------------- |
+| `platformName`                   | `'Android' \| 'iOS'`           | Required                                    |
+| `appium:automationName`          | `'UiAutomator2' \| 'XCUITest'` | Defaults to the platform's driver           |
+| `appium:deviceName`              | `string`                       | The device or emulator name                 |
+| `appium:udid`                    | `string`                       | The device's serial (Android) or UDID (iOS) |
+| `appium:app`                     | `string`                       | The built `.apk` or `.app`                  |
+| `appium:noReset`                 | `boolean`                      | Keep the app's state between sessions       |
+| `wdio:reactNativeServiceOptions` | `ReactNativeServiceOptions`    | Service options for this capability         |
 
-## Service options (`ReactNativeServiceOptions`)
+## Service Options
 
 ```ts
 interface ReactNativeServiceOptions {
-  // Metro inspector-proxy connection
+  platform?: 'Android' | 'iOS'; // defaults to the capability's platformName
+
+  // Metro's inspector proxy
   metroHost?: string; // default: 'localhost'
   metroPort?: number; // default: 8081
 
-  // Metro lifecycle (opt-in) — the service owns `react-native start` so you don't have to
-  manageMetro?: boolean; // start/stop Metro for the run (default: false)
-  metroProjectRoot?: string; // app project root for `react-native start` (default: cwd)
-  prebundle?: boolean; // warm the cold compile via /index.bundle (default: false)
+  // Have the service run Metro
+  manageMetro?: boolean; // default: false
+  metroProjectRoot?: string; // where to run `react-native start`; default: the working directory
+  prebundle?: boolean; // build the bundle before the first test; default: false
 
-  // Appium driver auto-install + preflight doctor (shared mobile setup automation)
-  autoInstallDriver?: boolean; // install uiautomator2 / xcuitest if missing (default: false)
-  doctor?: boolean | { strict?: boolean }; // preflight checks (default: true; { strict: true } aborts on error)
+  // Setup checks and automation
+  autoInstallDriver?: boolean; // install uiautomator2 or xcuitest if it's missing; default: false
+  doctor?: boolean | { strict?: boolean }; // check the setup before the run; default: true
 
-  // Convenience — maps onto appium:app if not already set in the capability
+  // Sets appium:app when the capability doesn't
   appBinaryPath?: string;
 
-  // Device pool for parallel workers / multiremote
+  // One device per parallel worker
   devices?: Array<{ udid?: string; avd?: string; iOSUdid?: string }>;
 
   // Log capture
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
+  captureBackendLogs?: boolean; // the device's logcat or syslog
+  captureFrontendLogs?: boolean; // the app's console
+  backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error'; // default: 'info'
+  frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error'; // default: 'info'
 
-  // Mock lifecycle
-  clearMocks?: boolean; // clear mock call history before each test
-  resetMocks?: boolean; // reset mock implementations before each test
-  restoreMocks?: boolean; // restore originals before each test
+  // Clear, reset or restore every mock before each test, or only those under a prefix
+  clearMocks?: boolean;
+  resetMocks?: boolean;
+  restoreMocks?: boolean;
+  clearMocksPrefix?: string;
+  resetMocksPrefix?: string;
+  restoreMocksPrefix?: string;
 }
 ```
 
-## Zero-config setup automation
+A prefix covers the path and everything under it: `'Analytics'` matches `Analytics.track`, but not `Analytics2.track`.
 
-Like `@wdio/electron-service` (which auto-manages chromedriver), the service can drive as
-much of the Appium setup as is feasible. Everything here is **opt-in and apply-if-unset** —
-an explicit capability or option you set always wins.
+These don't work as described yet ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)):
 
-### `manageMetro` — own the Metro lifecycle
+- `devices` set in a capability is ignored; set it on the service.
+- `backendLogLevel` can't filter device logs, because Appium gives every line the level `ALL`. `'warn'` or higher drops every line, and anything lower keeps every line.
+- `captureBackendLogs` does nothing in a standalone session.
+- The `platform` option can't override the capability's `platformName`; set `platformName` instead.
 
-Covered under [Build requirement](#build-requirement): `manageMetro: true` starts
-`react-native start` for the run, waits for readiness, optionally pre-bundles, and tears it
-down on completion — so you don't script it yourself.
+### Setup Checks and Automation
 
-### `autoInstallDriver` — install the Appium driver
+Each of these applies only what you haven't set yourself.
 
-`autoInstallDriver: true` installs the platform's Appium driver (`uiautomator2` on Android,
-`xcuitest` on iOS) if it isn't already present, at a version known-good for your Appium
-**server major** (from a maintained matrix). It's **idempotent** — a no-op when the driver
-is already installed — and **off by default**, because CI usually manages drivers explicitly
-and may lack network/permissions. Requires `appium` to be resolvable (it comes with
-`@wdio/appium-service`).
+- **`manageMetro`** starts and stops Metro for the run; see [Build Requirements](#build-requirements).
+- **`autoInstallDriver: true`** installs the platform's Appium driver, `uiautomator2` or `xcuitest`, if it's missing, at a version that works with your Appium. It's off by default, as CI usually installs drivers itself. It needs `appium`, which `@wdio/appium-service` brings.
+- **`doctor`** checks the setup before the run: that `@wdio/appium-service` is in `services`, that Metro answers on its port, and on iOS that the Xcode toolchain is ready. By default it logs what's wrong and carries on. `{ strict: true }` stops the run on an error, and `false` turns the checks off.
+- **iOS launch capabilities.** On iOS, the service sets generous `appium:wdaLaunchTimeout` and `appium:simulatorStartupTimeout` values, and `appium:isHeadless` in CI. When you give `appium:deviceName` but no `appium:udid`, it looks up the simulator's UDID, choosing the newest runtime, so Appium doesn't boot a second simulator with the same name. On Android it sets `appium:autoGrantPermissions`.
 
-### `doctor` — preflight checks
+## API
 
-`doctor` runs fail-fast preflight validation in `onPrepare` so a misconfiguration surfaces
-as a clear message instead of a cryptic Appium timeout:
+### `browser.reactNative.execute(script, ...args)`
 
-| `doctor`                       | Behaviour                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| `false`                        | Skip all checks.                                                               |
-| `true` _(default)_, or omitted | Run the checks; log actionable warnings; never abort.                          |
-| `{ strict: true }`             | Run the checks; abort the run (`SevereServiceError`) on any error-level check. |
-
-For React Native it checks: `@wdio/appium-service` is in `services`, Metro is reachable on
-the configured port, and (iOS) the Xcode toolchain is warm. Checks are advisory (`warn`)
-unless you opt into `'strict'`.
-
-### iOS launch caps — auto-applied
-
-On iOS the service fills in launch caps you didn't set (each only if absent): a generous
-`appium:wdaLaunchTimeout` / `appium:simulatorStartupTimeout`, `appium:isHeadless` under CI,
-and — when you give `appium:deviceName` but no `appium:udid` — it resolves the exact
-simulator UDID (preferring the newest runtime) to avoid booting a duplicate-named device.
-On Android it sets `appium:autoGrantPermissions`. Set any of these yourself to override.
-
-## API (`browser.reactNative.*`)
-
-### `execute(fn, ...args)`
-
-Run a function in the app's Hermes JS realm. Works exactly like `browser.execute`
-but evaluates inside the RN app instead of a browser page.
+Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables.
 
 ```ts
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
 ```
 
-> **Requires a debug / Metro build.** An explicit error is thrown if no live Hermes
-> target is found on Metro's inspector-proxy.
+It throws if Metro's inspector proxy has no Hermes runtime for the app; see [Build Requirements](#build-requirements).
 
-### `mock(path)`
+### `browser.reactNative.mock(path)`
 
-Create a mock for a function reachable via a dotted path in the Hermes global.
-Returns a mock instance compatible with the Vitest/Jest mock API.
+Mocks a function in the app's JavaScript, named by its dotted path from the global object, such as `'Analytics.track'`. Resolves with a Vitest-style mock.
 
 ```ts
-const fn = await browser.reactNative.mock('globalThis.Analytics.track');
-await fn.mockReturnValue(undefined);
+const track = await browser.reactNative.mock('Analytics.track');
+await track.mockReturnValue(undefined);
 
-// ... run the test ...
+// ...exercise the app...
 
-expect(fn.mock.calls).toHaveLength(1);
-await browser.reactNative.restoreAllMocks();
+expect(track.mock.calls).toHaveLength(1);
 ```
 
-> **JS-module scope only.** Only functions reachable from the Hermes `globalThis`
-> can be mocked. Native modules (implemented in Java/Kotlin or Objective-C/Swift) are
-> not patchable this way.
+Write each path the same way, without a `globalThis.` prefix. The prefix options and the `*AllMocks` helpers match the path as you wrote it, so a mock created as `'globalThis.Analytics.track'` isn't under the prefix `'Analytics'`.
 
-### `mockAll(path)`
+Only JavaScript functions can be mocked. Code inside a native module, in Java, Kotlin, Objective-C or Swift, can't.
 
-Mock **every function-valued property** of the object at a dotted path in one call, and
-get back a `{ name: mock }` map. Handy for stubbing a whole module namespace.
+### `browser.reactNative.mockAll(path)`
+
+Mocks every function on the object at a path, and resolves with a map of mocks by name. It resolves with an empty map if the path doesn't resolve or holds no functions.
 
 ```ts
-const clip = await browser.reactNative.mockAll('globalThis.Clipboard');
-await clip.getString.mockResolvedValue('mocked');
-await clip.setString.mockReturnValue(undefined);
-// ... later
-await browser.reactNative.restoreAllMocks();
+const clipboard = await browser.reactNative.mockAll('Clipboard');
+await clipboard.getString.mockResolvedValue('mocked');
 ```
 
-Returns an empty map if the path doesn't resolve or holds no functions.
+### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(pathOrFn)`
 
-### `clearAllMocks()` / `resetAllMocks()` / `restoreAllMocks()`
+Clear, reset or restore every mock on `browser.reactNative`, or only those under `prefix`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
-Lifecycle helpers — equivalent to `vi.clearAllMocks()` etc., but operating on the
-RN service's mock registry.
+### `browser.reactNative.triggerDeeplink(url)`
 
-### `isMockFunction(fnOrPath)`
-
-Pass a value to check if it's an active RN mock instance (TypeScript narrows it to a mock),
-or pass a target-path string to check if that path is currently mocked.
-
-### `triggerDeeplink(url)`
-
-Open a deep link in the running app via Appium's `mobile: deepLink` command.
+Opens a deep link in the app with Appium's `mobile: deepLink`.
 
 ```ts
 await browser.reactNative.triggerDeeplink('myapp://products/42');
 ```
 
-### `switchContext(name)` / `listContexts()`
+### `browser.reactNative.switchContext(name)`, `browser.reactNative.listContexts()`
 
-Switch between Appium contexts — `NATIVE_APP`, `WEBVIEW_*`, or (via the Appium
-Flutter meta-driver) `FLUTTER`. These are the mobile counterpart of the desktop
-services' `switchWindow`/`listWindows`: mobile switches Appium **contexts**, named
-idiomatically rather than as "windows".
-
-```ts
-const contexts = await browser.reactNative.listContexts();
-await browser.reactNative.switchContext(contexts.find((c) => c.startsWith('WEBVIEW')) ?? 'NATIVE_APP');
-```
-
-### `emitEvent(name, payload?)`
-
-Emit a React Native `DeviceEventEmitter` event, triggering any registered listeners
-in the app without UI interaction.
-
-```ts
-await browser.reactNative.emitEvent('onNetworkChange', { isConnected: false });
-```
-
-## Element finding
-
-React Native renders **real native views**, so standard Appium locators apply:
-
-| RN prop              | Appium strategy                                            | Example                                                |
-| -------------------- | ---------------------------------------------------------- | ------------------------------------------------------ |
-| `testID`             | `accessibility id` (iOS) or `id` / `resource-id` (Android) | `browser.$('~my-button')`                              |
-| `accessibilityLabel` | `accessibility id`                                         | `browser.$('~Submit')`                                 |
-| `text` (Android)     | `-android uiautomator`                                     | `browser.$('android=new UiSelector().text("Submit")')` |
-| class / xpath        | `xpath`                                                    | `browser.$('//android.widget.Button')`                 |
-
-> **iOS locator note:** a static `accessibilityLabel` on a value-bearing element
-> masks the element's runtime value on iOS. Read dynamic text from the `value`
-> attribute (iOS) or element `text` (Android), not the label.
-
-## Context switching (hybrid apps)
-
-RN apps that embed a WebView expose a `WEBVIEW_*` context alongside `NATIVE_APP`.
-Use `listContexts`/`switchContext` (or the raw Appium `context` command) to drive
-the WebView as a browser:
+Switch between Appium contexts, or list them: `NATIVE_APP`, and a `WEBVIEW_*` context for each web view the app shows. To drive a web view as a page, switch to its context:
 
 ```ts
 await browser.reactNative.switchContext('WEBVIEW_com.myapp');
@@ -299,58 +199,56 @@ const title = await browser.getTitle();
 await browser.reactNative.switchContext('NATIVE_APP');
 ```
 
-## Log capture
+### `browser.reactNative.emitEvent(name, payload?)`
 
-The service forwards two independent channels into the WDIO test output, each opt-in
-and off by default:
-
-- **Backend** — native device logs: **logcat** (Android) / **syslog** (iOS). Enable with
-  `captureBackendLogs`; filter with `backendLogLevel` (default `info`).
-- **Frontend** — the app's JS / Metro console (`console.log/info/warn/error`, via the
-  Hermes `Runtime.consoleAPICalled` CDP event). Enable with `captureFrontendLogs`; filter
-  with `frontendLogLevel` (default `info`). Requires a debug / Metro build (same Hermes
-  inspector `execute`/`mock` use).
-
-`*LogLevel` is the minimum level captured — e.g. `frontendLogLevel: 'warn'` drops
-`console.log`/`console.info`. (`console.log` is treated as `info`.)
-
-## Parallel workers
-
-Set `devices` in the service options to pool descriptors across workers:
+Emits a `DeviceEventEmitter` event, which runs the app's listeners for it.
 
 ```ts
-const config = {
+await browser.reactNative.emitEvent('onNetworkChange', { isConnected: false });
+```
+
+## Finding Elements
+
+React Native renders native views, so the usual Appium locators work:
+
+| React Native prop    | Locator                                                                          |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `accessibilityLabel` | `browser.$('~submit')`, on both platforms                                        |
+| `testID`             | `browser.$('~submit')` on iOS only. On Android, `~` matches `accessibilityLabel` |
+| Text (Android)       | `browser.$('android=new UiSelector().text("Submit")')`                           |
+| Class or XPath       | `browser.$('//android.widget.Button')`                                           |
+
+To find an element with `~` on both platforms, set `testID`, and on Android `accessibilityLabel` to the same value. Don't set `accessibilityLabel` on iOS for an element whose text you read, such as a counter: it replaces the element's text there. The [E2E fixture](https://github.com/webdriverio/desktop-mobile/blob/main/fixtures/e2e-apps/react-native/App.tsx) does this.
+
+## Log Capture
+
+Both kinds of capture are off by default:
+
+- `captureBackendLogs` writes the device's logs, logcat on Android and syslog on iOS, to the WebdriverIO log.
+- `captureFrontendLogs` writes the app's `console` calls, which needs the Hermes inspector, as `execute` does. `frontendLogLevel` sets the lowest level it writes; `console.log` counts as `info`.
+
+## Parallel Workers
+
+Set `devices` in the service options to give each worker its own device:
+
+```ts
+export const config = {
   maxInstances: 2,
   services: [
     'appium',
-    [
-      'react-native',
-      {
-        devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_7_API_35' }],
-      },
-    ],
+    ['@wdio/react-native-service', { devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_7_API_35' }] }],
   ],
-  // ...
 };
 ```
 
-Each worker claims a device round-robin. Omit `devices` for a single-device run —
-Appium picks whatever is connected.
+Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
 
-> **Multiremote** — one session driving several devices at once (a capabilities object plus
-> `multiRemoteBrowser.getInstance(...)`) — is **not yet supported**: the `devices` pool gives each
-> _worker_ one device, not each _instance_. Tracked in
-> [webdriverio/desktop-mobile#446](https://github.com/webdriverio/desktop-mobile/issues/446).
+## Standalone Sessions
 
-## Standalone / session mode
-
-Use `startWdioSession` to drive sessions outside of the WDIO runner. It takes a
-`ReactNativeCapabilities` object and resolves to the `browser`; pass the same
-browser to `cleanupWdioSession` to tear the session down. Appium must already be
-running (the standalone path does not spawn it).
+`startWdioSession()` starts a session without the test runner, and `cleanupWdioSession()` ends it. Start Appium first: a standalone session doesn't start it.
 
 ```ts
-import { startWdioSession, cleanupWdioSession } from '@wdio/react-native-service';
+import { cleanupWdioSession, startWdioSession } from '@wdio/react-native-service';
 
 const browser = await startWdioSession({
   platformName: 'Android',
@@ -358,28 +256,18 @@ const browser = await startWdioSession({
   'appium:app': '/path/to/app-debug.apk',
 });
 try {
-  const result = await browser.reactNative.execute(() => 'hello');
-  console.log(result);
+  console.log(await browser.reactNative.execute(() => 'hello'));
 } finally {
   await cleanupWdioSession(browser);
 }
 ```
 
-## Known limitations
+## Known Limitations
 
-| Area                                           | Status                                                                                                           |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `execute` / `mock`                             | ✅ supported — **debug / Metro build only** (Hermes inspector present only when `HERMES_ENABLE_DEBUGGER` is set) |
-| Android                                        | ✅ full support                                                                                                  |
-| iOS                                            | ✅ full support                                                                                                  |
-| parallel workers                               | ✅ N workers → N devices via the `devices` pool                                                                  |
-| multiremote (one session, N devices)           | ❌ not yet — [#446](https://github.com/webdriverio/desktop-mobile/issues/446)                                    |
-| context switching (`NATIVE_APP` ↔ `WEBVIEW_*`) | ✅                                                                                                               |
-| deeplink                                       | ✅ via `mobile: deepLink`                                                                                        |
-| log capture                                    | ✅ logcat / syslog + Metro console                                                                               |
-| `emitEvent`                                    | ✅ via `DeviceEventEmitter`                                                                                      |
-| mock — JS-global scope only                    | ⚠️ native-module internals (Java/Kotlin, Obj-C/Swift) not patchable from JS                                      |
-| Release build `execute` / `mock`               | ❌ Hermes inspector not present in stock release builds                                                          |
+- `execute`, `mock` and frontend log capture need a debug build with Metro running.
+- Only JavaScript functions can be mocked, not code inside native modules.
+- Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
+- Some options don't work as described yet; see [Service Options](#service-options).
 
 ## License
 

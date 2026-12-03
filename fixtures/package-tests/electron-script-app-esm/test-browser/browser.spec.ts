@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 
 describe('Browser-mode smoke (ESM package install)', () => {
   it('should mock an IPC channel and surface the mocked response in the page', async () => {

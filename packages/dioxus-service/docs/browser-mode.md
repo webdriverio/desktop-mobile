@@ -1,22 +1,10 @@
 # Browser Mode
 
-Browser mode lets you test your Dioxus frontend UI in plain Chrome against a running dev server — no Dioxus binary, no driver. The Dioxus invoke API is intercepted at the JavaScript boundary in the renderer, so you can mock individual commands and assert on call arguments just like in native mode.
+Browser mode tests your Dioxus frontend in Chrome against a dev server, without building or launching the desktop app. The service sets `browserName` to `'chrome'`, opens your dev server's URL, and patches the page's `invoke` so you can mock each command and check the calls it receives, as in native mode.
 
-## Overview
+You don't build the app or start it for each run, and Chrome's DevTools work as usual.
 
-### What Is It?
-
-Browser mode is a **frontend-only test mode**. Your frontend code runs for real in Chrome; the Dioxus Rust backend is replaced by mocks you define per command. Same WDIO API, same frontend code path — the only thing that changes is what's on the other end of `invoke(...)`.
-
-In normal (`native`) mode the service launches your compiled Dioxus app, drives it via the configured driver provider, and communicates with the backend through the bridge. Browser mode replaces all of that with a standard Chrome session: it sets `browserName` to `'chrome'`, navigates to your dev server URL, and injects a lightweight script that patches the invoke API so your Dioxus commands can be intercepted in tests.
-
-### Why Use It?
-
-- **No build step needed** — point the service at a dev server and start testing immediately.
-- **Fast feedback** — no Dioxus startup, no Rust compilation, no driver negotiation.
-- **Standard browser devtools** — Chrome DevTools and HMR work as normal during development.
-
-### When to Use It
+## When to Use It
 
 Browser mode is the right choice when your tests are renderer-focused: asserting UI state, verifying that components call the correct Dioxus commands with the right arguments, or checking that the renderer handles mock responses correctly.
 
@@ -33,9 +21,7 @@ For those scenarios use native mode (the default).
 
 ### 1. Start Your Dev Server
 
-Browser mode requires a running dev server that serves your frontend code.
-
-Or let the service **start and stop it for you** with the optional `devServer` option (see [Auto-managing the dev server](#auto-managing-the-dev-server) below) — then you don't need to start it yourself.
+Browser mode needs your frontend served over HTTP. If your app also builds for the web, `dx serve --platform web` serves it, by default at `http://localhost:8080`. Start the server yourself, or have the service start and stop it with the `devServer` option; see [Auto-managing the dev server](#auto-managing-the-dev-server).
 
 ### 2. Configure the Service
 
@@ -87,7 +73,7 @@ By default you start the dev server yourself. The optional `devServer` service o
 // 1. A shell command (the common case)
 devServer: 'pnpm dev'
 
-// 2. An object — command plus cwd/env/timeout, and reuse control
+// 2. An object: the command, plus cwd, env, a timeout and reuse control
 devServer: {
   command: 'pnpm dev',
   cwd: './app',
@@ -96,8 +82,8 @@ devServer: {
   reuseExistingServer: true,   // default: reuse a running server locally, always spawn in CI
 }
 
-// 3. A function — start it programmatically and return how to close it.
-//    No subprocess/quoting/child-kill involved; the returned `url` supplies/overrides devServerUrl.
+// 3. A function that starts the server and returns its URL and how to close it.
+//    The returned `url` takes the place of devServerUrl.
 devServer: async () => {
   const server = await createServer();
   await server.listen();
@@ -109,8 +95,8 @@ Notes:
 
 - `devServer` is a **service-level** option (one dev server per run) and only applies in browser mode. The service ignores a `devServer` set in a capability.
 - Every capability opens the managed server's URL, in place of its own `devServerUrl`. With the string or object form, set `devServerUrl` in the service options: it is the URL the service waits for.
-- In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanup()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
-- With `reuseExistingServer` (default off in CI, on locally), if `devServerUrl` is already reachable the spawn is skipped — handy when you already have `pnpm dev` running during local iteration.
+- In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanupWdioSession()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
+- With `reuseExistingServer`, on by default locally and off in CI, the service starts nothing if `devServerUrl` already answers, such as a dev server you left running.
 - The command form spawns in a shell and tears down the whole process tree (so `pnpm dev → vite → esbuild` grandchildren don't orphan); the function form avoids subprocesses entirely.
 - The same option is available on the Tauri, Electron, and Electrobun services.
 
@@ -120,7 +106,7 @@ Notes:
 
 When the session starts, the service injects a script into the page that:
 
-1. Creates `window.__wdio_mocks__` — a registry of per-command mock functions.
+1. Creates `window.__wdio_mocks__`, which holds a mock function per command.
 2. Patches the Dioxus invoke API to look up `window.__wdio_mocks__[command]` and call it; throws if the command has no registered mock.
 
 The injection script runs again after every `browser.url()` navigation because a page load wipes `window` state.
@@ -134,7 +120,7 @@ await mockReadFile.mockResolvedValue('mocked file content');
 
 ### Asserting on Calls
 
-After triggering the relevant UI action, call `update()` to sync call data from the browser-side spy to the outer mock object, then assert:
+After the UI action, call `update()` to copy the calls from the page to the mock in your test, then assert:
 
 ```ts
 await $('button#load-file').click();
@@ -144,7 +130,7 @@ expect(mockReadFile).toHaveBeenCalledTimes(1);
 expect(mockReadFile.mock.calls[0]).toEqual([{ path: '/some/file' }]);
 ```
 
-Element commands (`click`, `doubleClick`, `setValue`, `clearValue`) trigger `update()` automatically on all active mocks.
+Unlike the Tauri and Electron services, the Dioxus service doesn't call `update()` for you after element commands such as `click`, so call it before every assertion on calls ([#1107](https://github.com/webdriverio/desktop-mobile/issues/1107)).
 
 ### Setting Implementations
 
@@ -173,13 +159,13 @@ await mockReadFile.mockRestore();
 
 ## Events
 
-Events are not supported in either mode — Dioxus has no native event bus, so there is no `browser.dioxus.emitEvent()` (see [`@wdio/native-types`](../../native-types/src/dioxus.ts)). This is a service-wide limitation, not specific to browser mode.
+The Dioxus service has no `browser.dioxus.emitEvent()` in either mode, because Dioxus has no event system to send events through.
 
 ## Mock Lifecycle Across Tests
 
-### `mock(command)` Is Idempotent
+### Calling `mock()` Again Resets the Mock
 
-Calling `browser.dioxus.mock(command)` multiple times for the same command is safe, but the service always fully resets the existing mock (via `mockReset()`) before returning it — both call history and any previously-set implementation are cleared on every call. Set the implementation in `beforeEach` rather than relying on `beforeAll` setup persisting.
+Calling `browser.dioxus.mock(command)` again for a command returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. Set the implementation in `beforeEach`, not `beforeAll`.
 
 ```ts
 describe('File panel', () => {
@@ -204,15 +190,15 @@ describe('File panel', () => {
 
 ## Limitations
 
-| Feature                                      | Browser Mode                                         |
-| -------------------------------------------- | ---------------------------------------------------- |
-| `browser.dioxus.execute()`                   | Throws — no Dioxus backend or bridge                 |
-| `browser.dioxus.triggerDeeplink()`           | Throws — no Dioxus process                           |
-| `browser.dioxus.switchWindow()`              | Throws — multi-window requires a native Dioxus app   |
-| `browser.dioxus.listWindows()`               | Throws — same reason as `switchWindow()`             |
-| Backend log capture (`captureBackendLogs`)   | Not available — no Rust process                      |
-| Frontend log capture (`captureFrontendLogs`) | Available — Chrome session, standard console capture |
-| `mock.withImplementation()`                  | Its callback's `invoke` answers only mocked commands |
+| Feature                                      | Browser Mode                                                                     |
+| -------------------------------------------- | -------------------------------------------------------------------------------- |
+| `browser.dioxus.execute()`                   | Throws: there's no app or bridge                                                 |
+| `browser.dioxus.triggerDeeplink()`           | Throws: there's no app to receive it                                             |
+| `browser.dioxus.switchWindow()`              | Throws: there's only the page's window                                           |
+| `browser.dioxus.listWindows()`               | Throws, as `switchWindow()` does                                                 |
+| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process                                            |
+| Frontend log capture (`captureFrontendLogs`) | Not available ([#939](https://github.com/webdriverio/desktop-mobile/issues/939)) |
+| `mock.withImplementation()`                  | Its callback's `invoke` answers only mocked commands                             |
 
 ## Multiremote
 
@@ -258,6 +244,6 @@ Your renderer called `invoke(command)` before a mock was registered. Call `brows
 
 The browser-side entry was wiped by navigation. Call `mock.mockRestore()` first to delete the worker-side entry, then `browser.dioxus.mock(command)` to re-create both sides.
 
-### Dev server not running
+### "Dev server not reachable at …"
 
-The service throws a `SevereServiceError` if `devServerUrl` is missing or not a valid URL. A connection-refused error from Chrome means the dev server is not running — start it before launching the test suite.
+The service checks each `devServerUrl` before the tests start, and stops the run if one is missing, isn't a valid URL, or doesn't answer. Start the dev server, or let the service start it with `devServer`.

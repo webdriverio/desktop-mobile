@@ -172,6 +172,23 @@ tauriDriverPath: 'C:\\tools\\tauri-driver.exe'; // Windows
 
 ---
 
+### `nativeDriverPath` (string, optional)
+
+Path to the native driver that tauri-driver controls the webview with: `WebKitWebDriver` on Linux, `msedgedriver.exe` on Windows. The service passes it to tauri-driver as `--native-driver`. Only the `'external'` and `'crabnebula'` providers use it.
+
+**Example:**
+
+```typescript
+nativeDriverPath: '/usr/bin/WebKitWebDriver'; // Linux
+nativeDriverPath: 'C:\\tools\\msedgedriver.exe'; // Windows
+```
+
+**Default:** On Linux, `WebKitWebDriver` from PATH. On Windows, the msedgedriver the service downloads or finds.
+
+**Note:** Service-level only. On Windows, it wins over the msedgedriver the service matched to the WebView2 runtime, so keep its version in step with the runtime yourself.
+
+---
+
 ### `logLevel` ('trace' | 'debug' | 'info' | 'warn' | 'error', optional)
 
 Minimum level of `tauri-driver` output to print. It filters what the driver already writes and doesn't make `tauri-driver` log more. Lines without a level count as `info`. The `logLevel` in your WebdriverIO config must also allow the level.
@@ -224,7 +241,7 @@ startTimeout: 60000; // 60 seconds
 
 ### `captureBackendLogs` (boolean, optional)
 
-Capture logs from the Tauri backend (Rust code).
+Capture what the app writes to stdout and stderr, such as Rust `log` output.
 
 **Example:**
 
@@ -234,13 +251,13 @@ captureBackendLogs: true;
 
 **Default:** `false`
 
-**Note:** When enabled, logs appear in WebdriverIO reports. See [Log Forwarding](./log-forwarding.md).
+**Note:** Logs go to a log file in WebdriverIO's `outputDir` (`logDir` in standalone mode), filtered by `backendLogLevel`. Not available in browser mode. See [Log Forwarding](./log-forwarding.md).
 
 ---
 
 ### `captureFrontendLogs` (boolean, optional)
 
-Capture console logs from the frontend (JavaScript/TypeScript).
+Capture the frontend's console calls. Needs the frontend to import `@wdio/tauri-plugin`.
 
 **Example:**
 
@@ -250,7 +267,7 @@ captureFrontendLogs: true;
 
 **Default:** `false`
 
-**Note:** When enabled, console.log() calls appear in WebdriverIO reports. See [Log Forwarding](./log-forwarding.md).
+**Note:** Logs go to the same log file as backend logs, filtered by `frontendLogLevel`. `console.log` is `trace` level, below the default `'info'`. Not available in browser mode. See [Log Forwarding](./log-forwarding.md).
 
 ---
 
@@ -288,7 +305,7 @@ frontendLogLevel: 'debug';
 
 ### `logDir` (string, optional)
 
-Directory to store logs from the Tauri service (for standalone mode).
+Directory to write captured logs to in standalone mode, when `captureBackendLogs` or `captureFrontendLogs` is on. The test runner ignores it and writes to WebdriverIO's `outputDir`, or `logs/` in the working directory if that isn't set.
 
 **Example:**
 
@@ -296,13 +313,13 @@ Directory to store logs from the Tauri service (for standalone mode).
 logDir: './test-logs';
 ```
 
-**Default:** Logs to stdout/stderr
+**Default:** `logs/` in the working directory
 
 ---
 
 ### `statusPollTimeout` (number, optional)
 
-Timeout in milliseconds for the `/status` endpoint poll during embedded WebDriver server startup. Increase this in slow CI environments (e.g. containerised Windows runners) where a healthy-but-busy server may miss the default deadline and trigger a false-positive restart.
+Timeout in milliseconds for the embedded WebDriver server's health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The check runs only with `maxInstances: 1`, and not in multiremote. The `/status` poll while the server starts has a fixed 5-second timeout that this option doesn't change ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
 
 **Example:**
 
@@ -329,6 +346,16 @@ devServerUrl: 'http://localhost:1420'; // Tauri Vite default
 **Default:** `undefined`
 
 **Note:** Only used in browser mode. Set it per capability to open a different URL in each instance. With the service-level `devServer` option, every capability opens the managed dev server's URL instead. See [Browser Mode](./browser-mode.md).
+
+---
+
+### `devServer` (string | object | function, optional)
+
+Starts the dev server for browser mode before the run, waits until `devServerUrl` answers, and stops it afterwards. Ignored outside browser mode. Service level only: one dev server serves every capability.
+
+**Type:** `string | { command, cwd?, env?, timeoutMs?, reuseExistingServer? } | () => Promise<{ url, close }>`
+
+See [Auto-managing the dev server](./browser-mode.md#auto-managing-the-dev-server) for the three forms.
 
 ---
 
@@ -507,7 +534,7 @@ crabnebulaDriverPath: './node_modules/.bin/tauri-driver';
 
 ### `crabnebulaManageBackend` (boolean, optional)
 
-Auto-manage the test-runner-backend process (macOS only). When enabled, the service will automatically start and stop the backend.
+Auto-manage the test-runner-backend process (macOS only). When enabled, the service will automatically start and stop the backend. Setting it to `false` doesn't stop the service starting a backend yet ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
 
 **Example:**
 
@@ -594,43 +621,30 @@ See [msedgedriver's `webviewOptions`](https://learn.microsoft.com/en-us/microsof
 
 ### Multiremote Configuration
 
-Run multiple instances of the app:
+Run several instances of the app in one session. Each instance's capabilities go under a `capabilities` key:
 
 ```typescript
 capabilities: {
   app1: {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe'
-    }
+    capabilities: {
+      browserName: 'tauri',
+      'tauri:options': {
+        application: './src-tauri/target/debug/my-app.exe',
+      },
+    },
   },
   app2: {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe'
-    }
-  }
-}
-```
-
-Or as array:
-
-```typescript
-capabilities: [
-  {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe',
+    capabilities: {
+      browserName: 'tauri',
+      'tauri:options': {
+        application: './src-tauri/target/debug/my-app.exe',
+      },
     },
   },
-  {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe',
-    },
-  },
-];
+},
 ```
+
+An array of capabilities isn't multiremote: each capability gets its own session, in parallel up to `maxInstances`.
 
 ## Complete Configuration Example
 
@@ -638,116 +652,63 @@ capabilities: [
 // wdio.conf.ts
 export const config = {
   runner: 'local',
-
-  // Specs
   specs: ['./test/specs/**/*.spec.ts'],
-  exclude: ['./test/specs/integration/**/*.spec.ts'],
-
-  // Parallelization
   maxInstances: 1,
-  maxInstancesPerCapability: 1,
 
-  // Tauri Service
   services: [
     [
       '@wdio/tauri-service',
       {
-        appBinaryPath: './src-tauri/target/debug/my-app.exe',
-        appArgs: ['--debug'],
-        autoInstallTauriDriver: true,
-        autoDownloadEdgeDriver: true, // Windows only
-        tauriDriverPort: 4444,
-        logLevel: 'info',
         startTimeout: 30000,
         captureBackendLogs: true,
         captureFrontendLogs: true,
         backendLogLevel: 'debug',
         frontendLogLevel: 'debug',
+        clearMocks: true,
       },
     ],
   ],
 
-  // Capabilities
   capabilities: [
     {
       browserName: 'tauri',
       'tauri:options': {
-        application: './src-tauri/target/debug/my-app.exe',
+        application: './src-tauri/target/debug/my-app', // my-app.exe on Windows
         args: ['--debug'],
       },
     },
   ],
 
-  // Connection settings
-  logLevel: 'info',
-  bail: 0,
-  baseUrl: 'http://localhost:4444',
-  waitforTimeout: 10000,
-  connectionRetryTimeout: 90000,
-  connectionRetryCount: 3,
-
-  // Framework
   framework: 'mocha',
-  mochaOpts: {
-    ui: 'bdd',
-    timeout: 60000,
-  },
-
-  // Reporters
+  mochaOpts: { ui: 'bdd', timeout: 60000 },
   reporters: ['spec'],
-
-  // Hooks
-  onPrepare: async (config, capabilities) => {
-    console.log('Starting test run...');
-  },
-
-  onComplete: async (exitCode, config, capabilities, results) => {
-    console.log('Test run completed');
-  },
 };
 ```
 
-## Platform-Specific Configuration
+## The `external` Provider
 
-### Windows Configuration
+With `driverProvider: 'external'`, the service runs tauri-driver, which drives the app through the platform's own driver:
 
-Enable auto Edge WebDriver management:
+- **Windows:** msedgedriver, which the service matches to the WebView2 runtime and downloads if needed. See [msedgedriver on Windows](./edge-webdriver-windows.md).
+- **Linux:** WebKitWebDriver, which you install; see the [Quick Start](./quick-start.md#linux).
 
-```typescript
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      appBinaryPath: './src-tauri/target/debug/my-app.exe',
-      autoDownloadEdgeDriver: true, // Auto-download on version mismatch
-    },
-  ],
-];
-```
-
-### Linux Configuration
-
-WebKitWebDriver is auto-detected:
+`autoInstallTauriDriver: true` installs tauri-driver with `cargo install` if it's missing.
 
 ```typescript
 services: [
   [
     '@wdio/tauri-service',
     {
-      appBinaryPath: './src-tauri/target/debug/my-app',
+      driverProvider: 'external',
       autoInstallTauriDriver: true,
     },
   ],
 ];
 ```
 
-### Headless Configuration (Linux)
+For a display on Linux CI, see [Linux Without a Display](./quick-start.md#linux-without-a-display).
 
-See [Linux Without a Display](./quick-start.md#linux-without-a-display).
-
-## Finding Your appBinaryPath
-
-### Windows
+## Finding Your App's Binary
 
 Build a debug binary:
 
@@ -755,168 +716,12 @@ Build a debug binary:
 npm run tauri build -- --debug
 ```
 
-Binary is at:
+It's at `src-tauri/target/debug/my-app`, or `my-app.exe` on Windows, named after the package in `src-tauri/Cargo.toml`. On macOS you can also point the service at the `.app` bundle.
 
-```
-./src-tauri/target/debug/my-app.exe
-```
+## Troubleshooting
 
-(Replace `my-app` with your app name from `Cargo.toml`)
-
-### Linux
-
-Build a debug binary:
-
-```bash
-npm run tauri build -- --debug
-```
-
-Binary is at:
-
-```
-./src-tauri/target/debug/my-app
-```
-
-(Replace `my-app` with your app name)
-
-### Verify Binary Exists
-
-```bash
-# Windows
-if exist "src-tauri\target\debug\my-app.exe" echo "Binary found"
-
-# Linux/macOS
-ls -la src-tauri/target/debug/my-app
-```
-
-## Configuration Validation
-
-Check your configuration with:
-
-```bash
-# Verify service can be loaded
-npx wdio config
-
-# Run with verbose logging
-npx wdio run wdio.conf.ts --logLevel debug
-```
-
-## Common Configuration Patterns
-
-### Development Configuration
-
-```typescript
-export const config = {
-  // ... other settings
-  services: [
-    [
-      '@wdio/tauri-service',
-      {
-        appBinaryPath: './src-tauri/target/debug/my-app.exe',
-        autoInstallTauriDriver: true,
-        autoDownloadEdgeDriver: true,
-        captureBackendLogs: true,
-        captureFrontendLogs: true,
-        backendLogLevel: 'debug',
-        frontendLogLevel: 'debug',
-        logLevel: 'debug',
-      },
-    ],
-  ],
-};
-```
-
-### CI/CD Configuration
-
-```typescript
-export const config = {
-  // ... other settings
-  services: [
-    [
-      '@wdio/tauri-service',
-      {
-        appBinaryPath: process.env.APP_BINARY || './src-tauri/target/debug/my-app.exe',
-        autoInstallTauriDriver: true,
-        autoDownloadEdgeDriver: true,
-        captureBackendLogs: true,
-        captureFrontendLogs: true,
-        logLevel: 'info',
-      },
-    ],
-  ],
-};
-```
-
-### Production-Like Configuration
-
-```typescript
-export const config = {
-  // ... other settings
-  services: [
-    [
-      '@wdio/tauri-service',
-      {
-        appBinaryPath: './src-tauri/target/debug/my-app.exe',
-        autoInstallTauriDriver: false, // Pre-installed
-        autoDownloadEdgeDriver: false, // Pre-downloaded
-        captureBackendLogs: false,
-        captureFrontendLogs: false,
-        logLevel: 'warn',
-      },
-    ],
-  ],
-};
-```
-
-## Troubleshooting Configuration Issues
-
-**"Cannot find appBinaryPath"**
-
-1. Verify path exists:
-
-   ```bash
-   ls -la src-tauri/target/debug/my-app*
-   ```
-
-2. Build the app first:
-
-   ```bash
-   npm run tauri build -- --debug
-   ```
-
-3. Use absolute path in config:
-
-   ```typescript
-   appBinaryPath: path.resolve('./src-tauri/target/debug/my-app.exe')
-   ```
-
-**"Service not found"**
-
-Ensure service is installed:
-
-```bash
-npm list @wdio/tauri-service
-```
-
-If missing:
-
-```bash
-npm install --save-dev @wdio/tauri-service
-```
-
-**"Port already in use"**
-
-Change the tauri-driver port:
-
-```typescript
-tauriDriverPort: 4445; // Instead of 4444
-```
-
-Or enable multiremote with auto-port assignment:
-
-```typescript
-maxInstances: 3; // Each gets unique port
-```
+- **"Failed to spawn Tauri app":** the binary isn't at the path you set. Build it, check the path, and use an absolute one, such as `path.resolve(...)`, if you don't run `wdio` from the project's root.
+- **"Port already in use":** the `embedded` provider picks a free port itself. With the `external` provider, set `tauriDriverPort` to another port.
 
 ## See Also
 

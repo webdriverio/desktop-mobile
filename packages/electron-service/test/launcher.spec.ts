@@ -6,6 +6,7 @@ import getPort from 'get-port';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import ElectronLaunchService from '../src/launcher.js';
+import { createElectronCapabilities } from '../src/session.js';
 import { mockProcessProperty, revertProcessProperty } from './helpers.js';
 
 let LaunchService: typeof ElectronLaunchService;
@@ -894,6 +895,84 @@ describe('Electron Launch Service', () => {
           'wdio:electronVersion': '26.2.2',
           'wdio:enforceWebDriverClassic': true,
         });
+      });
+
+      it('should not duplicate the default `--no-sandbox` when goog:chromeOptions.args already includes it', async () => {
+        delete options.appArgs;
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'goog:chromeOptions': {
+              args: ['--no-sandbox', '--disable-gpu'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--no-sandbox', '--disable-gpu']);
+      });
+
+      it('should append the default `--no-sandbox` when appArgs is not set and goog:chromeOptions.args omits it', async () => {
+        delete options.appArgs;
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'goog:chromeOptions': {
+              args: ['--disable-gpu'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--disable-gpu', '--no-sandbox']);
+      });
+
+      it('should preserve repeated values and flags in appArgs when preparing capabilities', async () => {
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'wdio:electronServiceOptions': {
+              appArgs: ['--input', 'a.txt', '--output', 'a.txt', '-p', '1', '-p', '2'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual([
+          '--input',
+          'a.txt',
+          '--output',
+          'a.txt',
+          '-p',
+          '1',
+          '-p',
+          '2',
+        ]);
+      });
+
+      it('should pass standalone createElectronCapabilities appArgs once without duplication', async () => {
+        const standaloneCap = createElectronCapabilities({
+          appBinaryPath: 'workspace/my-test-app/dist/my-test-app',
+          appArgs: ['--input', 'a.txt', '--output', 'a.txt'],
+        });
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            ...standaloneCap,
+            browserVersion: '26.2.2',
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt', '--output', 'a.txt']);
+      });
+
+      it('should pass appArgs once when the config lists one capability object twice', async () => {
+        const cap: WebdriverIO.Capabilities = {
+          browserName: 'electron',
+          browserVersion: '26.2.2',
+          'wdio:electronServiceOptions': { appArgs: ['--input', 'a.txt'] },
+        };
+        await instance?.onPrepare({} as never, [cap, cap]);
+        expect(cap['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt']);
       });
 
       it('should set the expected capabilities when the detected app path exists for a Forge dependency', async () => {

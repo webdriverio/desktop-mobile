@@ -1,9 +1,0 @@
-{
-  "esm": {
-    "input": "src/index.ts",
-    "output": {
-      "dir": "dist/esm",
-      "format": "es"
-    }
-  }
-}

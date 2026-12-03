@@ -62,161 +62,62 @@ Get up and running with WebdriverIO and Tauri E2E testing in minutes.
 
 ## Setting Up a Tauri App
 
-### Fastest Way: Use Tauri CLI
+Create an app with a bundler such as Vite, which `create-tauri-app` sets up:
 
 ```bash
 npm create tauri-app@latest
 ```
 
-Follow the prompts and select your preferred frontend framework.
+The frontend has to be bundled, because the plugin's JavaScript imports `@tauri-apps/api`, which a page without a bundler can't load.
 
-### Manual Setup
+## Adding the Plugins
 
-Create a minimal Tauri app:
+Your app needs two plugins: `tauri-plugin-wdio`, for mocking, `execute` and log capture, and `tauri-plugin-wdio-webdriver`, the WebDriver server the default `embedded` provider connects to. The WebDriver server plugin is only registered in debug builds, so release builds never start it. `tauri-plugin-wdio` is registered in every build, so the builds you ship include it. To leave it out, see [Should I Include the Plugin in Production?](./plugin-setup.md#should-i-include-the-plugin-in-production).
 
-```bash
-mkdir my-tauri-app
-cd my-tauri-app
+1. Add both to `src-tauri/Cargo.toml`:
 
-# Create frontend (use any framework or plain HTML)
-mkdir src
-echo '<h1>Hello, Tauri!</h1>' > src/index.html
+   ```toml
+   [dependencies]
+   tauri-plugin-wdio = "2"
+   tauri-plugin-wdio-webdriver = "2"
+   ```
 
-# Create Rust backend
-cargo init --name my_app src-tauri
-cd src-tauri
+2. Register them on the app's builder, in `src-tauri/src/lib.rs`:
 
-# Add Tauri to Cargo.toml
-# [dependencies]
-# tauri = { version = "2.9", features = ["shell-open"] }
-# tauri-build = "2.0"
-```
+   ```rust
+   let builder = tauri::Builder::default().plugin(tauri_plugin_wdio::init());
 
-### Essential Files
+   #[cfg(debug_assertions)]
+   let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+   ```
 
-Create the minimal required files for a Tauri app:
+   `tauri_plugin_wdio_webdriver::init()` starts its WebDriver server only when the app is launched with `TAURI_WEBDRIVER_PORT` set. The service sets it, so `tauri dev` opens no port.
 
-**`src-tauri/src/main.rs`**
+3. Allow them in `src-tauri/capabilities/default.json`:
 
-```rust
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+   ```json
+   {
+     "permissions": [
+       "core:default",
+       "wdio:default",
+       "wdio-webdriver:default"
+     ]
+   }
+   ```
 
-fn main() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
-}
-```
+4. Set `app.withGlobalTauri` to `true` in `src-tauri/tauri.conf.json`.
 
-**`src-tauri/tauri.conf.json`**
+5. Install the frontend plugin and import it at the top of your frontend's entry point, such as `src/main.ts`:
 
-```json
-{
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "my-app",
-  "version": "0.1.0",
-  "identifier": "com.mycompany.myapp",
-  "build": {
-    "frontendDist": "../src",
-    "beforeDevCommand": "echo 'dev server running'",
-    "beforeBuildCommand": "echo 'building frontend'"
-  },
-  "app": {
-    "withGlobalTauri": true,
-    "windows": [
-      {
-        "title": "My App",
-        "width": 800,
-        "height": 600
-      }
-    ]
-  }
-}
-```
+   ```bash
+   npm install @wdio/tauri-plugin
+   ```
 
-**`src-tauri/Cargo.toml`** - Add:
+   ```typescript
+   import '@wdio/tauri-plugin';
+   ```
 
-```toml
-[dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-wdio = "1"
-tauri-plugin-wdio-webdriver = "1"
-
-[build-dependencies]
-tauri-build = "2"
-```
-
-**`src-tauri/build.rs`**
-
-```rust
-fn main() {
-    tauri_build::build()
-}
-```
-
-## Tauri Plugin Setup
-
-Your app needs two plugins: `tauri-plugin-wdio`, for mocking, `execute` and log capture, and `tauri-plugin-wdio-webdriver`, the WebDriver server the default `embedded` provider connects to. Both are in the `Cargo.toml` above. The WebDriver server plugin is only registered in debug builds, so release builds never start it.
-
-### Complete Plugin Setup
-
-1. **Already added to Cargo.toml** (see above)
-
-2. **Register in `src-tauri/src/main.rs`**
-
-```rust
-fn main() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_wdio::init());
-
-    #[cfg(debug_assertions)]
-    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
-
-    builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
-}
-```
-
-`tauri_plugin_wdio_webdriver::init()` starts its WebDriver server only when the app is launched with `TAURI_WEBDRIVER_PORT` set. The service sets it, so `tauri dev` opens no port.
-
-3. **Create `src-tauri/capabilities/default.json`**
-
-```json
-{
-  "identifier": "default",
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "core:default",
-    "core:window:default",
-    "wdio:default",
-    "wdio-webdriver:default"
-  ]
-}
-```
-
-4. **Import frontend plugin in `src/index.html`**
-
-```html
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="UTF-8" />
-    <title>My App</title>
-  </head>
-  <body>
-    <h1>Hello, Tauri!</h1>
-
-    <!-- Import WebdriverIO Tauri plugin (required for testing) -->
-    <script type="module">
-      import '@wdio/tauri-plugin';
-    </script>
-  </body>
-</html>
-```
-
-For detailed plugin setup and troubleshooting, see [Plugin Setup](./plugin-setup.md).
+[Plugin Setup](./plugin-setup.md) covers each step in more detail.
 
 ## Building the Tauri App
 
@@ -238,6 +139,12 @@ A release build works with the `external` provider, and with `crabnebula` on Win
 npm install --save-dev @wdio/cli @wdio/tauri-service
 ```
 
+To use the service without the test runner, through `startWdioSession()`, also install `webdriverio`:
+
+```bash
+npm install --save-dev @wdio/tauri-service webdriverio
+```
+
 ### 2. Initialize Configuration
 
 Use the WebdriverIO CLI setup wizard:
@@ -254,33 +161,19 @@ export const config = {
   specs: ['./test/specs/**/*.spec.ts'],
   maxInstances: 1,
 
-  // Tauri service configuration
-  services: [
-    [
-      '@wdio/tauri-service',
-      {
-        appBinaryPath: './src-tauri/target/debug/my-app.exe', // Adjust for your OS/app name
-        driverProvider: 'embedded', // Default — embedded WebDriver, no external drivers needed
-        // driverProvider: 'external',  // Use external tauri-driver (explicit opt-in)
-        // driverProvider: 'crabnebula',  // Use CrabNebula (requires paid API key)
-      },
-    ],
-  ],
+  // Uses the default 'embedded' provider; Configuration covers 'external' and 'crabnebula'
+  services: ['@wdio/tauri-service'],
 
-  // Capabilities
   capabilities: [
     {
       browserName: 'tauri',
       'tauri:options': {
-        application: './src-tauri/target/debug/my-app.exe', // Path to built binary
+        application: './src-tauri/target/debug/my-app', // my-app.exe on Windows
       },
     },
   ],
 
-  // Logging
   logLevel: 'info',
-  bail: 0,
-  baseUrl: 'http://localhost:4444',
   waitforTimeout: 10000,
   connectionRetryTimeout: 90000,
   connectionRetryCount: 3,
@@ -301,21 +194,15 @@ Create `test/specs/example.spec.ts`:
 ```typescript
 describe('My Tauri App', () => {
   it('should display hello world', async () => {
-    // Wait for the app to fully load
-    await browser.pause(500);
-
-    // Find and check a heading
     const heading = await browser.$('h1');
+    await heading.waitForDisplayed();
     expect(await heading.getText()).toBe('Hello, Tauri!');
   });
 
-  it('should execute Tauri commands', async () => {
-    // Run JavaScript in the Tauri frontend and call a command with core.invoke
-    const result = await browser.tauri.execute(({ core }) => {
-      return core.invoke('get_platform_info');
-    });
-
-    console.log('Platform info:', result);
+  it('should call a Tauri command', async () => {
+    // core:default allows the app plugin's version command
+    const version = await browser.tauri.execute(({ core }) => core.invoke('plugin:app|version'));
+    expect(typeof version).toBe('string');
   });
 
   it('should mock Tauri commands', async () => {
@@ -361,116 +248,36 @@ npx wdio run wdio.conf.ts --logLevel debug
 
 ## Troubleshooting
 
-### "Cannot find module '@wdio/tauri-plugin'"
-
-The frontend plugin import is failing. Make sure:
-
-1. Install the peer dependencies:
-
-   ```bash
-   npm install --save-dev @wdio/tauri-plugin
-   ```
-
-2. The import is in your HTML/JS entry point before tests run
-
-### "tauri-driver not found" or "No driverProvider configured"
-
-The service couldn't determine which driver to use, or couldn't find tauri-driver. Solutions:
-
-1. **Use embedded provider** (no external driver needed):
-
-   ```typescript
-   driverProvider: 'embedded'
-   ```
-
-   Requires `tauri-plugin-wdio-webdriver` in your Tauri app. It is the default on every platform when `driverProvider` is unset.
-
-2. **Install tauri-driver manually** (if using `driverProvider: 'external'`):
-
-   ```bash
-   cargo install tauri-driver
-   ```
-
-3. **Or enable auto-install** in `wdio.conf.ts`:
-
-   ```typescript
-   driverProvider: 'external',
-   autoInstallTauriDriver: true
-   ```
-
-### "Application not found at path"
-
-The `appBinaryPath` is wrong. Verify:
-
-1. You built a debug binary: `npm run tauri build -- --debug`
-2. The path exists: `./src-tauri/target/debug/my-app.exe`
-3. Update the path in `wdio.conf.ts` if needed
-
-### Tests timeout on Windows
-
-Edge WebDriver version mismatch. The service auto-manages this, but if issues persist:
-
-1. See [Edge WebDriver (Windows)](./edge-webdriver-windows.md)
-2. Check your Edge version: Settings → About Microsoft Edge
-3. Verify the driver version matches
-
-### "Test failed with Firefox" Error
-
-Make sure you're using `browserName: 'tauri'` in capabilities, not other browsers.
+If the service can't connect to the app, or `browser.tauri` calls fail, see [Troubleshooting](./troubleshooting.md).
 
 ## Next Steps
 
 1. **Add more tests** - See [Usage Examples](./usage-examples.md) for patterns
-2. **Advanced features** - Read about [Mocking](./api-reference.md#mock-functions) and [Logging](./log-forwarding.md)
+2. **Mock commands and capture logs** - See [Mocking](./api-reference.md#browsertaurimockcommand) and [Log Forwarding](./log-forwarding.md)
 3. **Configure the service** - See [Configuration](./configuration.md) for all options
 4. **Debug issues** - Check [Troubleshooting](./troubleshooting.md)
 
 ## Common Patterns
 
-### Test Custom Tauri Commands
-
-```typescript
-it('should call custom commands', async () => {
-  const result = await browser.tauri.execute(({ core }) => {
-    return core.invoke('my_custom_command', { param: 'value' });
-  });
-
-  expect(result).toBeDefined();
-});
-```
-
-### Capture Logs
-
-Enable log capture in `wdio.conf.ts`:
-
-```typescript
-services: [['@wdio/tauri-service', {
-  captureBackendLogs: true,
-  captureFrontendLogs: true,
-  backendLogLevel: 'debug',
-  frontendLogLevel: 'debug',
-}]],
-```
-
 ### Multiremote Testing
 
-Run multiple instances of your app:
+Name each instance to drive two copies of your app in one test, through `browser.getInstance('app1')` and `browser.getInstance('app2')`:
 
 ```typescript
-capabilities: [
-  {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe',
+capabilities: {
+  app1: {
+    capabilities: {
+      browserName: 'tauri',
+      'tauri:options': { application: './src-tauri/target/debug/my-app' },
     },
   },
-  {
-    browserName: 'tauri',
-    'tauri:options': {
-      application: './src-tauri/target/debug/my-app.exe',
+  app2: {
+    capabilities: {
+      browserName: 'tauri',
+      'tauri:options': { application: './src-tauri/target/debug/my-app' },
     },
   },
-],
+},
 ```
 
 ### CI/CD Integration

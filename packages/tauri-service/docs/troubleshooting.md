@@ -200,22 +200,9 @@ See [Plugin Setup](./plugin-setup.md) for complete installation guide.
 
 The frontend plugin didn't initialize.
 
-**Solution 1: Add Delay for Initialization**
+`browser.tauri.execute()` waits a few seconds for the plugin, then throws `Tauri plugin not available`.
 
-```typescript
-it('should have plugin', async () => {
-  // Wait for plugin to initialize
-  await browser.pause(500);
-
-  const hasPlugin = await browser.tauri.execute(() => {
-    return typeof window.wdioTauri !== 'undefined';
-  });
-
-  expect(hasPlugin).toBe(true);
-});
-```
-
-**Solution 2: Check Import Timing**
+**Solution 1: Check Import Timing**
 
 Make sure the plugin is imported **before** tests run:
 
@@ -223,15 +210,15 @@ Make sure the plugin is imported **before** tests run:
 - In your main framework entry point (main.ts, main.js)
 - Not inside an iframe or separate context
 
-**Solution 3: Verify Plugin Loaded**
+**Solution 2: Check Whether the Plugin Loads**
+
+`browser.execute` doesn't need the plugin, so use it to see whether `window.wdioTauri` ever appears:
 
 ```typescript
-it('should verify plugin is available', async () => {
-  const available = await browser.tauri.execute(() => {
-    return 'wdioTauri' in window;
+it('should load the plugin', async () => {
+  await browser.waitUntil(() => browser.execute(() => 'wdioTauri' in window), {
+    timeoutMsg: 'window.wdioTauri never appeared',
   });
-
-  expect(available).toBe(true);
 });
 ```
 
@@ -241,14 +228,11 @@ Commands aren't being mocked.
 
 **Check 1: Plugin is Available**
 
-```typescript
-const available = await browser.tauri.execute(() => {
-  return 'wdioTauri' in window;
-});
+`browser.execute` doesn't need the plugin, so use it to check the plugin loaded:
 
-if (!available) {
-  throw new Error('Plugin not available - cannot mock');
-}
+```typescript
+const available = await browser.execute(() => 'wdioTauri' in window);
+expect(available).toBe(true);
 ```
 
 **Check 2: Mock Set Up Before Call**
@@ -274,57 +258,9 @@ await mock.mockReturnValue({ id: 1 });
 
 ## Application Issues
 
-### "Application not found at path"
+### "Failed to spawn Tauri app"
 
-The Tauri app binary cannot be found.
-
-**Solution 1: Verify Binary Exists**
-
-```bash
-# Windows
-if exist "src-tauri\target\debug\my-app.exe" echo "Found"
-
-# Linux/macOS
-ls -la src-tauri/target/debug/my-app
-```
-
-**Solution 2: Build the Application**
-
-```bash
-npm run tauri build -- --debug
-```
-
-**Solution 3: Use Correct Path**
-
-Update `wdio.conf.ts`:
-
-```typescript
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      appBinaryPath: './src-tauri/target/debug/my-app.exe', // Windows
-      // or
-      appBinaryPath: './src-tauri/target/debug/my-app', // Linux/macOS
-    },
-  ],
-];
-```
-
-**Solution 4: Use Absolute Path**
-
-```typescript
-import path from 'path';
-
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      appBinaryPath: path.resolve('./src-tauri/target/debug/my-app.exe'),
-    },
-  ],
-];
-```
+The service couldn't start the binary at `appBinaryPath` or `tauri:options.application`. Build a debug binary with `npm run tauri build -- --debug`, and point the option at `src-tauri/target/debug/my-app`, or `my-app.exe` on Windows. A relative path is resolved from the directory you run `wdio` in, so use an absolute one, such as `path.resolve(...)`, if you run it from elsewhere.
 
 ### Commands Timing Out
 
@@ -348,14 +284,13 @@ const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 1
 
 **Solution 2: Wait for App to Be Ready**
 
+Wait for the element the test needs before you use it:
+
 ```typescript
 it('should wait for app', async () => {
-  // Give app time to fully initialize
-  await browser.pause(1000);
-
-  // Then run test
-  const element = await browser.$('button');
-  expect(element).toBeDefined();
+  const button = await browser.$('button');
+  await button.waitForDisplayed();
+  await button.click();
 });
 ```
 
@@ -379,28 +314,7 @@ services: [
 
 ### "Port already in use"
 
-Multiple tests are conflicting on the same port.
-
-**Solution 1: Change tauri-driver Port**
-
-```typescript
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      tauriDriverPort: 4445, // Instead of default 4444
-    },
-  ],
-];
-```
-
-**Solution 2: Auto-Assign Ports for Multiremote**
-
-```typescript
-maxInstances: 3; // Each worker gets unique port (4444, 4445, 4446)
-```
-
-**Solution 3: Kill Process Using Port**
+The `embedded` provider picks a free port itself, starting from `embeddedPort`. With the `external` provider, set `tauriDriverPort` to a free port, or stop the process that holds it:
 
 ```bash
 # Linux/macOS
@@ -556,54 +470,11 @@ npx wdio run wdio.conf.ts --logLevel debug
 
 The service's own `logLevel` option only filters `tauri-driver` output.
 
-### Check Service Status
+The service also logs through the [`debug`](https://github.com/debug-js/debug) package. Set `DEBUG` to see its internal steps, for all areas or only some:
 
-```typescript
-it('should check service', async () => {
-  const service = browser.getService('@wdio/tauri-service');
-  console.log('Service:', service);
-});
-```
-
-## Performance Issues
-
-### Tests Running Slow
-
-**Solution 1: Disable Unnecessary Log Capture**
-
-```typescript
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      captureBackendLogs: false,
-      captureFrontendLogs: false, // Logs add overhead
-    },
-  ],
-];
-```
-
-**Solution 2: Increase Log Level**
-
-```typescript
-services: [
-  [
-    '@wdio/tauri-service',
-    {
-      backendLogLevel: 'warn', // Skip debug/info logs
-      frontendLogLevel: 'warn',
-    },
-  ],
-];
-```
-
-**Solution 3: Run Tests Serially**
-
-```typescript
-// wdio.conf.ts
-export const config = {
-  maxInstances: 1, // Run one test at a time
-};
+```bash
+DEBUG=wdio-tauri-service:* npx wdio run wdio.conf.ts
+DEBUG=wdio-tauri-service:launcher npx wdio run wdio.conf.ts
 ```
 
 ## CI/CD Issues
@@ -612,9 +483,9 @@ export const config = {
 
 **Common Causes:**
 
-1. **Missing WebDriver on CI**
-   - Install WebKitWebDriver on Linux CI
-   - Download MSEdgeDriver on Windows CI
+1. **Missing driver on CI** (`external` and `crabnebula` providers only)
+   - Install WebKitWebDriver on Linux
+   - Let the service download msedgedriver on Windows, or install it yourself
 
 2. **Display Server Missing on Linux CI**
    - See [Linux Without a Display](./quick-start.md#linux-without-a-display)
@@ -622,13 +493,6 @@ export const config = {
 3. **Different Binary on CI**
    - Ensure a debug build happens before tests: `npm run tauri build -- --debug`
    - Verify binary path matches CI environment
-
-4. **Environment Variables**
-   - Set `APP_BINARY` or similar if using env-based paths:
-
-     ```bash
-     APP_BINARY="./src-tauri/target/debug/my-app" npm run test:e2e
-     ```
 
 See the [Quick Start](./quick-start.md#cicd-integration) for an example GitHub Actions workflow.
 
@@ -640,4 +504,4 @@ If you're still stuck:
 2. **Review [Usage Examples](./usage-examples.md)** for correct patterns
 3. **See [Plugin Setup](./plugin-setup.md)** for plugin requirements
 4. **Enable debug logging** to see detailed output
-5. **Open a discussion** in the [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions) or [WDIO forum](https://github.com/webdriverio/webdriverio/discussions)
+5. **Open a discussion** in [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions)

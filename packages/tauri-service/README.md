@@ -4,35 +4,28 @@
 [![Version](https://img.shields.io/npm/v/@wdio/tauri-service?color=28a745&labelColor=1a1a1a)](https://www.npmjs.com/package/@wdio/tauri-service)
 [![Downloads](https://img.shields.io/npm/dw/@wdio/tauri-service?color=6f42c1&labelColor=1a1a1a)](https://www.npmjs.com/package/@wdio/tauri-service)
 
-WebdriverIO service for testing Tauri applications on Windows, Linux, and macOS.
-
-Enables cross-platform E2E testing of Tauri apps via the extensive WebdriverIO ecosystem.
+WebdriverIO service for testing Tauri apps on Windows, Linux and macOS.
 
 ## Features
 
-- 🚗 Automatic tauri-driver installation and management
-- 🔧 Automatic Edge WebDriver management on Windows
-- 📦 Automatic Tauri binary path detection
-- 🌐 Cross-platform support (Windows, Linux, macOS)
-- 🔗 Call your app's commands from tests via `browser.tauri.execute()`
-- 🧩 Mocking support for Tauri's invoke API
-- 📊 Backend and frontend log capture
-- 🖥️ Multiremote testing support
-- 🏃 Per-worker driver spawning for parallel testing
-- 🌍 Browser mode — test the Tauri frontend in plain Chrome against a Vite dev server, no Tauri binary or driver required
+- A WebDriver server built into your app by default, so there's no driver to install
+- `browser.tauri.execute()`, to run JavaScript in the app and call its commands
+- Mocking of the app's commands
+- Backend and frontend log capture
+- Multiremote, and one app per worker for parallel runs
+- Browser mode, to test the frontend in Chrome against a Vite dev server, without building the app
+- With the `external` provider, installs tauri-driver and matches msedgedriver to the WebView2 runtime on Windows
 
 ## Installation
-
-Install the service via npm:
 
 ```bash
 npm install --save-dev @wdio/tauri-service
 ```
 
-Or with pnpm:
+The service supports the current and maintenance versions of WebdriverIO (currently v9 and v10). To use it without the test runner ([standalone mode](./docs/api-reference.md#startwdiosessioncapabilities-globaloptions)), also install `webdriverio`:
 
 ```bash
-pnpm add -D @wdio/tauri-service
+npm install --save-dev webdriverio
 ```
 
 ## Quick Start
@@ -51,7 +44,7 @@ export const config = {
     {
       browserName: 'tauri',
       'tauri:options': {
-        application: './src-tauri/target/debug/my-app.exe',
+        application: './src-tauri/target/debug/my-app', // my-app.exe on Windows
       },
     },
   ],
@@ -85,7 +78,6 @@ See [Configuration Reference](./docs/configuration.md) for all options.
 **Help & Support**
 
 - [Troubleshooting](./docs/troubleshooting.md) - Common issues and solutions
-- [Development](./docs/development.md) - Contributing guide
 
 ## Platform Support
 
@@ -108,37 +100,13 @@ Check out the E2E test fixtures in the [desktop-mobile repository](https://githu
 
 ## Support
 
-Having trouble? Here are some resources:
-
-1. **[Troubleshooting Guide](./docs/troubleshooting.md)** - Solutions for common issues
-2. **[GitHub Issues](https://github.com/webdriverio/desktop-mobile/issues)** - Bug reports and feature requests for tauri-service
-3. **[WebdriverIO Forum](https://github.com/webdriverio/webdriverio/discussions)** - General community help and discussions
+- [Troubleshooting](./docs/troubleshooting.md) covers common issues.
+- Report bugs and request features in [GitHub Issues](https://github.com/webdriverio/desktop-mobile/issues).
+- Ask questions in [GitHub Discussions](https://github.com/webdriverio/desktop-mobile/discussions).
 
 ## Contributing
 
-We welcome contributions! Please see our [Development Guide](./docs/development.md) for:
-
-- Setting up your development environment
-- Running tests
-- Code style guidelines
-- Pull request process
-
-Quick start for contributors:
-
-```bash
-# Clone and install
-git clone https://github.com/webdriverio/desktop-mobile.git
-cd desktop-mobile
-pnpm install
-
-# Make your changes
-# ...
-
-# Run tests
-pnpm test
-
-# Submit a pull request
-```
+See [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## License
 

@@ -9,7 +9,7 @@ export function getChromeOptions(options: ElectronServiceOptions, cap: Webdriver
     binary: options.appBinaryPath,
     windowTypes: ['app', 'webview'],
     ...existingOptions,
-    args: [...new Set(combinedArgs)],
+    args: combinedArgs,
   };
 }
 

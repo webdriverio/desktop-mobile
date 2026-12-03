@@ -338,6 +338,15 @@
         "target/**"
       ]
     },
+    "dioxus-e2e-app#build": {
+      "dependsOn": [
+        "@wdio/dioxus-bridge#build"
+      ],
+      "cache": false
+    },
+    "electrobun-e2e-app#build": {
+      "cache": false
+    },
     "tauri-app-example#build": {
       "dependsOn": [
         "@wdio/tauri-plugin#build:js",
