@@ -3,11 +3,10 @@
 // Two entry points for browser-side JS:
 //
 //   - `execute`: the user-facing API. Accepts a function or a raw string
-//     script. Function form serialises to source and wraps so the user's
-//     callback receives `dx = window.__WDIO_DIOXUS__` as its first arg.
-//     String form is passed through unchanged — users writing strings get
-//     the standard WDIO behaviour where the body is wrapped as
-//     `function() { ${body} }` and `arguments` is bound to the spread args.
+//     script. A function, or a string holding a function's source, is wrapped
+//     so the user's callback receives `dx = window.__WDIO_DIOXUS__` as its
+//     first arg. Other strings go to `browser.execute()` unchanged, so
+//     `arguments` holds the args.
 //
 //   - `runInterceptorScript`: calls DioxusAdapter's mock scripts, which are
 //     function literals, with `window.__WDIO_DIOXUS__` as `dx`.
@@ -16,7 +15,7 @@
 
 import { runOnEachInstance } from '@wdio/native-core';
 import type { DioxusAPIs } from '@wdio/native-types';
-import { isMultiremote } from '@wdio/native-utils';
+import { isFunctionSource, isMultiremote } from '@wdio/native-utils';
 
 // Sessions on the embedded driver, where function-form execute() results come back in the envelope.
 const embeddedBrowsers = new WeakSet<WebdriverIO.Browser>();
@@ -37,8 +36,14 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     )) as Awaited<ReturnValue>;
   }
 
+  let fnSource: string | undefined;
   if (typeof script === 'function') {
-    const fnSource = script.toString();
+    fnSource = script.toString();
+  } else if (isFunctionSource(script)) {
+    fnSource = script;
+  }
+
+  if (fnSource !== undefined) {
     // Inline the args as JSON literals rather than relying on `arguments`.
     // WDIO's exact wrapping of the string script is not contractually fixed
     // (older versions used `function() { ... }`, but modern wrappers may
@@ -71,7 +76,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     const isEmbedded = embeddedBrowsers.has(browser);
     const thenResolve = isEmbedded ? 'function(__r){resolve({__wdio_value__:__r});}' : 'resolve';
     const wrapped = `
-      const userFn = (${fnSource});
+      const userFn = (${fnSource}\n);
       const dx = window.__WDIO_DIOXUS__;
       if (!dx || typeof dx.invoke !== 'function') {
         throw new Error(
@@ -95,7 +100,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
   // driver runs them as plain IIFEs; unwrapping here would corrupt any plain
   // object result. String-form cannot distinguish undefined from null on the
   // embedded driver — use function-form if that matters.
-  const raw = await browser.execute(script, ...args);
+  const raw = await browser.execute(script as string, ...args);
   return raw as Awaited<ReturnValue>;
 }
 

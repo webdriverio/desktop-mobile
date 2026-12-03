@@ -90,7 +90,5 @@ catalogs:
     webdriverio: 10.2.0
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  - "@releasekit/notes@0.48.0"
-  - "@releasekit/publish@0.48.0"
-  - "@releasekit/release@0.48.0"
-  - "@releasekit/version@0.48.0"
+  - "@wdio/*"
+  - "@releasekit/*"
