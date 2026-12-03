@@ -36,6 +36,21 @@ describe('execute Command', () => {
     send: vi.fn().mockResolvedValue({ result: { result: { value: 6 } } }),
   } as unknown as ElectronCdpBridge;
 
+  const declaration = (index: number): string =>
+    (vi.mocked(client.send).mock.calls[index][1] as { functionDeclaration: string }).functionDeclaration;
+  const lastDeclaration = (): string => declaration(vi.mocked(client.send).mock.calls.length - 1);
+  // Runs the sent declaration as the bridge would, with the global `electron` it defines
+  const callDeclaration = (index: number, ...args: unknown[]): unknown => {
+    const scope = globalThis as { electron?: unknown };
+    const previous = scope.electron;
+    scope.electron = { tag: 'eb' };
+    try {
+      return new Function(`return (${declaration(index)})`)()(...args);
+    } finally {
+      scope.electron = previous;
+    }
+  };
+
   it('should throw an error when called with a script argument of the wrong type', async () => {
     await expect(() => execute(globalThis.browser, client, {} as string)).rejects.toThrowError(
       new Error('Expecting script to be type of "string" or "function"'),
@@ -66,9 +81,25 @@ describe('execute Command', () => {
       arguments: [{ value: 1 }, { value: 2 }, { value: 3 }],
       awaitPromise: true,
       executionContextId: 9999,
-      functionDeclaration: '(a, b, c) => a + b + c',
+      functionDeclaration: expect.any(String),
       returnByValue: true,
     });
+    expect(callDeclaration(0, 1, 2, 3)).toBe(6);
+  });
+
+  it('should strip a first parameter named electron', async () => {
+    await execute(globalThis.browser, client, (electron) => electron.app.getName());
+    expect(lastDeclaration()).toBe('() => electron.app.getName()');
+  });
+
+  it.each([
+    ['a function whose first parameter has another name', (e: { tag: string }, n: number) => e.tag + n],
+    ['a function that destructures its first parameter', ({ tag }: { tag: string }, n: number) => tag + n],
+    ['a single-parameter arrow string', 'e => e.tag + 1'],
+    ['a function source string with another parameter name', 'function (e, n) { return e.tag + n; }'],
+  ])('should pass the electron module to %s', async (_name, script) => {
+    await execute(globalThis.browser, client, script as never, 1);
+    expect(callDeclaration(0, 1)).toBe('eb1');
   });
 
   it('should execute a stringified function', async () => {
@@ -117,7 +148,7 @@ describe('execute Command', () => {
       arguments: [{ value: 1 }, { value: 2 }, { value: 3 }],
       awaitPromise: true,
       executionContextId: 9999,
-      functionDeclaration: expect.stringMatching(/function test\(a, b, c\)\s*\{\s*return a \+ b \+ c;\s*\}/),
+      functionDeclaration: expect.stringContaining('function test(_electron, a, b, c)'),
       returnByValue: true,
     });
   });
@@ -345,8 +376,7 @@ describe('parsed function cache', () => {
     const firstDecl = calls[0][1] as { functionDeclaration: string };
     const secondDecl = calls[1][1] as { functionDeclaration: string };
 
-    expect(firstDecl.functionDeclaration).toBe('(a, b) => a + b');
-    expect(secondDecl.functionDeclaration).toBe('(a, b) => a + b');
+    expect(secondDecl.functionDeclaration).toBe(firstDecl.functionDeclaration);
   });
 
   it('should clear cache when clearParsedFunctionCache is called', async () => {

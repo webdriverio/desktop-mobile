@@ -163,10 +163,17 @@ function stripElectronParameter(funcStr: string): string {
     throw new Error('Unsupported function type');
   }
 
-  // Remove first arg if it exists
-  if ('params' in funcNode && Array.isArray(funcNode.params)) {
-    funcNode.params.shift();
+  if (!('params' in funcNode) || !Array.isArray(funcNode.params) || funcNode.params.length === 0) {
+    return print(ast).code;
   }
 
-  return print(ast).code;
+  const [first] = funcNode.params;
+  if (first.type === 'Identifier' && first.name === 'electron') {
+    // The bridge defines a global `electron`, so the parameter can go
+    funcNode.params.shift();
+    return print(ast).code;
+  }
+
+  // Any other first parameter (`e`, `_electron`, `{ app }`) gets the module passed in
+  return `function () { return (${funcStr}\n)(globalThis.electron, ...arguments); }`;
 }
