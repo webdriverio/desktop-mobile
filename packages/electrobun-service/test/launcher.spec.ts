@@ -198,7 +198,18 @@ describe('ElectrobunLaunchService', () => {
       await launcher.onPrepare(baseConfig, caps);
 
       expect(caps[0].browserName).toBe('chrome');
+      expect((caps[0] as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBeUndefined();
       expect(vi.mocked(resolveElectrobunApp)).not.toHaveBeenCalled();
+    });
+
+    it('should not set wdio:enforceWebDriverClassic in browser mode', async () => {
+      mockPlatform('win32');
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: 'http://localhost:3000' });
+      const caps: ElectrobunCapabilities[] = [{ browserName: 'electrobun' }];
+
+      await launcher.onPrepare(baseConfig, caps);
+
+      expect((caps[0] as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBeUndefined();
     });
   });
 
@@ -270,6 +281,44 @@ describe('ElectrobunLaunchService', () => {
       expect((cap as { browserName?: string }).browserName).toBe('MicrosoftEdge');
       // Pinned to the detected runtime version (mocked), not WDIO's Edge-browser auto-match.
       expect((cap as { browserVersion?: string }).browserVersion).toBe('148.0.3967.83');
+      expect((cap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+    });
+
+    it('should enforce classic WebDriver in native mode on macOS CEF and preserve explicit user values across platforms', async () => {
+      const macCap: ElectrobunCapabilities = { browserName: 'electrobun' };
+      await makeLauncher({ appBinaryPath: '/apps/Demo.app' }).onPrepare(baseConfig, [macCap]);
+      expect((macCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+
+      const macExplicit: ElectrobunCapabilities = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      await makeLauncher({ appBinaryPath: '/apps/Demo.app' }).onPrepare(baseConfig, [macExplicit]);
+      expect((macExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      mockPlatform('win32');
+      vi.mocked(resolveElectrobunApp).mockReturnValueOnce({
+        binaryPath: 'C:/apps/Demo/bin/launcher.exe',
+        bundlePath: 'C:/apps/Demo',
+        resourcesDir: 'C:/apps/Demo/Resources',
+        buildJsonPath: 'C:/apps/Demo/Resources/build.json',
+        renderer: 'native',
+      });
+      const winExplicit = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      await makeLauncher({ appBinaryPath: 'C:/apps/Demo/bin/launcher.exe' }).onPrepare(baseConfig, [winExplicit]);
+      expect((winExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      mockPlatform('linux');
+      vi.mocked(resolveElectrobunApp).mockReturnValueOnce(linuxNativeApp);
+      const linuxExplicit = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      await makeLauncher({ appBinaryPath: '/apps/Demo/bin/launcher' }).onPrepare(baseConfig, [linuxExplicit]);
+      expect((linuxExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
     });
 
     it('should NOT override a user-set browserVersion on the WebView2 path (??= preserves it)', async () => {

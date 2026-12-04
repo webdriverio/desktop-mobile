@@ -29,7 +29,6 @@ if (!existsSync(appBinaryPath)) {
 
 type DioxusCapability = {
   browserName?: 'dioxus';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'dioxus:options': { application: string; args?: string[] };
   'wdio:dioxusServiceOptions': {
     appBinaryPath: string;
@@ -45,7 +44,6 @@ type DioxusCapability = {
 const capabilities: DioxusCapability[] = [
   {
     browserName: 'dioxus',
-    'wdio:enforceWebDriverClassic': true,
     'dioxus:options': { application: appBinaryPath },
     'wdio:dioxusServiceOptions': {
       appBinaryPath,

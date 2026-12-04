@@ -31,8 +31,6 @@ export const config = {
       // macOS: the Chromium major of the CEF your Electrobun version bundles, which Chromedriver has to match.
       // Leave it out on Windows, where the launcher matches msedgedriver to the WebView2 runtime.
       browserVersion: '156',
-      // Windows: set this until the launcher does (#1171).
-      // 'wdio:enforceWebDriverClassic': true,
       'wdio:electrobunServiceOptions': {
         // macOS: the .app bundle. Windows and Linux: the build's bin/launcher.exe or bin/launcher.
         appBinaryPath: '/path/to/build/<env>/MyApp.app',

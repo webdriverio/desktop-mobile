@@ -681,6 +681,8 @@ export default class TauriLaunchService {
       // Remove browserName from capabilities before session creation
       // tauri-driver doesn't need it and will reject it during capability matching
       delete (cap as { browserName?: string }).browserName;
+      // Enforce classic WebDriver in native mode while respecting an explicit user setting.
+      (cap as Record<string, unknown>)['wdio:enforceWebDriverClassic'] ??= true;
 
       // Resolve the Tauri app binary path. Precedence:
       //   1. tauri:options.application (capability-level)
@@ -788,6 +790,7 @@ export default class TauriLaunchService {
     for (const cap of capsList) {
       // Ensure browserName is removed before sending to tauri-driver
       delete (cap as { browserName?: string }).browserName;
+      (cap as Record<string, unknown>)['wdio:enforceWebDriverClassic'] ??= true;
     }
 
     if (process.platform === 'linux') {

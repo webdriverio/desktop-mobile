@@ -48,6 +48,7 @@ describe('DioxusLaunchService — browser mode', () => {
     await launcher.onPrepare(baseConfig, caps);
     expect(caps[0].browserName).toBe('chrome');
     expect(caps[0]['dioxus:options']).toBeUndefined();
+    expect(caps[0]['wdio:enforceWebDriverClassic']).toBeUndefined();
   });
 
   it('should report browser mode only once a browser-mode onPrepare succeeds', async () => {

@@ -102,6 +102,7 @@ describe('TauriLaunchService — browser mode', () => {
       await launcher.onPrepare({} as any, caps);
       expect(caps[0].browserName).toBe('chrome');
       expect(caps[0]['tauri:options']).toBeUndefined();
+      expect(caps[0]['wdio:enforceWebDriverClassic']).toBeUndefined();
     });
 
     it('should report browser mode only once a browser-mode onPrepare succeeds', async () => {
