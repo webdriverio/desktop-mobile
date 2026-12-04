@@ -98,8 +98,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.electrobun.execute argument', index)).join(', ');
 }
 
-function wrapStringScript(script: string): string {
-  return `(async function () { ${wrapStringScriptBody(script)}})()`;
+function wrapStringScript(script: string, args: unknown[]): string {
+  return `(async function () { ${wrapStringScriptBody(script)}})(${inlineArgs(args)})`;
 }
 
 /**
@@ -185,8 +185,8 @@ async function withElementReferences(
  *
  * A function, or a string holding a function's source, is called with
  * `window.__WDIO_ELECTROBUN__` (or `{}`) and the inlined args. Any other string
- * runs through `wrapStringScript`, so an expression or a statement body returns
- * its value.
+ * runs through `wrapStringScript` with the inlined args bound to `arguments`, so
+ * an expression or a statement body returns its value.
  */
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -209,7 +209,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
           const eb = window.__WDIO_ELECTROBUN__ || {};
           return await userFn(eb, ${inlineArgs(args)});
         })()`
-      : wrapStringScript(script as string);
+      : wrapStringScript(script as string, args);
   // The helper goes after the user's code, so line numbers in the user's errors still match their script
   const expression = `(async () => { return __wdioStashNodes(await ${run}, ${sourceLiteral(stash)}, ${sourceLiteral(mark)});
 ${STASH_NODES_JS}
