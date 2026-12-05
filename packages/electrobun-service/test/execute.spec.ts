@@ -49,6 +49,46 @@ describe('execute', () => {
     expect(send.mock.calls[0][1].expression).toContain('await (async function () { return 42\n})()');
   });
 
+  it('should pass positional arguments as `arguments` to non-function string scripts', async () => {
+    const win: FakeWindow = {};
+
+    expect(await execute(pageBridge(win).bridge, noNodes, 'return arguments[0]', 5)).toBe(5);
+    expect(await execute(pageBridge(win).bridge, noNodes, 'return arguments[0] + arguments[1]', 2, 3)).toBe(5);
+    expect(await execute(pageBridge(win).bridge, noNodes, 'arguments[0] * 2', 5)).toBe(10);
+    expect(
+      await execute(
+        pageBridge(win).bridge,
+        noNodes,
+        'return [arguments.length, arguments[0] === undefined, arguments[1].key]',
+        undefined,
+        { key: 'ok' },
+      ),
+    ).toEqual([2, true, 'ok']);
+  });
+
+  it('should isolate string script arguments from the Linux W3C eval bridge wrapper', async () => {
+    const win: FakeWindow = {};
+    const poster = (script: string) =>
+      new Promise<{ value: unknown }>((resolve) => {
+        new Function('window', script)(win, (value: unknown) => resolve({ value: JSON.parse(JSON.stringify(value)) }));
+      });
+    const bridge = new WebDriverEvalBridge(poster) as unknown as CdpBridge;
+
+    expect(await execute(bridge, noNodes, 'return [arguments.length, arguments[0]]', 5)).toEqual([1, 5]);
+    expect(await execute(bridge, noNodes, 'return arguments.length')).toBe(0);
+  });
+
+  it('should reject non-JSON-serialisable positional arguments on string scripts', async () => {
+    const { bridge, send } = makeBridge({ result: { value: undefined } });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+
+    await expect(execute(bridge, noNodes, 'return arguments[0]', circular)).rejects.toThrow(/not JSON-serialisable/);
+    await expect(execute(bridge, noNodes, 'return arguments[0]', () => 1)).rejects.toThrow(/not JSON-serialisable/);
+    await expect(execute(bridge, noNodes, 'return arguments[0]', Symbol('s'))).rejects.toThrow(/not JSON-serialisable/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('should return the value of a string script with comments or leading newlines', async () => {
     const win: FakeWindow = { title: 'My App' };
 
