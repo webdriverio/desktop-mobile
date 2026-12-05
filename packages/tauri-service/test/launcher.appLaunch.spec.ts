@@ -525,6 +525,22 @@ describe('app env', () => {
       expect((cnCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
     });
 
+    it('should set the flag on each multiremote capability rather than its containing object', async () => {
+      const browserA = appCap();
+      const browserB = appCap();
+      const capabilities = {
+        browserA: { capabilities: browserA },
+        browserB: { capabilities: browserB },
+      };
+      const launcher = createLauncher({ driverProvider: 'external' });
+
+      await launcher.onWorkerStart('0-0', capabilities);
+
+      expect((browserA as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect((browserB as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect(capabilities).not.toHaveProperty('wdio:enforceWebDriverClassic');
+    });
+
     it('should preserve a user-set wdio:enforceWebDriverClassic value in onPrepare and onWorkerStart', async () => {
       const explicitCap = {
         ...appCap(),

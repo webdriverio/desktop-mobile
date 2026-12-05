@@ -758,7 +758,7 @@ export default class TauriLaunchService {
     } else {
       const maybeMultiRemote = caps as Record<string, { capabilities?: TauriCapabilities }>;
       const entries = Object.entries(maybeMultiRemote);
-      const isMultiRemote = entries.every((entry) => entry && typeof entry === 'object' && 'capabilities' in entry);
+      const isMultiRemote = entries.every(([, value]) => value && typeof value === 'object' && 'capabilities' in value);
 
       if (isMultiRemote) {
         for (const [, value] of entries) {
