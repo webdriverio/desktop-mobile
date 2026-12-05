@@ -28,8 +28,8 @@
   },
   "packages/dioxus-service": {
     "name": "@wdio/dioxus-service",
-    "version": "2.0.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
+    "version": "2.0.0-next.2",
+    "at": "a25355d052f65cd917d228815563c6d1df055b5a",
     "lastStable": {
       "version": "1.1.0",
       "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
@@ -46,8 +46,8 @@
   },
   "packages/electrobun-service": {
     "name": "@wdio/electrobun-service",
-    "version": "0.4.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
+    "version": "0.4.0-next.2",
+    "at": "a25355d052f65cd917d228815563c6d1df055b5a",
     "lastStable": {
       "version": "0.3.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
@@ -146,8 +146,8 @@
   },
   "packages/tauri-service": {
     "name": "@wdio/tauri-service",
-    "version": "2.0.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
+    "version": "2.0.0-next.2",
+    "at": "a25355d052f65cd917d228815563c6d1df055b5a",
     "lastStable": {
       "version": "1.5.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
