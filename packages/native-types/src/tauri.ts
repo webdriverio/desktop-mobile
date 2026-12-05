@@ -29,6 +29,7 @@ export interface TauriAPIs {
     invoke<T = unknown>(
       command: string,
       args?: Record<string, unknown> | number[] | ArrayBuffer | Uint8Array,
+      options?: { headers?: Headers | Record<string, string> | [string, string][] },
     ): Promise<T>;
   };
 }
