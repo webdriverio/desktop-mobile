@@ -1,8 +1,6 @@
 # Migration Guide: v1 → v2
 
-What changes when you upgrade from v1 to v2, and what to do about it.
-
-v2 covers `@wdio/dioxus-service`, `@wdio/dioxus-bridge` and the `wdio-dioxus`, `wdio-dioxus-bridge` and `wdio-dioxus-embedded-driver` crates. Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome via chromedriver.
+What changes when you upgrade from v1 to v2, and what to do about it.  Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome via chromedriver.
 
 ## What's New in v2
 
@@ -81,21 +79,6 @@ config = config.with_on_window(|window, dom| {
 
 See [Apps With Their Own Window Callback](../app-setup.md#apps-with-their-own-window-callback).
 
-#### `ActionState::pressed_keys` is a method
-
-In `wdio-dioxus-embedded-driver`'s Rust API, `ActionState::pressed_keys` is a method that returns the held keys in press order, where it was a public `HashSet` field. `press_key` and `release_key` change them. Apps that only call `install` don't notice.
-
-**Before (v1):**
-
-```rust
-let held = &state.pressed_keys;
-```
-
-**After (v2):**
-
-```rust
-let held: Vec<&String> = state.pressed_keys().collect();
-```
 
 ### Configuration and options
 
