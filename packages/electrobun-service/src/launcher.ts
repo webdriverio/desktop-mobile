@@ -207,16 +207,17 @@ export default class ElectrobunLaunchService extends BaseLauncher {
         verifyCefRenderer(app);
       }
       this.resolvedApps.push(app);
+      const capRecord = cap as Record<string, unknown>;
+      // Enforce classic WebDriver in native mode: BiDi resets WebView2 to about:blank,
+      // and WebKitWebDriver does not support BiDi. Preserve explicit user settings.
+      capRecord['wdio:enforceWebDriverClassic'] ??= true;
       if (transport === 'webkitgtk') {
         // W3C static caps (hostname/port are set per worker in onWorkerStart):
         //  - delete browserName (else WDIO tries to provision a Chromium driver);
-        //  - enforce classic; WebKitWebDriver has no BiDi, so skip the failing BiDi handshake;
         //  - browserOptions.binary & `--automation`: WebKitWebDriver launches the app, and the
         //    flag makes electrobun opt the webview into automation.
-        const w3cCap = cap as Record<string, unknown>;
-        delete w3cCap.browserName;
-        w3cCap['wdio:enforceWebDriverClassic'] = true;
-        w3cCap['webkitgtk:browserOptions'] = {
+        delete capRecord.browserName;
+        capRecord['webkitgtk:browserOptions'] = {
           binary: app.binaryPath,
           args: ['--automation', ...(instanceOptions.appArgs ?? [])],
         };
