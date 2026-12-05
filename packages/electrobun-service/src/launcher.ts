@@ -208,8 +208,8 @@ export default class ElectrobunLaunchService extends BaseLauncher {
       }
       this.resolvedApps.push(app);
       const capRecord = cap as Record<string, unknown>;
-      // Enforce classic WebDriver in native mode: BiDi resets WebView2 to about:blank and is
-      // unsupported by WebKitWebDriver, while keeping any explicit user setting.
+      // Enforce classic WebDriver in native mode: BiDi resets WebView2 to about:blank,
+      // and WebKitWebDriver does not support BiDi. Preserve explicit user settings.
       capRecord['wdio:enforceWebDriverClassic'] ??= true;
       if (transport === 'webkitgtk') {
         // W3C static caps (hostname/port are set per worker in onWorkerStart):
