@@ -2,7 +2,7 @@
 
 What changes when you upgrade from v1 to v2, and what to do about it.
 
-v2 covers `@wdio/dioxus-service`, `@wdio/dioxus-bridge` and the `wdio-dioxus`, `wdio-dioxus-bridge` and `wdio-dioxus-embedded-driver` crates. Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome through chromedriver.
+v2 covers `@wdio/dioxus-service`, `@wdio/dioxus-bridge` and the `wdio-dioxus`, `wdio-dioxus-bridge` and `wdio-dioxus-embedded-driver` crates. Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome via chromedriver.
 
 ## What's New in v2
 
@@ -12,35 +12,33 @@ For the full list of changes, see the [v2.0.0 release notes](../release-notes/v2
 
 v2 runs on WebdriverIO v10 as well as v9. Moving to v10 is optional. If you do, follow WebdriverIO's [v9 → v10 migration guide](https://webdriver.io/docs/v10-migration) for the changes in your own tests, such as strict `$`, the removed `multiremotebrowser` global and `executeAsync`, and Mocha 12.
 
-On Linux, the v10 testrunner starts a display server itself, Weston if it's installed and Xvfb otherwise, so no `xvfb-run` wrapper is needed. The service is tested on both and needs no setting. An app with X11-only dependencies sets `displayServer: 'xvfb'`. Local runs on a Linux desktop now show the app instead of a hidden Xvfb. On WebdriverIO v9, keep wrapping the run in `xvfb-run`. See [Linux Without a Display](../quick-start.md#linux-without-a-display).
+On Linux, the v10 testrunner starts a display server itself (Weston if it's installed and Xvfb otherwise), so no `xvfb-run` wrapper is needed.  If you are using WebdriverIO v9, keep wrapping your test runs with `xvfb-run`. See [Linux Without a Display](../quick-start.md#linux-without-a-display).
 
 ## Breaking Changes
 
 ### Requirements
 
-#### WebdriverIO 9.33.0+
+#### WebdriverIO
 
-v2 needs WebdriverIO 9.33.0+ on v9, or 10.2.0+ on v10 (`^9.33.0 || ^10.2.0`), the first releases with the Node.js floors below.
+v2 needs WebdriverIO 10.2.0+ on v10, or 9.33.0+ on v9.
 
 #### Node.js
 
-v2 needs Node.js 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+). Node.js 23.x and 25.x aren't supported. Older versions trust the compromised eMudhra intermediate CAs. They match WebdriverIO 10's range: the services follow WebdriverIO's Node.js support. WebdriverIO 9 also allows Node.js 18 and 20, so a v9 project on either needs to move to 22, 24 or 26. This applies to both npm packages, `@wdio/dioxus-bridge` included.
+v2 needs Node.js 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+). Node.js 23.x and 25.x aren't supported. This matches WebdriverIO 10's Node.js support.
 
 #### WebdriverIO packages are optional peers
 
-`webdriverio` and `@wdio/types` are now optional peers, where the service used to bring its own copies. They need WebdriverIO 9.33.0+ or 10.2.0+.
+The service used to bring its own copies of `webdriverio` and `@wdio/types` but they are now optional peers.
 
-- **Testrunner mode:** nothing new to install. `@wdio/cli` and `@wdio/local-runner` provide them, and the service uses those copies.
-- **Standalone mode** (no testrunner): install `webdriverio` next to the service. The service's own dependencies used to bring it.
-- **pnpm with hoisting turned off, or Yarn Plug'n'Play:** these don't let a package see what it hasn't declared, so list `webdriverio` and `@wdio/types` as direct dependencies, even in testrunner mode.
-
-They're optional rather than required because npm and pnpm install a missing required peer at the newest version in range, so a project even one release behind got a second copy of each package.
+- **Testrunner mode:** nothing new to install.
+- **Standalone mode** (no testrunner): install `webdriverio` next to the service.
+- **pnpm with hoisting turned off, or Yarn Plug'n'Play:** list `webdriverio` and `@wdio/types` as direct dependencies, even in testrunner mode.
 
 ### Rust crates
 
 #### Update the crates together
 
-`wdio-dioxus`, `wdio-dioxus-bridge` and `wdio-dioxus-embedded-driver` 2.0 require 2.x of each other: the embedded driver calls bridge code that 1.x doesn't have. Update all of them, and `@wdio/dioxus-service`, at once.
+`wdio-dioxus`, `wdio-dioxus-bridge` and `wdio-dioxus-embedded-driver` 2.0 all need to be updated together, alongside `@wdio/dioxus-service`.
 
 **Before (v1):**
 
@@ -56,30 +54,12 @@ wdio-dioxus = "1"
 wdio-dioxus = "2"
 ```
 
-`wdio-dioxus` brings the bridge and the embedded driver, so apps that depend on it need no other entry. If your app depends on `wdio-dioxus-embedded-driver` or `wdio-dioxus-bridge` directly, raise those to `"2"` too, or replace them with `wdio-dioxus = "2"`. Then run `cargo update` so the lockfile holds no 1.x copy.
+`wdio-dioxus` brings the bridge and the embedded driver, so apps that depend on it need no other entry. If your app depends on `wdio-dioxus-embedded-driver` or `wdio-dioxus-bridge` directly, replace them with `wdio-dioxus = "2"`. Then run `cargo update` so the lockfile holds no 1.x copy.
 
-#### `with-bridge` feature removed
-
-`wdio-dioxus-bridge`'s `with-bridge` feature is gone. It never did anything. A manifest that enables it fails to resolve until you delete the entry.
-
-**Before (v1):**
-
-```toml
-[dependencies.wdio-dioxus-bridge]
-version = "1"
-features = ["with-bridge"]
-```
-
-**After (v2):**
-
-```toml
-[dependencies.wdio-dioxus-bridge]
-version = "2"
-```
 
 #### Apps with their own window callback
 
-On Windows, the embedded driver needs WebView2's focus emulation (see [Focus on Windows](#focus-on-windows)), which the bridge turns on from its `with_on_window` callback. Dioxus keeps one callback, so an app that sets its own replaces the bridge's. If yours calls `window_state::register_window` from it, call `wdio_dioxus::on_window` instead, or `wdio_dioxus_bridge::on_window` if you don't use `wdio-dioxus`. Otherwise the app gets no focus emulation.
+On Windows, the embedded driver needs WebView2's focus emulation (see [Focus on Windows](#focus-on-windows)). If your app calls `window_state::register_window` from the bridge, call `wdio_dioxus::on_window` instead. Otherwise the app gets no focus emulation.
 
 **Before (v1):**
 
@@ -99,7 +79,7 @@ config = config.with_on_window(|window, dom| {
 });
 ```
 
-Apps that already call `wdio_dioxus::on_window` need no change. See [Apps With Their Own Window Callback](../app-setup.md#apps-with-their-own-window-callback).
+See [Apps With Their Own Window Callback](../app-setup.md#apps-with-their-own-window-callback).
 
 #### `ActionState::pressed_keys` is a method
 
