@@ -48,6 +48,14 @@ describe('DioxusLaunchService — browser mode', () => {
     await launcher.onPrepare(baseConfig, caps);
     expect(caps[0].browserName).toBe('chrome');
     expect(caps[0]['dioxus:options']).toBeUndefined();
+  });
+
+  it('does not enforce classic WebDriver in browser mode', async () => {
+    const launcher = createLauncher();
+    const caps: any[] = [{ 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } }];
+
+    await launcher.onPrepare(baseConfig, caps);
+
     expect(caps[0]['wdio:enforceWebDriverClassic']).toBeUndefined();
   });
 

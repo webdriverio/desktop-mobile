@@ -102,6 +102,14 @@ describe('TauriLaunchService — browser mode', () => {
       await launcher.onPrepare({} as any, caps);
       expect(caps[0].browserName).toBe('chrome');
       expect(caps[0]['tauri:options']).toBeUndefined();
+    });
+
+    it('does not enforce classic WebDriver in browser mode', async () => {
+      const launcher = createLauncher();
+      const caps: any[] = [{ 'wdio:tauriServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } }];
+
+      await launcher.onPrepare({} as any, caps);
+
       expect(caps[0]['wdio:enforceWebDriverClassic']).toBeUndefined();
     });
 
