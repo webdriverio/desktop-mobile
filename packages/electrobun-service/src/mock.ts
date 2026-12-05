@@ -21,8 +21,8 @@
 import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { fn as vitestFn } from '@wdio/native-spy';
 import { parseCallData } from '@wdio/native-spy/interceptor';
-import type { AbstractFn, ElectrobunMock } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import type { AbstractFn, ElectrobunAPIs, ElectrobunMock } from '@wdio/native-types';
+import { createLogger, runThenSync } from '@wdio/native-utils';
 
 import { evaluateInActiveTarget, jsonLiteral } from './commands/execute.js';
 import { SERVICE_NAME } from './constants.js';
@@ -35,6 +35,7 @@ import {
   buildReturnThisScript,
   buildSetImplementationScript,
   buildSetValueScript,
+  buildWithImplementationScript,
 } from './innerRecorder.js';
 import type { ElectrobunMockStore } from './mockStore.js';
 import type { InnerMockSetterMethod } from './mockTypes.js';
@@ -42,27 +43,28 @@ import type { InnerMockSetterMethod } from './mockTypes.js';
 const log = createLogger(SERVICE_NAME, 'mock');
 
 /**
- * Source text of a user implementation function, for evaluation in the page.
+ * Source text of a user function, for evaluation in the page.
  * Native and bound functions stringify to `{ [native code] }`, which would land
  * in the page as a SyntaxError — reject them up front with an actionable message.
  */
-function implSource(implFn: AbstractFn, target: string): string {
-  const source = implFn.toString();
+function fnSource(fn: (...args: never[]) => unknown, target: string, label = 'mockImplementation'): string {
+  const source = fn.toString();
   if (/\{\s*\[native code\]\s*\}/.test(source)) {
     throw new Error(
-      `browser.electrobun.mock("${target}"): mockImplementation requires a function with serialisable source — ` +
+      `browser.electrobun.mock("${target}"): ${label} requires a function with serialisable source — ` +
         'native or bound functions stringify to "[native code]" and cannot be evaluated in the webview',
     );
   }
   // Parse-check with the page-side wrapping `(${source})` (see
-  // buildSetImplementationScript): method shorthands (`{ fetch(x) { … } }.fetch`)
-  // stringify without the `function` keyword and would otherwise only fail in the
-  // webview as an opaque SyntaxError. new Function compiles without executing.
+  // buildSetImplementationScript / buildWithImplementationScript): method shorthands
+  // (`{ fetch(x) { … } }.fetch`) stringify without the `function` keyword and would
+  // otherwise only fail in the webview as an opaque SyntaxError. new Function compiles
+  // without executing.
   try {
     new Function(`return (${source});`);
   } catch {
     throw new Error(
-      `browser.electrobun.mock("${target}"): mockImplementation source is not a valid expression — ` +
+      `browser.electrobun.mock("${target}"): ${label} source is not a valid expression — ` +
         'method shorthands lose the `function` keyword when stringified; pass a function expression or arrow function',
     );
   }
@@ -150,7 +152,7 @@ export async function createMock(
   mock.mockImplementation = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, implSource(implFn, target)),
+      buildSetImplementationScript(target, fnSource(implFn, target)),
       mockContext,
     );
     return mock;
@@ -159,7 +161,7 @@ export async function createMock(
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, implSource(implFn, target), true),
+      buildSetImplementationScript(target, fnSource(implFn, target), true),
       mockContext,
     );
     return mock;
@@ -175,6 +177,18 @@ export async function createMock(
   mock.mockReturnThis = async () => {
     await evaluateInActiveTarget<void>(bridge, buildReturnThisScript(target), mockContext);
     return mock;
+  };
+
+  mock.withImplementation = async <ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (eb: ElectrobunAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>> => {
+    const script = buildWithImplementationScript(
+      target,
+      fnSource(implFn, target, 'withImplementation'),
+      fnSource(callbackFn, target, 'withImplementation callback'),
+    );
+    return runThenSync(mock, () => evaluateInActiveTarget<Awaited<ReturnValue>>(bridge, script, mockContext));
   };
 
   const resetOuter = () => {
