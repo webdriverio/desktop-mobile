@@ -153,6 +153,8 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
+In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. That keeps `restoreMocks: true` working across tests without subsequent calls throwing "unmocked command".
+
 ```ts
 await mockReadFile.mockRestore();
 ```
@@ -186,7 +188,7 @@ describe('File panel', () => {
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Existing mock handles remain valid as JS objects, but their browser-side entries are gone. To recover, call `mockRestore()` first and then `mock(command)` to re-create the browser-side entry.
+`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Existing mock handles remain valid as JS objects, but their browser-side entries are gone. Call `browser.dioxus.mock(command)` again after navigation to re-register the browser-side entry.
 
 ## Limitations
 
@@ -242,7 +244,7 @@ Your renderer called `invoke(command)` before a mock was registered. Call `brows
 
 ### `"unmocked Dioxus command in browser mode"` error after navigation
 
-The browser-side entry was wiped by navigation. Call `mock.mockRestore()` first to delete the worker-side entry, then `browser.dioxus.mock(command)` to re-create both sides.
+The browser-side entry was wiped by navigation. Call `browser.dioxus.mock(command)` again to re-register it, and set its implementation again.
 
 ### "Dev server not reachable at …"
 

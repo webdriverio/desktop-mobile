@@ -1,10 +1,12 @@
 import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
+import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriMock } from '@wdio/native-types';
 import { createLogger, isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
-import { createMock } from '../mock.js';
+import { createMock, isBrowserMode } from '../mock.js';
 import mockStore from '../mockStore.js';
 
 const log = createLogger('tauri-service', 'mock');
+const interceptor = createIpcInterceptor('tauri');
 
 interface TauriServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
@@ -63,7 +65,18 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
   }
 
   try {
-    await mockStore.getMock(browserContext, `tauri.${command}`).mockReset();
+    const existing = mockStore.getMock(browserContext, `tauri.${command}`);
+    if (isBrowserMode(browserContext)) {
+      const isLive = Boolean(
+        await browserContext.execute(
+          `return !!(window.__wdio_mocks__ && typeof window.__wdio_mocks__[${JSON.stringify(command)}] === 'function')`,
+        ),
+      );
+      if (!isLive) {
+        await browserContext.execute(`return (${interceptor.buildRegistrationScript(command)})()`);
+      }
+    }
+    await existing.mockReset();
     // If the mock's window has closed, mockReset drops it from the store, so this throws and the catch
     // makes a fresh mock.
     return mockStore.getMock(browserContext, `tauri.${command}`);
@@ -182,6 +195,9 @@ function resetMocksInApp(browser: WebdriverIO.Browser, commandPrefix: string): P
 }
 
 function restoreMocksInApp(browser: WebdriverIO.Browser, commandPrefix: string): Promise<unknown> {
+  if (isBrowserMode(browser)) {
+    return resetMocksInApp(browser, commandPrefix);
+  }
   return browser.execute<void, [string]>((prefix) => {
     // @ts-expect-error - window exists in browser context
     const app = window as InAppMocks;

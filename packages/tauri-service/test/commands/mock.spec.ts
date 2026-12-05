@@ -5,9 +5,13 @@ import { createMock } from '../../src/mock.js';
 import mockStore from '../../src/mockStore.js';
 import { createFakeMultiremote } from './multiremoteFakes.js';
 
-vi.mock('../../src/mock.js', () => ({
-  createMock: vi.fn(),
-}));
+vi.mock('../../src/mock.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/mock.js')>();
+  return {
+    ...actual,
+    createMock: vi.fn(),
+  };
+});
 
 afterEach(() => {
   mockStore.clear();
@@ -47,6 +51,25 @@ describe('mock Command', () => {
 
     const retrievedMock = await mock.call({ browser: browserWithTauri }, 'get_platform_info');
     expect(retrievedMock.mockReset).toHaveBeenCalled();
+  });
+
+  it('should re-register an existing browser-mode mock when navigation wiped window.__wdio_mocks__', async () => {
+    const execute = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(undefined);
+    const browserModeBrowser = {
+      isMultiremote: false,
+      __wdioBrowserMode__: true,
+      execute,
+      tauri: { execute: vi.fn() },
+    } as unknown as WebdriverIO.Browser;
+    mockStore.setMock(browserModeBrowser, mockedCommand);
+
+    const retrievedMock = await mock.call({ browser: browserModeBrowser }, 'get_platform_info');
+
+    expect(retrievedMock).toBe(mockedCommand);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
+    expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it('should make a fresh mock when the existing mock is dropped as its window has closed', async () => {

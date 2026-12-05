@@ -192,27 +192,28 @@ describe('browser mode — mock lifecycle', () => {
     expect(mock.mock.calls[0]).toEqual([{ path: '/some/file' }]);
   });
 
-  it('should drop the inner mock entry and the store entry on mockRestore()', async () => {
+  it('should reset the inner mock and keep it registered in the store on mockRestore()', async () => {
     const mock = await dioxusApi().mock('read_file');
     expect(dioxusApi().isMockFunction('read_file')).toBe(true);
+    browser.execute.mockClear();
 
     await mock.mockRestore();
 
+    const resetCall = browser.execute.mock.calls.find((c) => typeof c[0] === 'string' && c[0].includes('mockReset'));
     const unregistration = browser.execute.mock.calls.find(
       (c) => typeof c[0] === 'string' && c[0].includes('delete window.__wdio_mocks__["read_file"]'),
     );
-    expect(unregistration).toBeDefined();
-    expect(dioxusApi().isMockFunction('read_file')).toBe(false);
+    expect(resetCall).toBeDefined();
+    expect(unregistration).toBeUndefined();
+    expect(dioxusApi().isMockFunction('read_file')).toBe(true);
+    expect(mockStore.getMock(browser as unknown as WebdriverIO.Browser, 'dioxus.read_file')).toBe(mock);
   });
 
-  it('should recover a mock after navigation via mockRestore() then mock()', async () => {
-    const mock = await dioxusApi().mock('read_file');
+  it('should recover a mock after navigation by calling mock() again', async () => {
+    await dioxusApi().mock('read_file');
 
-    // A navigation wipes window.__wdio_mocks__; the browser-side entry is gone
-    // even though the JS handle is still valid. Restore drops the store entry,
-    // then mock() re-creates both sides.
+    // A navigation wipes window.__wdio_mocks__; calling mock() re-registers it in the page.
     await browser.url(`${DEV_SERVER}/page2`);
-    await mock.mockRestore();
 
     browser.execute.mockClear();
     const recovered = await dioxusApi().mock('read_file');
@@ -278,7 +279,7 @@ describe('browser mode — multiremote mocks', () => {
     ]);
   });
 
-  it("should keep the other instance's mock when one mock restores", async () => {
+  it("should keep both instances' mocks registered when one mock restores", async () => {
     await setUp();
     const mockA = await dioxusOf('browserA').mock('greet');
     const mockB = await dioxusOf('browserB').mock('greet');
@@ -286,30 +287,38 @@ describe('browser mode — multiremote mocks', () => {
 
     await mockA.mockRestore();
 
+    expect(ranInApp('browserA', interceptor.buildInnerInvocationScript('greet', 'mockReset'))).toBe(true);
     expect(instance('browserB').execute).not.toHaveBeenCalled();
+    expect(dioxusOf('browserA').isMockFunction('greet')).toBe(true);
     expect(dioxusOf('browserB').isMockFunction('greet')).toBe(true);
-    expect(mockStore.getAllMocks()).toEqual([['dioxus.greet', mockB]]);
+    expect(mockStore.getAllMocks()).toEqual([
+      ['dioxus.greet', mockA],
+      ['dioxus.greet', mockB],
+    ]);
   });
 
   it("should leave the other instance's mocks alone when one instance restores", async () => {
     await setUp();
-    await dioxusOf('browserA').mock('greet');
+    const mockA = await dioxusOf('browserA').mock('greet');
     const mockB = await dioxusOf('browserB').mock('greet');
     clearExecuteCalls();
 
     await dioxusOf('browserA').restoreAllMocks();
 
-    expect(ranInApp('browserA', interceptor.buildUnregistrationScript('greet'))).toBe(true);
+    expect(ranInApp('browserA', interceptor.buildInnerInvocationScript('greet', 'mockReset'))).toBe(true);
     expect(instance('browserB').execute).not.toHaveBeenCalled();
-    expect(mockStore.getAllMocks()).toEqual([['dioxus.greet', mockB]]);
-    expect(dioxusOf('browserA').isMockFunction('greet')).toBe(false);
+    expect(mockStore.getAllMocks()).toEqual([
+      ['dioxus.greet', mockA],
+      ['dioxus.greet', mockB],
+    ]);
+    expect(dioxusOf('browserA').isMockFunction('greet')).toBe(true);
     expect(dioxusOf('browserB').isMockFunction('greet')).toBe(true);
   });
 
   it.each([
     { option: 'clearMocks', script: interceptor.buildInnerInvocationScript('greet', 'mockClear'), kept: true },
     { option: 'resetMocks', script: interceptor.buildInnerInvocationScript('greet', 'mockReset'), kept: true },
-    { option: 'restoreMocks', script: interceptor.buildUnregistrationScript('greet'), kept: false },
+    { option: 'restoreMocks', script: interceptor.buildInnerInvocationScript('greet', 'mockReset'), kept: true },
   ] as const)("should apply $option to every instance's mocks before each test", async ({ option, script, kept }) => {
     const service = await setUp({ [option]: true });
     const mockA = await dioxusOf('browserA').mock('greet');
@@ -333,14 +342,17 @@ describe('browser mode — multiremote mocks', () => {
 
   it("should apply an instance's own restoreMocks to that instance's mocks only", async () => {
     const service = await setUp({}, { browserA: { restoreMocks: true } });
-    await dioxusOf('browserA').mock('greet');
+    const mockA = await dioxusOf('browserA').mock('greet');
     const mockB = await dioxusOf('browserB').mock('greet');
     clearExecuteCalls();
 
     await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
 
-    expect(ranInApp('browserA', interceptor.buildUnregistrationScript('greet'))).toBe(true);
+    expect(ranInApp('browserA', interceptor.buildInnerInvocationScript('greet', 'mockReset'))).toBe(true);
     expect(instance('browserB').execute).not.toHaveBeenCalled();
-    expect(mockStore.getAllMocks()).toEqual([['dioxus.greet', mockB]]);
+    expect(mockStore.getAllMocks()).toEqual([
+      ['dioxus.greet', mockA],
+      ['dioxus.greet', mockB],
+    ]);
   });
 });

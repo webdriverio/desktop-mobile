@@ -252,14 +252,43 @@ describe('createMock', () => {
       expect(mockStore.deleteMock).toHaveBeenCalledWith(browser, 'tauri.my_cmd');
     });
 
-    it('should still drop the store entry on mockRestore in browser mode', async () => {
-      const execute = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('page closed'));
+    it('should reset without deleting the store entry on mockRestore in browser mode', async () => {
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ calls: [['arg']], results: [{ type: 'return', value: 1 }], invocationCallOrder: [0] })
+        .mockResolvedValueOnce(undefined);
       const browser = { isMultiremote: false, __wdioBrowserMode__: true, execute } as unknown as WebdriverIO.Browser;
       const mock = await createMock('my_cmd', browser);
+      await mock.update();
+      expect(mock.mock.calls).toHaveLength(1);
+
+      execute.mockClear();
+      await mock.mockRestore();
+
+      expect(execute).toHaveBeenCalledTimes(1);
+      const [script] = execute.mock.calls[0] as [string];
+      expect(script).toContain('mockReset');
+      expect(script).not.toContain('delete window.__wdio_mocks__');
+      expect(mock.mock.calls).toHaveLength(0);
+      expect(mock.getMockName()).toBe('tauri.my_cmd');
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
+    });
+
+    it('should keep the outer calls and store entry when mockRestore fails in browser mode', async () => {
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ calls: [['arg']], results: [{ type: 'return', value: 1 }], invocationCallOrder: [0] })
+        .mockRejectedValueOnce(new Error('page closed'));
+      const browser = { isMultiremote: false, __wdioBrowserMode__: true, execute } as unknown as WebdriverIO.Browser;
+      const mock = await createMock('my_cmd', browser);
+      await mock.update();
 
       await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
 
-      expect(mockStore.deleteMock).toHaveBeenCalledWith(browser, 'tauri.my_cmd');
+      expect(mock.mock.calls).toHaveLength(1);
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
     });
   });
 

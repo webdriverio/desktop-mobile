@@ -22,6 +22,10 @@ import mockStore from './mockStore.js';
 const log = createLogger('dioxus-service', 'mock');
 const interceptor = createIpcInterceptor('dioxus');
 
+function isBrowserMode(browser: WebdriverIO.Browser): boolean {
+  return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
+}
+
 /**
  * Create a mock for a Dioxus wdio:// command. Registers the inner mock in
  * the browser, wires the outer mock with `update()` + lifecycle methods,
@@ -137,9 +141,8 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
-  mock.mockReset = async () => {
+  const resetOuter = () => {
     const currentName = outerMock.getMockName();
-    await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
     // native-spy's reset calls mock.mockClear(), which this file replaced with a call into the app.
     // Put the local clear back while it runs, so only the outer mock is reset.
     const asyncMockClear = mock.mockClear;
@@ -150,10 +153,24 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
       mock.mockClear = asyncMockClear;
     }
     outerMock.mockName(currentName);
+  };
+
+  mock.mockReset = async () => {
+    await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    resetOuter();
     return mock;
   };
 
   mock.mockRestore = async () => {
+    if (isBrowserMode(browserToUse)) {
+      // There is no real Dioxus command to restore in browser mode — the IPC interceptor
+      // is synthetic. Unregistering the command would make future invoke() calls throw
+      // "unmocked Dioxus command in browser mode", breaking restoreMocks: true across tests.
+      // Behave like mockReset: clear history and implementation while keeping the command registered.
+      await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+      resetOuter();
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browserToUse, interceptor.buildUnregistrationScript(command));
     } finally {

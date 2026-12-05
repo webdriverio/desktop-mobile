@@ -9,7 +9,7 @@ const log = createLogger('tauri-service', 'mock');
 const interceptor = createIpcInterceptor('tauri');
 const WINDOW_CLOSED = Symbol('window closed');
 
-function isBrowserMode(browser: WebdriverIO.Browser): boolean {
+export function isBrowserMode(browser: WebdriverIO.Browser): boolean {
   return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
 }
 
@@ -369,25 +369,32 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     return mock;
   };
 
-  mock.mockReset = async () => {
+  const resetOuter = () => {
     const currentName = outerMock.getMockName();
-    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
     const asyncMockClearFn = mock.mockClear;
     (mock as unknown as { mockClear: () => void }).mockClear = outerMockClear;
-    outerMockClear();
-    outerMockReset();
-    mock.mockClear = asyncMockClearFn;
+    try {
+      outerMockClear();
+      outerMockReset();
+    } finally {
+      mock.mockClear = asyncMockClearFn;
+    }
     outerMock.mockName(currentName);
+  };
+
+  mock.mockReset = async () => {
+    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    resetOuter();
     return mock;
   };
 
   mock.mockRestore = async () => {
-    try {
-      await runInterceptorScript<void>(browser, interceptor.buildUnregistrationScript(command));
-    } finally {
-      outerMockClear();
-      mockStore.deleteMock(browser, `tauri.${command}`);
-    }
+    // There is no real Tauri command to restore in browser mode — the IPC interceptor
+    // is synthetic. Unregistering the command would make future invoke() calls throw
+    // "unmocked Tauri command in browser mode", breaking restoreMocks: true across tests.
+    // Behave like mockReset: clear history and implementation while keeping the command registered.
+    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    resetOuter();
     return mock;
   };
 

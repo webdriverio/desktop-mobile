@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` deregisters the command from `window.__wdio_mocks__`. After restoring, any `invoke` call to that command will throw the "unmocked command" error. The Electron service keeps the command registered instead ([#1174](https://github.com/webdriverio/desktop-mobile/issues/1174)), so with `restoreMocks: true`, mock every command the app calls again in each test.
+In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. That keeps `restoreMocks: true` working across tests without subsequent calls throwing "unmocked command".
 
 ```ts
 await mockReadFile.mockRestore();
@@ -299,13 +299,13 @@ describe('File panel', () => {
 | --------------- | --------------------------------------------------------------------------------------------- |
 | `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged. |
 | `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).         |
-| `mockRestore()` | Removes the mock entirely from `window.__wdio_mocks__`.                                       |
+| `mockRestore()` | Same as `mockReset()` in browser mode: there's no real command to restore, so the command stays mocked. |
 
 Use `mockClear()` in `beforeEach` when you want a clean call history but want to keep the implementation set up in `beforeAll`.
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — calling `mock(command)` alone after navigation will not re-register them. To recover, call `mockRestore()` (which removes the entry from the worker-side store) and then `mock(command)` to re-create the browser-side entry.
+`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — call `browser.tauri.mock(command)` again after navigation to re-register and reset the mock in the page.
 
 ```ts
 it('re-registers mocks after navigation', async () => {
@@ -315,8 +315,7 @@ it('re-registers mocks after navigation', async () => {
   // Navigate to another route — wipes window.__wdio_mocks__
   await browser.url('http://localhost:1420/settings');
 
-  // The browser-side entry is gone. Restore (removes from store), then mock() to re-create.
-  await mockGetConfig.mockRestore();
+  // Re-registers the mock in the page; it comes back reset
   mockGetConfig = await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
@@ -415,7 +414,7 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 ### `"unmocked Tauri command"` after navigation
 
-Navigating empties the page's mocks, and calling `mock(command)` alone doesn't put the mock back. Call `mockRestore()` on the mock, then `browser.tauri.mock(command)` to create it again, and set its implementation again; see [Navigation](#navigation).
+Navigating empties the page's mocks. Call `browser.tauri.mock(command)` again to re-register the mock in the page, and set its implementation again; see [Navigation](#navigation).
 
 ### Commands the app calls while loading aren't mocked
 

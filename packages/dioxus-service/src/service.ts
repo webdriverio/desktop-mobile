@@ -217,7 +217,9 @@ export default class DioxusWorkerService {
       },
       this.capabilities,
     );
+    (browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
     for (const { instance, devServerUrl } of targets) {
+      (instance as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
       log.debug(`Browser mode: navigating to ${devServerUrl}`);
       await instance.url(devServerUrl);
       await this.injectSpy(instance);

@@ -116,6 +116,26 @@ describe('createMock', () => {
     expect(mockStore.getMocks(browser)).toHaveLength(0);
   });
 
+  it('should reset without removing the mock from the store on mockRestore in browser mode', async () => {
+    const browser = {
+      execute: vi.fn().mockResolvedValue(undefined),
+      __wdioBrowserMode__: true,
+    } as unknown as WebdriverIO.Browser;
+    const m = await createMock('greet', browser);
+    (m as unknown as (...a: unknown[]) => unknown)('arg');
+    expect(m.mock.calls).toHaveLength(1);
+    vi.mocked(browser.execute).mockClear();
+
+    await m.mockRestore();
+
+    const [script] = vi.mocked(browser.execute).mock.calls[0] as [string];
+    expect(script).toContain('mockReset');
+    expect(script).not.toContain('delete window.__wdio_mocks__');
+    expect(m.mock.calls).toHaveLength(0);
+    expect(m.getMockName()).toBe('dioxus.greet');
+    expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
+  });
+
   it('should still remove the mock from the store when the restore call fails', async () => {
     const browser = makeBrowser();
     const m = await createMock('greet', browser);
