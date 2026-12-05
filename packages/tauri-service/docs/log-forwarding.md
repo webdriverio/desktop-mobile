@@ -95,7 +95,7 @@ console.warn('This is a warning');
 console.error('This is an error');
 ```
 
-`console.log` and `console.trace` are `trace` level, so the default `frontendLogLevel`, `'info'`, drops them. Set `frontendLogLevel: 'trace'` to capture them.
+`console.log` and `console.info` are `info` level, so the default `frontendLogLevel`, `'info'`, captures them. Set `frontendLogLevel: 'debug'` or `'trace'` to also capture `console.debug` and `console.trace`.
 
 If the app has `tauri-plugin-log`'s JavaScript API (`window.__TAURI__.log`), the frontend plugin logs through it instead of `log_frontend`. The service sees those logs only if `tauri-plugin-log` writes to stdout or stderr, and counts a line as a frontend log only if it contains `[frontend]`.
 
@@ -173,7 +173,7 @@ Logs will appear as:
 ### Frontend logs not captured
 
 - Check that the frontend imports `@wdio/tauri-plugin` and the app registers `tauri-plugin-wdio` with the `wdio:default` permission.
-- Check the level: `console.log` is `trace`, below the default `frontendLogLevel`.
+- Check the level: `console.debug` and `console.trace` are below the default `frontendLogLevel` (`'info'`).
 - In browser mode there's no app process, so nothing is captured.
 
 ## See Also

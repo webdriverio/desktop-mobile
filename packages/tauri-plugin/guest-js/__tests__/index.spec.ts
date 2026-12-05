@@ -178,6 +178,38 @@ describe('getConsoleForwardingCode', () => {
     const code = getConsoleForwardingCode();
     expect(code).toContain('(function()');
   });
+
+  it('should forward console.log at info level while calling original console.log', () => {
+    const originalLog = console.log;
+    const originalDebug = console.debug;
+    const originalInfo = console.info;
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    const logSpy = vi.fn();
+    const infoSpy = vi.fn();
+    const tauriMock = createTauriMock();
+
+    Object.defineProperty(console, 'log', { value: logSpy, writable: true, configurable: true });
+    Object.defineProperty(console, 'info', { value: infoSpy, writable: true, configurable: true });
+    (window as any).__TAURI__ = tauriMock;
+
+    try {
+      new Function(getConsoleForwardingCode())();
+      console.log('hello', { count: 1 });
+
+      expect(logSpy).toHaveBeenCalledWith('hello {"count":1}');
+      expect(infoSpy).not.toHaveBeenCalled();
+      expect(tauriMock.log.info).toHaveBeenCalledWith('hello {"count":1}');
+      expect(tauriMock.log.trace).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(console, 'log', { value: originalLog, writable: true, configurable: true });
+      Object.defineProperty(console, 'debug', { value: originalDebug, writable: true, configurable: true });
+      Object.defineProperty(console, 'info', { value: originalInfo, writable: true, configurable: true });
+      Object.defineProperty(console, 'warn', { value: originalWarn, writable: true, configurable: true });
+      Object.defineProperty(console, 'error', { value: originalError, writable: true, configurable: true });
+      delete (window as any).__TAURI__;
+    }
+  });
 });
 
 describe('execute', () => {
@@ -431,6 +463,63 @@ describe('setupConsoleForwarding', () => {
     console.log('test message');
 
     expect(logSpy).toHaveBeenCalled();
+  });
+
+  it('should forward console.log to Tauri log plugin at info level', async () => {
+    vi.resetModules();
+    const tauriMock = createTauriMock();
+    (window as any).__TAURI__ = tauriMock;
+
+    const mod = await import('../index.js');
+    await mod.init();
+    tauriMock.log.info.mockClear();
+    tauriMock.log.trace.mockClear();
+
+    console.log('log message');
+
+    await vi.waitFor(() => {
+      expect(tauriMock.log.info).toHaveBeenCalledWith('log message');
+    });
+    expect(tauriMock.log.trace).not.toHaveBeenCalled();
+  });
+
+  it('should fall back to log_frontend with level info for console.log', async () => {
+    vi.resetModules();
+    const mockInvoke = vi.fn().mockResolvedValue(undefined);
+    (window as any).__TAURI__ = {
+      core: { invoke: mockInvoke },
+    };
+
+    const mod = await import('../index.js');
+    await mod.init();
+    mockInvoke.mockClear();
+
+    console.log('fallback log message');
+
+    await vi.waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('plugin:wdio|log_frontend', {
+        message: 'fallback log message',
+        level: 'info',
+      });
+    });
+  });
+
+  it('should keep console.trace at trace level', async () => {
+    vi.resetModules();
+    const tauriMock = createTauriMock();
+    (window as any).__TAURI__ = tauriMock;
+
+    const mod = await import('../index.js');
+    await mod.init();
+    tauriMock.log.trace.mockClear();
+    tauriMock.log.info.mockClear();
+
+    console.trace('trace message');
+
+    await vi.waitFor(() => {
+      expect(tauriMock.log.trace).toHaveBeenCalledWith('trace message');
+    });
+    expect(tauriMock.log.info).not.toHaveBeenCalled();
   });
 
   it('should forward console.warn to Tauri log plugin', async () => {
