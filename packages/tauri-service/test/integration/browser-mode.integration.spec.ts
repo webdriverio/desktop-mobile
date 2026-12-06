@@ -212,6 +212,64 @@ describe('browser mode — navigation lifecycle', () => {
   });
 });
 
+describe('browser mode — page-side mockRestore() behaviour', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it('should keep the page mock callable and clear default and once-only responses after mockRestore()', async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown, ...args: unknown[]) => {
+      if (typeof script === 'string') {
+         
+        return await new Function('window', script)(pageWindow);
+      }
+      if (typeof script === 'function') {
+        const prevWindow = (globalThis as { window?: unknown }).window;
+        (globalThis as { window?: unknown }).window = pageWindow;
+        try {
+          return await script(...args);
+        } finally {
+          if (prevWindow === undefined) {
+            delete (globalThis as { window?: unknown }).window;
+          } else {
+            (globalThis as { window?: unknown }).window = prevWindow;
+          }
+        }
+      }
+      return undefined;
+    });
+
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const tauriApi = (liveBrowser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const invoke = (pageWindow.__TAURI_INTERNALS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> })
+      .invoke;
+
+    const mock = await tauriApi.mock('greet');
+    await mock.mockResolvedValue('default-greeting');
+    await mock.mockResolvedValueOnce('once-1');
+    await mock.mockResolvedValueOnce('once-2');
+
+    await expect(invoke('greet', { name: 'before' })).resolves.toBe('once-1');
+    await mock.update();
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls).toEqual([[{ name: 'before' }]]);
+
+    await mock.mockRestore();
+    expect(mock).toHaveBeenCalledTimes(0);
+    expect(tauriApi.isMockFunction('greet')).toBe(true);
+
+    // Command must remain callable without throwing unmocked-command error,
+    // and both the queued once-only response ('once-2') and default ('default-greeting') must be cleared.
+    await expect(invoke('greet', { name: 'after' })).resolves.toBeUndefined();
+    await mock.update();
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls).toEqual([[{ name: 'after' }]]);
+  });
+});
+
 describe('browser mode — BiDi preload interceptor (#259)', () => {
   function newService(): TauriWorkerService {
     return new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);

@@ -58,6 +58,34 @@ function getMockBrowser(context: TauriServiceContext | undefined): WebdriverIO.B
   return globalThis.browser as WebdriverIO.Browser | undefined;
 }
 
+function isMockLive(result: unknown): boolean {
+  return Array.isArray(result) ? result.length > 0 && result.every(Boolean) : Boolean(result);
+}
+
+async function ensureBrowserModeMockRegistered(
+  browserContext: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  command: string,
+): Promise<void> {
+  const checkScript = `return !!(window.__wdio_mocks__ && typeof window.__wdio_mocks__[${JSON.stringify(command)}] === 'function')`;
+  const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
+
+  if (isMultiremote(browserContext) && Array.isArray(browserContext.instances) && browserContext.instances.length > 0) {
+    const instances = browserContext.instances.map((name) => requireInstance(browserContext, name));
+    await Promise.all(
+      instances.map(async (instance) => {
+        if (!isMockLive(await instance.execute(checkScript))) {
+          await instance.execute(registerScript);
+        }
+      }),
+    );
+    return;
+  }
+
+  if (!isMockLive(await browserContext.execute(checkScript))) {
+    await browserContext.execute(registerScript);
+  }
+}
+
 export async function mock(this: TauriServiceContext | undefined, command: string): Promise<TauriMock> {
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
@@ -67,14 +95,7 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
   try {
     const existing = mockStore.getMock(browserContext, `tauri.${command}`);
     if (isBrowserMode(browserContext)) {
-      const isLive = Boolean(
-        await browserContext.execute(
-          `return !!(window.__wdio_mocks__ && typeof window.__wdio_mocks__[${JSON.stringify(command)}] === 'function')`,
-        ),
-      );
-      if (!isLive) {
-        await browserContext.execute(`return (${interceptor.buildRegistrationScript(command)})()`);
-      }
+      await ensureBrowserModeMockRegistered(browserContext, command);
     }
     await existing.mockReset();
     // If the mock's window has closed, mockReset drops it from the store, so this throws and the catch

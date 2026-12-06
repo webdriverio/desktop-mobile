@@ -209,6 +209,45 @@ describe('browser mode — mock lifecycle', () => {
     expect(mockStore.getMock(browser as unknown as WebdriverIO.Browser, 'dioxus.read_file')).toBe(mock);
   });
 
+  it('should keep the page mock callable and clear default and once-only responses after mockRestore()', async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+         
+        return await new Function('window', script)(pageWindow);
+      }
+      return undefined;
+    });
+    const liveService = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await liveService.before({}, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const liveDioxus = (liveBrowser as unknown as { dioxus: DioxusServiceAPI }).dioxus;
+    const invoke = (pageWindow.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> }).invoke;
+
+    const mock = await liveDioxus.mock('read_file');
+    await mock.mockResolvedValue('default-content');
+    await mock.mockResolvedValueOnce('once-1');
+    await mock.mockResolvedValueOnce('once-2');
+
+    await expect(invoke('read_file', { path: '/before' })).resolves.toBe('once-1');
+    await mock.update();
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls).toEqual([[{ path: '/before' }]]);
+
+    await mock.mockRestore();
+    expect(mock).toHaveBeenCalledTimes(0);
+
+    // Command must remain callable without throwing unmocked-command error,
+    // and both the queued once-only response ('once-2') and default ('default-content') must be cleared.
+    await expect(invoke('read_file', { path: '/after' })).resolves.toBeUndefined();
+    await mock.update();
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls).toEqual([[{ path: '/after' }]]);
+  });
+
   it('should recover a mock after navigation by calling mock() again', async () => {
     await dioxusApi().mock('read_file');
 
