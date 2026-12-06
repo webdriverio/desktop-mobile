@@ -316,6 +316,30 @@ describe('session', () => {
       expect(callOrder).toEqual(['onPrepare', 'onWorkerStart']);
     });
 
+    it('should pass a unique worker id to onWorkerStart for each concurrent standalone session', async () => {
+      mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
+        caps.port = 4444;
+      });
+      mockRemote
+        .mockResolvedValueOnce(createMockBrowser({ sessionId: 'session-1' }))
+        .mockResolvedValueOnce(createMockBrowser({ sessionId: 'session-2' }));
+
+      const [browser1, browser2] = await Promise.all([
+        init({ 'tauri:options': { application: '/app' } }),
+        init({ 'tauri:options': { application: '/app' } }),
+      ]);
+
+      expect(mockOnWorkerStart).toHaveBeenCalledTimes(2);
+      const cid1 = mockOnWorkerStart.mock.calls[0][0] as string;
+      const cid2 = mockOnWorkerStart.mock.calls[1][0] as string;
+      expect(cid1).toMatch(/^standalone-/);
+      expect(cid2).toMatch(/^standalone-/);
+      expect(cid1).not.toBe(cid2);
+
+      await cleanup(browser1);
+      await cleanup(browser2);
+    });
+
     it('should strip hostname, port, and browserName from driver capabilities', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.hostname = 'localhost';
