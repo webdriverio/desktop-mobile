@@ -131,7 +131,7 @@ describe('session', () => {
 
   describe('createTauriCapabilities', () => {
     it('should create capabilities with only appBinaryPath', () => {
-      const caps = createTauriCapabilities('/path/to/app');
+      const caps = createTauriCapabilities({ appBinaryPath: '/path/to/app' });
 
       expect(caps).toEqual({
         'tauri:options': {
@@ -139,17 +139,12 @@ describe('session', () => {
         },
         'wdio:tauriServiceOptions': {
           appBinaryPath: '/path/to/app',
-          appArgs: undefined,
-          logLevel: undefined,
-          startTimeout: undefined,
-          driverProvider: undefined,
-          autoInstallTauriDriver: undefined,
         },
       });
     });
 
-    it('should leave optional fields undefined so global options are not overridden', () => {
-      const caps = createTauriCapabilities('/app');
+    it('should leave optional fields unset so global options are not overridden', () => {
+      const caps = createTauriCapabilities({ appBinaryPath: '/app' });
       const serviceOpts = caps['wdio:tauriServiceOptions'];
 
       expect(serviceOpts?.logLevel).toBeUndefined();
@@ -158,8 +153,46 @@ describe('session', () => {
       expect(caps['tauri:options']).not.toHaveProperty('args');
     });
 
+    it('should throw when appBinaryPath is missing in native mode', () => {
+      expect(() => createTauriCapabilities({})).toThrow(/appBinaryPath is required/);
+      expect(() => createTauriCapabilities({ appArgs: ['--dev'] })).toThrow(/appBinaryPath is required/);
+    });
+
+    it('should allow omitting appBinaryPath in browser mode', () => {
+      const caps = createTauriCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:1420',
+        clearMocks: true,
+      });
+
+      expect(caps).toEqual({
+        'wdio:tauriServiceOptions': {
+          mode: 'browser',
+          devServerUrl: 'http://localhost:1420',
+          clearMocks: true,
+        },
+      });
+      expect(caps['tauri:options']).toBeUndefined();
+    });
+
+    it('should omit tauri:options in browser mode even when appBinaryPath is present', () => {
+      const caps = createTauriCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:1420',
+        appBinaryPath: '/app',
+      });
+
+      expect(caps['tauri:options']).toBeUndefined();
+      expect(caps['wdio:tauriServiceOptions']).toMatchObject({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:1420',
+        appBinaryPath: '/app',
+      });
+    });
+
     it('should set custom appArgs', () => {
-      const caps = createTauriCapabilities('/app', {
+      const caps = createTauriCapabilities({
+        appBinaryPath: '/app',
         appArgs: ['--verbose', '--port=3000'],
       });
 
@@ -168,57 +201,68 @@ describe('session', () => {
     });
 
     it('should set custom logLevel', () => {
-      const caps = createTauriCapabilities('/app', { logLevel: 'debug' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', logLevel: 'debug' });
       expect(caps['wdio:tauriServiceOptions']?.logLevel).toBe('debug');
     });
 
     it('should set logLevel to trace', () => {
-      const caps = createTauriCapabilities('/app', { logLevel: 'trace' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', logLevel: 'trace' });
       expect(caps['wdio:tauriServiceOptions']?.logLevel).toBe('trace');
     });
 
     it('should set logLevel to error', () => {
-      const caps = createTauriCapabilities('/app', { logLevel: 'error' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', logLevel: 'error' });
       expect(caps['wdio:tauriServiceOptions']?.logLevel).toBe('error');
     });
 
     it('should set custom startTimeout', () => {
-      const caps = createTauriCapabilities('/app', { startTimeout: 60000 });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', startTimeout: 60000 });
       expect(caps['wdio:tauriServiceOptions']?.startTimeout).toBe(60000);
     });
 
     it('should set driverProvider to external', () => {
-      const caps = createTauriCapabilities('/app', { driverProvider: 'external' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', driverProvider: 'external' });
       expect(caps['wdio:tauriServiceOptions']?.driverProvider).toBe('external');
     });
 
     it('should set driverProvider to crabnebula', () => {
-      const caps = createTauriCapabilities('/app', { driverProvider: 'crabnebula' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', driverProvider: 'crabnebula' });
       expect(caps['wdio:tauriServiceOptions']?.driverProvider).toBe('crabnebula');
     });
 
     it('should set driverProvider to embedded', () => {
-      const caps = createTauriCapabilities('/app', { driverProvider: 'embedded' });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', driverProvider: 'embedded' });
       expect(caps['wdio:tauriServiceOptions']?.driverProvider).toBe('embedded');
     });
 
     it('should set autoInstallTauriDriver', () => {
-      const caps = createTauriCapabilities('/app', { autoInstallTauriDriver: true });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', autoInstallTauriDriver: true });
       expect(caps['wdio:tauriServiceOptions']?.autoInstallTauriDriver).toBe(true);
     });
 
     it('should set autoInstallTauriDriver to false', () => {
-      const caps = createTauriCapabilities('/app', { autoInstallTauriDriver: false });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', autoInstallTauriDriver: false });
       expect(caps['wdio:tauriServiceOptions']?.autoInstallTauriDriver).toBe(false);
     });
 
-    it('should set all options at once', () => {
-      const caps = createTauriCapabilities('/my/app', {
+    it('should forward all TauriServiceOptions fields', () => {
+      const caps = createTauriCapabilities({
+        appBinaryPath: '/my/app',
         appArgs: ['--dev'],
         logLevel: 'warn',
         startTimeout: 45000,
         driverProvider: 'crabnebula',
         autoInstallTauriDriver: true,
+        captureBackendLogs: true,
+        captureFrontendLogs: true,
+        backendLogLevel: 'info',
+        frontendLogLevel: 'debug',
+        logDir: '/tmp/tauri-logs',
+        clearMocks: true,
+        resetMocks: false,
+        restoreMocks: true,
+        env: { NODE_ENV: 'test' },
+        windowLabel: 'settings',
       });
 
       expect(caps).toEqual({
@@ -233,17 +277,27 @@ describe('session', () => {
           startTimeout: 45000,
           driverProvider: 'crabnebula',
           autoInstallTauriDriver: true,
+          captureBackendLogs: true,
+          captureFrontendLogs: true,
+          backendLogLevel: 'info',
+          frontendLogLevel: 'debug',
+          logDir: '/tmp/tauri-logs',
+          clearMocks: true,
+          resetMocks: false,
+          restoreMocks: true,
+          env: { NODE_ENV: 'test' },
+          windowLabel: 'settings',
         },
       });
     });
 
     it('should set application path in tauri:options', () => {
-      const caps = createTauriCapabilities('/usr/bin/my-tauri-app');
+      const caps = createTauriCapabilities({ appBinaryPath: '/usr/bin/my-tauri-app' });
       expect(caps['tauri:options']?.application).toBe('/usr/bin/my-tauri-app');
     });
 
     it('should preserve empty appArgs as empty array', () => {
-      const caps = createTauriCapabilities('/app', { appArgs: [] });
+      const caps = createTauriCapabilities({ appBinaryPath: '/app', appArgs: [] });
       expect(caps['tauri:options']?.args).toEqual([]);
       expect(caps['wdio:tauriServiceOptions']?.appArgs).toEqual([]);
     });
@@ -382,7 +436,7 @@ describe('session', () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
-      const capabilities = createTauriCapabilities('/app');
+      const capabilities = createTauriCapabilities({ appBinaryPath: '/app' });
 
       await init(capabilities, { connectionRetryTimeout: 180000 });
 
@@ -519,7 +573,7 @@ describe('session', () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
-      const capabilities = createTauriCapabilities('/app');
+      const capabilities = createTauriCapabilities({ appBinaryPath: '/app' });
 
       await init(capabilities, { driverProvider: 'external' });
 
@@ -573,7 +627,7 @@ describe('session', () => {
 
     it('should honour the log options from the global options', async () => {
       await expect(
-        init(createTauriCapabilities('/app'), {
+        init(createTauriCapabilities({ appBinaryPath: '/app' }), {
           captureBackendLogs: true,
           logDir: '/tmp/global-logs',
         }),

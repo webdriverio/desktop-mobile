@@ -469,19 +469,20 @@ End a standalone session. Use it instead of `browser.deleteSession()`: it runs t
 
 **Returns:** `Promise<void>`
 
-### `createDioxusCapabilities(appBinaryPath, options?)`
+### `createDioxusCapabilities(options)`
 
 Build a capability for `startWdioSession`.
 
 **Parameters:**
 
-- `appBinaryPath` (string) - Path to the app's debug binary
-- `options?` - `appArgs`, `driverProvider`, `embeddedPort`, `captureBackendLogs` and `captureFrontendLogs`
+- `options` (`DioxusServiceOptions`) - Service options to store in `'wdio:dioxusServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'dioxus:options'.application` (with `appArgs` mapped to `'dioxus:options'.args` when provided).
 
 **Returns:** `DioxusCapabilities`
 
 ```typescript
-const browser = await startWdioSession(createDioxusCapabilities('./target/debug/my_app', { appArgs: ['--test'] }));
+const browser = await startWdioSession(
+  createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] }),
+);
 ```
 
 ---

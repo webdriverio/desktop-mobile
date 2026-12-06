@@ -69,33 +69,72 @@ describe('session', () => {
   });
 
   describe('createDioxusCapabilities', () => {
-    it('should create capabilities with only appBinaryPath and leave optional fields undefined', () => {
-      const caps = createDioxusCapabilities('/app/dioxus-app');
+    it('should create capabilities with only appBinaryPath and leave optional fields unset', () => {
+      const caps = createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' });
 
       expect(caps).toEqual({
         browserName: 'dioxus',
         'dioxus:options': {
           application: '/app/dioxus-app',
-          args: [],
         },
         'wdio:dioxusServiceOptions': {
           appBinaryPath: '/app/dioxus-app',
-          appArgs: [],
-          driverProvider: undefined,
-          embeddedPort: undefined,
-          captureBackendLogs: undefined,
-          captureFrontendLogs: undefined,
         },
+      });
+      expect(caps['dioxus:options']).not.toHaveProperty('args');
+    });
+
+    it('should throw when appBinaryPath is missing in native mode', () => {
+      expect(() => createDioxusCapabilities({})).toThrow(/appBinaryPath is required/);
+      expect(() => createDioxusCapabilities({ appArgs: ['--dev'] })).toThrow(/appBinaryPath is required/);
+    });
+
+    it('should allow omitting appBinaryPath in browser mode', () => {
+      const caps = createDioxusCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        clearMocks: true,
+      });
+
+      expect(caps).toEqual({
+        browserName: 'dioxus',
+        'wdio:dioxusServiceOptions': {
+          mode: 'browser',
+          devServerUrl: 'http://localhost:8080',
+          clearMocks: true,
+        },
+      });
+      expect(caps['dioxus:options']).toBeUndefined();
+    });
+
+    it('should omit dioxus:options in browser mode even when appBinaryPath is present', () => {
+      const caps = createDioxusCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        appBinaryPath: '/app/dioxus-app',
+      });
+
+      expect(caps['dioxus:options']).toBeUndefined();
+      expect(caps['wdio:dioxusServiceOptions']).toMatchObject({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        appBinaryPath: '/app/dioxus-app',
       });
     });
 
-    it('should set custom options when provided', () => {
-      const caps = createDioxusCapabilities('/app/dioxus-app', {
+    it('should forward all DioxusServiceOptions fields when provided', () => {
+      const caps = createDioxusCapabilities({
+        appBinaryPath: '/app/dioxus-app',
         appArgs: ['--dev'],
         driverProvider: 'embedded',
         embeddedPort: 4447,
         captureBackendLogs: true,
         captureFrontendLogs: true,
+        backendLogLevel: 'info',
+        frontendLogLevel: 'debug',
+        logDir: '/tmp/dioxus-logs',
+        clearMocks: true,
+        env: { RUST_LOG: 'info' },
       });
 
       expect(caps).toEqual({
@@ -111,8 +150,19 @@ describe('session', () => {
           embeddedPort: 4447,
           captureBackendLogs: true,
           captureFrontendLogs: true,
+          backendLogLevel: 'info',
+          frontendLogLevel: 'debug',
+          logDir: '/tmp/dioxus-logs',
+          clearMocks: true,
+          env: { RUST_LOG: 'info' },
         },
       });
+    });
+
+    it('should preserve empty appArgs as empty array', () => {
+      const caps = createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app', appArgs: [] });
+      expect(caps['dioxus:options']?.args).toEqual([]);
+      expect(caps['wdio:dioxusServiceOptions']?.appArgs).toEqual([]);
     });
   });
 
@@ -181,7 +231,11 @@ describe('session', () => {
     });
 
     it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
-      const caps = { ...createDioxusCapabilities('/app/dioxus-app'), port: 9515, hostname: '127.0.0.1' };
+      const caps = {
+        ...createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' }),
+        port: 9515,
+        hostname: '127.0.0.1',
+      };
 
       await init(caps, { connectionRetryTimeout: 180_000 });
 
