@@ -34,13 +34,13 @@ Approach depends on what the driver supports:
 
 ## Graceful Shutdown
 
-1. Send `SIGTERM`. A driver started through `cmd.exe` on Windows needs `taskkill /pid <pid> /T /F` instead: killing `cmd.exe` alone leaves the driver it started running and holding its port.
+1. Send `SIGTERM`. On Windows, run `taskkill /pid <pid> /T /F` instead for every driver (whether started through `cmd.exe` or directly as a `.exe`): `proc.kill()` terminates only the parent process, leaving child processes (`msedgedriver`, the app, or the real driver behind a `.cmd`/`.exe` shim) running and holding their ports.
 2. Wait for exit (5s local, 10s CI — CI environments are slower)
-3. If still running, send `SIGKILL`, or run `taskkill` again for a driver started through `cmd.exe`
+3. If still running, send `SIGKILL`, or run `taskkill` again on Windows
 4. Wait 500ms after exit for port release
 
 ```typescript
-// On Windows, run taskkill /pid <pid> /T /F in place of each signal for a driver started through cmd.exe
+// On Windows, run taskkill /pid <pid> /T /F in place of each signal
 process.kill('SIGTERM');
 await waitForExit(process.env.CI ? 10000 : 5000);
 process.kill('SIGKILL'); // if still alive
