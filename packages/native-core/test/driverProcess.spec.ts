@@ -232,23 +232,25 @@ describe('DriverProcess.start', () => {
       vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
 
       let settled = false;
-      const started = driver.start({
-        mode: 'single',
-        identifier: 'driver',
-        port: 4444,
-        nativePort: 4445,
-        driverPath: '/usr/bin/tauri-driver',
-        errorMarkers: ['can not listen'],
-      });
-      const assertion = await expect(started).rejects.toThrow('can not listen');
-      started.then(
-        () => {
-          settled = true;
-        },
-        () => {
-          settled = true;
-        },
-      );
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+          errorMarkers: ['can not listen'],
+        })
+        .then(
+          () => {
+            settled = true;
+            return undefined;
+          },
+          (error: unknown) => {
+            settled = true;
+            return error;
+          },
+        );
 
       proc.stderr.write('Error: can not listen on port 4444\n');
       await vi.advanceTimersByTimeAsync(0);
@@ -258,8 +260,7 @@ describe('DriverProcess.start', () => {
       expect(settled).toBe(false);
 
       await vi.advanceTimersByTimeAsync(5_000);
-      await assertion;
-
+      expect(await outcome).toMatchObject({ message: expect.stringContaining('can not listen') });
       expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
     } finally {
       vi.useRealTimers();
@@ -286,15 +287,19 @@ describe('DriverProcess.start', () => {
       const driver = new DriverProcess();
       vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
 
-      const started = driver.start({
-        mode: 'single',
-        identifier: 'driver',
-        port: 4444,
-        nativePort: 4445,
-        driverPath: '/usr/bin/tauri-driver',
-        errorMarkers: ['can not listen'],
-      });
-      const assertion = await expect(started).rejects.toThrow('can not listen');
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+          errorMarkers: ['can not listen'],
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
 
       proc.stderr.write('Error: can not listen on port 4444\n');
       await vi.advanceTimersByTimeAsync(5_000);
@@ -302,7 +307,7 @@ describe('DriverProcess.start', () => {
       expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
 
       await vi.advanceTimersByTimeAsync(5_000);
-      await assertion;
+      expect(await outcome).toMatchObject({ message: expect.stringContaining('can not listen') });
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
@@ -372,17 +377,23 @@ describe('DriverProcess.start', () => {
       const driver = new DriverProcess();
       vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
 
-      const started = driver.start({
-        mode: 'single',
-        identifier: 'driver',
-        port: 4444,
-        nativePort: 4445,
-        driverPath: '/usr/bin/tauri-driver',
-      });
-      const assertion = await expect(started).rejects.toThrow('failed to become ready within 10000ms');
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
 
       await vi.advanceTimersByTimeAsync(10_200);
-      await assertion;
+      expect(await outcome).toMatchObject({
+        message: expect.stringContaining('failed to become ready within 10000ms'),
+      });
       expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
     } finally {
       vi.useRealTimers();
