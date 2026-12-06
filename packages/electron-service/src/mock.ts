@@ -1,3 +1,8 @@
+import {
+  syncBrowserPreloadMockConfig,
+  syncBrowserPreloadMockRegister,
+  syncBrowserPreloadMockReset,
+} from '@wdio/native-core';
 import { fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectronApiFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
@@ -173,7 +178,9 @@ export async function createElectronBrowserModeMock(
 
   const originalMock = outerMock.mock;
 
-  await runInterceptorScript<void>(browser, browserInterceptor.buildRegistrationScript(channel));
+  const registrationScript = browserInterceptor.buildRegistrationScript(channel);
+  await runInterceptorScript<void>(browser, registrationScript);
+  await syncBrowserPreloadMockRegister(browser, channel, registrationScript);
 
   const applyCalls = (data: MockApplyData) => {
     const calls = data.calls ?? [];
@@ -205,63 +212,61 @@ export async function createElectronBrowserModeMock(
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
     const s = browserInterceptor.serializeHandler(implFn);
-    await runInterceptorScript<void>(browser, browserInterceptor.buildSetImplementationScript(channel, s));
+    const script = browserInterceptor.buildSetImplementationScript(channel, s);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     outerMockImplementation(implFn);
     return mock;
   };
 
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
     const s = browserInterceptor.serializeHandler(implFn);
-    await runInterceptorScript<void>(browser, browserInterceptor.buildSetImplementationScript(channel, s, true));
+    const script = browserInterceptor.buildSetImplementationScript(channel, s, true);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     outerMockImplementationOnce(implFn);
     return mock;
   };
 
   mock.mockReturnValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockReturnValue', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockReturnValue', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
   mock.mockReturnValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockReturnValueOnce', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockReturnValueOnce', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
   mock.mockResolvedValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockResolvedValue', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockResolvedValue', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
   mock.mockResolvedValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockResolvedValueOnce', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockResolvedValueOnce', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
   mock.mockRejectedValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockRejectedValue', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockRejectedValue', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
   mock.mockRejectedValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browser,
-      browserInterceptor.buildInnerSetterScript(channel, 'mockRejectedValueOnce', value),
-    );
+    const script = browserInterceptor.buildInnerSetterScript(channel, 'mockRejectedValueOnce', value);
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 
@@ -287,6 +292,7 @@ export async function createElectronBrowserModeMock(
 
   mock.mockReset = async () => {
     await runInterceptorScript<void>(browser, browserInterceptor.buildInnerInvocationScript(channel, 'mockReset'));
+    await syncBrowserPreloadMockReset(browser, channel);
     resetOuter();
     return mock;
   };
@@ -297,12 +303,15 @@ export async function createElectronBrowserModeMock(
     // calls throw "unmocked channel", breaking restoreMocks: true across tests.
     // Behave like mockReset: clear history and implementation but keep the channel alive.
     await runInterceptorScript<void>(browser, browserInterceptor.buildInnerInvocationScript(channel, 'mockReset'));
+    await syncBrowserPreloadMockReset(browser, channel);
     resetOuter();
     return mock;
   };
 
   mock.mockReturnThis = async () => {
-    await runInterceptorScript<void>(browser, browserInterceptor.buildInnerInvocationScript(channel, 'mockReturnThis'));
+    const script = browserInterceptor.buildInnerInvocationScript(channel, 'mockReturnThis');
+    await runInterceptorScript<void>(browser, script);
+    await syncBrowserPreloadMockConfig(browser, channel, script);
     return mock;
   };
 

@@ -490,3 +490,86 @@ describe('browser mode — multiremote mocks', () => {
     expect(fakeB.update).toHaveBeenCalledOnce();
   });
 });
+
+describe('browser mode — BiDi preload mock syncing (#1172)', () => {
+  function attachPreloadRegistry(browser: FakeBrowser): Map<string, string> {
+    const active = new Map<string, string>();
+    let nextId = 1;
+    browser.scriptAddPreloadScript.mockImplementation(
+      async ({ functionDeclaration }: { functionDeclaration: string }) => {
+        const id = `preload-${nextId++}`;
+        active.set(id, functionDeclaration);
+        return { script: id };
+      },
+    );
+    browser.scriptRemovePreloadScript.mockImplementation(async ({ script }: { script: string }) => {
+      active.delete(script);
+    });
+    return active;
+  }
+
+  function runPreloadsInFreshWindow(active: Map<string, string>): Record<string, unknown> {
+    const win: Record<string, unknown> = {};
+    for (const declaration of active.values()) {
+      new Function('window', `(${declaration})()`)(win);
+    }
+    return win;
+  }
+
+  beforeEach(() => mockStore.clear());
+  afterEach(() => mockStore.clear());
+
+  it('carries registered mocks and their implementations into a freshly navigated page before app scripts run', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], browser as unknown as WebdriverIO.Browser);
+
+    const tauriApi = (browser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const mockGetConfig = await tauriApi.mock('get_config');
+    await mockGetConfig.mockResolvedValue({ theme: 'dark' });
+
+    const mockGetVersion = await tauriApi.mock('get_version');
+    await mockGetVersion.mockImplementation((args: unknown) => `v-${(args as { suffix: string }).suffix}`);
+
+    // Simulate navigating to a fresh page: BiDi executes the active preloads in order
+    // before any of the page's own scripts run.
+    const freshWindow = runPreloadsInFreshWindow(active);
+    const internals = freshWindow.__TAURI_INTERNALS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+
+    await expect(internals.invoke('get_config')).resolves.toEqual({ theme: 'dark' });
+    await expect(internals.invoke('get_version', { suffix: '2' })).resolves.toBe('v-2');
+
+    // Resetting clears the implementation in the preload; restoring removes the mock entirely.
+    await mockGetConfig.mockReset();
+    const afterReset = runPreloadsInFreshWindow(active);
+    const internalsAfterReset = afterReset.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(internalsAfterReset.invoke('get_config')).resolves.toBeUndefined();
+
+    await mockGetConfig.mockRestore();
+    await mockGetVersion.mockRestore();
+    // Only the base interceptor preload remains once all mocks are restored.
+    expect(active.size).toBe(1);
+    const afterRestore = runPreloadsInFreshWindow(active);
+    const internalsAfterRestore = afterRestore.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(internalsAfterRestore.invoke('get_config')).rejects.toThrow(
+      'unmocked Tauri command in browser mode: get_config',
+    );
+  });
+
+  it('re-injects via execute() after navigation when BiDi preload registration failed on startup', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    browser.scriptAddPreloadScript.mockRejectedValueOnce(new Error('bidi unavailable'));
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], browser as unknown as WebdriverIO.Browser);
+
+    browser.execute.mockClear();
+    await browser.url(`${DEV_SERVER}/page2`);
+
+    expect(browser.execute.mock.calls.filter((c) => isInjectionScript(c[0])).length).toBeGreaterThan(0);
+  });
+});

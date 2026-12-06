@@ -344,3 +344,130 @@ describe('browser mode — multiremote mocks', () => {
     expect(mockStore.getAllMocks()).toEqual([['dioxus.greet', mockB]]);
   });
 });
+
+describe('browser mode — BiDi preload interceptor and mock syncing (#1172)', () => {
+  function attachPreloadRegistry(browser: FakeBrowser): Map<string, string> {
+    const active = new Map<string, string>();
+    let nextId = 1;
+    browser.scriptAddPreloadScript.mockImplementation(
+      async ({ functionDeclaration }: { functionDeclaration: string }) => {
+        const id = `preload-${nextId++}`;
+        active.set(id, functionDeclaration);
+        return { script: id };
+      },
+    );
+    browser.scriptRemovePreloadScript.mockImplementation(async ({ script }: { script: string }) => {
+      active.delete(script);
+    });
+    return active;
+  }
+
+  function runPreloadsInFreshWindow(active: Map<string, string>): Record<string, unknown> {
+    const win: Record<string, unknown> = {};
+    for (const declaration of active.values()) {
+      new Function('window', `(${declaration})()`)(win);
+    }
+    return win;
+  }
+
+  beforeEach(() => mockStore.clear());
+  afterEach(() => mockStore.clear());
+
+  it('registers the IPC injection script as a BiDi preload before the first navigation', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const seq: string[] = [];
+    browser.scriptAddPreloadScript.mockImplementation(async () => {
+      seq.push('preload');
+      return { script: 'preload-id' };
+    });
+    browser.url.mockImplementation(async () => {
+      seq.push('url');
+    });
+
+    const service = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(1);
+    const { functionDeclaration } = browser.scriptAddPreloadScript.mock.calls[0][0] as { functionDeclaration: string };
+    expect(functionDeclaration.startsWith('() => {')).toBe(true);
+    expect(isInjectionScript(functionDeclaration)).toBe(true);
+    expect(seq).toEqual(['preload', 'url']);
+  });
+
+  it('skips post-load re-injection on navigation when a BiDi preload is active', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const service = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    browser.execute.mockClear();
+    await browser.url(`${DEV_SERVER}/page2`);
+
+    expect(browser.execute.mock.calls.filter((c) => isInjectionScript(c[0]))).toHaveLength(0);
+  });
+
+  it('registers preloads on every multiremote instance before navigating', async () => {
+    const { root, instances } = createFakeMultiremoteBrowser(['browserA', 'browserB'], { isBidi: true });
+    const seq: string[] = [];
+    for (const [name, instance] of instances) {
+      instance.scriptAddPreloadScript.mockImplementation(async () => {
+        seq.push(`preload:${name}`);
+        return { script: `preload-${name}` };
+      });
+      instance.url.mockImplementation(async () => {
+        seq.push(`url:${name}`);
+      });
+    }
+
+    const service = new DioxusWorkerService(
+      {},
+      {
+        browserA: { capabilities: { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } } },
+        browserB: { capabilities: { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } } },
+      },
+    );
+    await service.before({}, [], root as unknown as WebdriverIO.Browser);
+
+    expect(root.scriptAddPreloadScript).not.toHaveBeenCalled();
+    expect(seq).toEqual(['preload:browserA', 'preload:browserB', 'url:browserA', 'url:browserB']);
+  });
+
+  it('carries registered mocks and their implementations into a freshly navigated page before app scripts run', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    const service = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    const dioxusApi = (browser as unknown as { dioxus: DioxusServiceAPI }).dioxus;
+    const mockReadConfig = await dioxusApi.mock('read_config');
+    await mockReadConfig.mockResolvedValue({ theme: 'dark' });
+
+    const freshWindow = runPreloadsInFreshWindow(active);
+    const dx = freshWindow.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+
+    await expect(dx.invoke('read_config')).resolves.toEqual({ theme: 'dark' });
+
+    await mockReadConfig.mockReset();
+    const afterReset = runPreloadsInFreshWindow(active);
+    const dxAfterReset = afterReset.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+    await expect(dxAfterReset.invoke('read_config')).resolves.toBeUndefined();
+
+    await mockReadConfig.mockRestore();
+    expect(active.size).toBe(1);
+    const afterRestore = runPreloadsInFreshWindow(active);
+    const dxAfterRestore = afterRestore.__WDIO_DIOXUS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(dxAfterRestore.invoke('read_config')).rejects.toThrow(
+      'unmocked Dioxus command and no bridge invoke installed: read_config',
+    );
+  });
+});

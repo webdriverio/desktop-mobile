@@ -1,5 +1,12 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
-import { forEachInstance, runOnEachInstance } from '@wdio/native-core';
+import {
+  clearBrowserPreloadState,
+  forEachInstance,
+  hasBrowserIpcPreload,
+  registerBrowserIpcPreload,
+  runOnEachInstance,
+  syncBrowserPreloadMockRegister,
+} from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type {
   AbstractFn,
@@ -504,16 +511,13 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
 
   async afterSession() {
     mockStore.clear();
+    clearBrowserPreloadState(this.browser);
   }
 
   /**
-   * Initialize browser-only mode: navigate to dev server, inject IPC layer, expose API.
-   *
-   * Timing note: the IPC interceptor is injected after browser.url() resolves
-   * (i.e. after readyState === "complete"). Any ipcRenderer.invoke() calls the app
-   * makes during module init or onload handlers will run against the real surface and
-   * be missed by mocks. If your app does this, use a Vite plugin to import the
-   * injection script as a top-level module in your dev build.
+   * Initialize browser-only mode: register the IPC interceptor as a BiDi preload (so it
+   * runs in the main world before any page script), navigate to the dev server, re-inject
+   * post-load as a fallback, then expose the API.
    */
   private async initBrowserMode(
     browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
@@ -523,17 +527,33 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     const injectionScript = browserInterceptor.buildBrowserIpcInjectionScript();
 
     if (isMultiremote(browser)) {
-      (browser as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
-
+      const targets: Array<{ instance: WebdriverIO.Browser; devServerUrl: string }> = [];
       for (const { name: instanceName, browser: instance, options } of electronInstances) {
         if (!options.devServerUrl) {
           throw new SevereServiceError(
             `devServerUrl is required for browser mode but was not set for multiremote instance "${instanceName}"`,
           );
         }
+        targets.push({ instance, devServerUrl: options.devServerUrl });
+      }
 
-        await instance.url(options.devServerUrl);
-        await instance.execute(injectionScript);
+      const preloaded: boolean[] = [];
+      for (const { instance } of targets) {
+        preloaded.push(await registerBrowserIpcPreload(instance, injectionScript));
+      }
+
+      (browser as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
+
+      for (const [index, { instance, devServerUrl }] of targets.entries()) {
+        await instance.url(devServerUrl);
+        try {
+          await instance.execute(injectionScript);
+        } catch (error) {
+          if (!preloaded[index]) {
+            throw error;
+          }
+          log.warn('Post-load IPC re-inject failed; preload already covered injection on this session:', error);
+        }
         (instance as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
         instance.electron = this.getElectronBrowserModeAPI(instance);
       }
@@ -551,8 +571,16 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       if (!devServerUrl) {
         throw new SevereServiceError('devServerUrl is required for browser mode but was not set');
       }
+      const preloaded = await registerBrowserIpcPreload(browser, injectionScript);
       await browser.url(devServerUrl);
-      await browser.execute(injectionScript);
+      try {
+        await browser.execute(injectionScript);
+      } catch (error) {
+        if (!preloaded) {
+          throw error;
+        }
+        log.warn('Post-load IPC re-inject failed; preload already covered injection on this session:', error);
+      }
       (browser as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
       browser.electron = this.getElectronBrowserModeAPI(browser);
       this.patchBrowserUrl(browser, injectionScript);
@@ -563,8 +591,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
 
   /**
    * Override browser.url() so the IPC injection script is re-applied after every
-   * navigation. A page load wipes window state, losing __wdio_mocks__ and the
-   * ipcRenderer patch.
+   * navigation on classic (non-BiDi) sessions. When a BiDi preload is active, it
+   * re-runs the interceptor and current mocks before page scripts on every navigation,
+   * so post-load re-injection is skipped.
    *
    * Uses overwriteCommand rather than reassigning browser.url, which is a
    * read-only command property on webdriverio (>=9.27) — direct assignment throws
@@ -583,7 +612,11 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       href?: string,
     ): Promise<string | undefined> {
       const result = await Reflect.apply(originalUrl, this, [href]);
-      if (href !== undefined && (this as unknown as Record<string, boolean>).__wdioElectronBrowserMode__) {
+      if (
+        href !== undefined &&
+        (this as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ &&
+        !hasBrowserIpcPreload(this)
+      ) {
         try {
           await this.execute(injectionScript);
         } catch (error) {
@@ -646,7 +679,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
               `return !!(window.__wdio_mocks__ && typeof window.__wdio_mocks__[${JSON.stringify(channel)}] === 'function')`,
             )) as boolean;
             if (!isLive) {
-              await browser.execute(`return (${browserInterceptor.buildRegistrationScript(channel)})()`);
+              const registrationScript = browserInterceptor.buildRegistrationScript(channel);
+              await browser.execute(`return (${registrationScript})()`);
+              await syncBrowserPreloadMockRegister(browser, channel, registrationScript);
             }
             await target.mockReset();
           })();

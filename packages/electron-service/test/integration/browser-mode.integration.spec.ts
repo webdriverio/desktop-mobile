@@ -555,3 +555,149 @@ describe('browser mode — set per multiremote instance', () => {
     expect(browserB.execute).not.toHaveBeenCalled();
   });
 });
+
+describe('browser mode — BiDi preload interceptor and mock syncing (#1172)', () => {
+  const DEV_SERVER = 'http://localhost:5173';
+
+  function isInjectionScript(arg: unknown): boolean {
+    return typeof arg === 'string' && arg.includes('window.electron.ipcRenderer') && arg.includes('__wdio_mocks__');
+  }
+
+  function attachPreloadRegistry(browser: FakeBrowser): Map<string, string> {
+    const active = new Map<string, string>();
+    let nextId = 1;
+    browser.scriptAddPreloadScript.mockImplementation(
+      async ({ functionDeclaration }: { functionDeclaration: string }) => {
+        const id = `preload-${nextId++}`;
+        active.set(id, functionDeclaration);
+        return { script: id };
+      },
+    );
+    browser.scriptRemovePreloadScript.mockImplementation(async ({ script }: { script: string }) => {
+      active.delete(script);
+    });
+    return active;
+  }
+
+  function runPreloadsInFreshWindow(active: Map<string, string>): Record<string, unknown> {
+    const win: Record<string, unknown> = {};
+    for (const declaration of active.values()) {
+      new Function('window', `(${declaration})()`)(win);
+    }
+    return win;
+  }
+
+  beforeEach(() => mockStore.clear());
+  afterEach(() => mockStore.clear());
+
+  it('registers the IPC injection script as a BiDi preload before the first navigation', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const seq: string[] = [];
+    browser.scriptAddPreloadScript.mockImplementation(async () => {
+      seq.push('preload');
+      return { script: 'preload-id' };
+    });
+    browser.url.mockImplementation(async () => {
+      seq.push('url');
+    });
+
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(1);
+    const { functionDeclaration } = browser.scriptAddPreloadScript.mock.calls[0][0] as { functionDeclaration: string };
+    expect(functionDeclaration.startsWith('() => {')).toBe(true);
+    expect(isInjectionScript(functionDeclaration)).toBe(true);
+    expect(seq).toEqual(['preload', 'url']);
+  });
+
+  it('skips post-load re-injection on navigation when a BiDi preload is active', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    browser.execute.mockClear();
+    await browser.url(`${DEV_SERVER}/page2`);
+
+    expect(browser.execute.mock.calls.filter((c) => isInjectionScript(c[0]))).toHaveLength(0);
+  });
+
+  it('falls back cleanly when BiDi preload registration fails, and ignores post-load errors when preload succeeds', async () => {
+    const fallbackBrowser = createFakeBrowser({ isBidi: true });
+    fallbackBrowser.scriptAddPreloadScript.mockRejectedValueOnce(new Error('bidi unavailable'));
+    const fallbackService = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await expect(
+      fallbackService.before({}, [], fallbackBrowser as unknown as WebdriverIO.Browser),
+    ).resolves.toBeUndefined();
+    expect(fallbackBrowser.execute.mock.calls.some((c) => isInjectionScript(c[0]))).toBe(true);
+
+    const preloadOkBrowser = createFakeBrowser({ isBidi: true });
+    preloadOkBrowser.execute.mockRejectedValueOnce(new Error('transient execute error'));
+    const preloadOkService = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await expect(
+      preloadOkService.before({}, [], preloadOkBrowser as unknown as WebdriverIO.Browser),
+    ).resolves.toBeUndefined();
+  });
+
+  it('registers preloads on every multiremote instance before navigating', async () => {
+    const caps: Record<string, WebdriverIO.Capabilities> = {
+      browserA: { 'wdio:electronServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:5173' } },
+      browserB: { 'wdio:electronServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:5174' } },
+    };
+    const { root, instances } = createFakeMultiremoteBrowser(caps, { isBidi: true });
+    const seq: string[] = [];
+    for (const [name, instance] of instances) {
+      instance.scriptAddPreloadScript.mockImplementation(async () => {
+        seq.push(`preload:${name}`);
+        return { script: `preload-${name}` };
+      });
+      instance.url.mockImplementation(async () => {
+        seq.push(`url:${name}`);
+      });
+    }
+
+    const capabilities = {
+      browserA: { capabilities: caps.browserA },
+      browserB: { capabilities: caps.browserB },
+    } as unknown as WebdriverIO.Capabilities;
+    const service = new ElectronWorkerService({}, capabilities);
+    await service.before(capabilities, [], root as unknown as WebdriverIO.MultiRemoteBrowser);
+
+    expect(root.scriptAddPreloadScript).not.toHaveBeenCalled();
+    expect(seq).toEqual(['preload:browserA', 'preload:browserB', 'url:browserA', 'url:browserB']);
+  });
+
+  it('carries registered mocks and their implementations into a freshly navigated page before app scripts run', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    const electronApi = browser.electron as unknown as ElectronServiceAPI;
+    const mockGetConfig = await electronApi.mock('get-config');
+    await mockGetConfig.mockResolvedValue({ theme: 'dark' });
+
+    const mockSync = await electronApi.mock('read-flag');
+    await mockSync.mockReturnValue(true);
+
+    const freshWindow = runPreloadsInFreshWindow(active);
+    const ipc = (
+      freshWindow.electron as {
+        ipcRenderer: {
+          invoke: (ch: string, ...args: unknown[]) => Promise<unknown>;
+          sendSync: (ch: string) => unknown;
+        };
+      }
+    ).ipcRenderer;
+
+    await expect(ipc.invoke('get-config')).resolves.toEqual({ theme: 'dark' });
+    expect(ipc.sendSync('read-flag')).toBe(true);
+
+    // Electron browser-mode mockRestore resets the implementation while keeping the channel registered.
+    await mockGetConfig.mockRestore();
+    const afterRestore = runPreloadsInFreshWindow(active);
+    const ipcAfterRestore = (afterRestore.electron as { ipcRenderer: { invoke: (ch: string) => Promise<unknown> } })
+      .ipcRenderer;
+    await expect(ipcAfterRestore.invoke('get-config')).resolves.toBeUndefined();
+  });
+});

@@ -11,6 +11,12 @@
 // `mock.update()` syncs the inner mock's call history back into the outer
 // mock so the test sees up-to-date state.
 
+import {
+  syncBrowserPreloadMockConfig,
+  syncBrowserPreloadMockRegister,
+  syncBrowserPreloadMockReset,
+  syncBrowserPreloadMockUnregister,
+} from '@wdio/native-core';
 import { fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, DioxusAPIs, DioxusMock } from '@wdio/native-types';
@@ -43,7 +49,9 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   const originalMock = outerMock.mock;
 
   log.debug(`[${command}] Registering inner mock in webview`);
-  await runInterceptorScript<void>(browserToUse, interceptor.buildRegistrationScript(command));
+  const registrationScript = interceptor.buildRegistrationScript(command);
+  await runInterceptorScript<void>(browserToUse, registrationScript);
+  await syncBrowserPreloadMockRegister(browserToUse, command, registrationScript);
   log.debug(`[${command}] Inner mock registered`);
 
   mock.update = async () => {
@@ -73,61 +81,59 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
     const s = interceptor.serializeHandler(implFn);
-    await runInterceptorScript<void>(browserToUse, interceptor.buildSetImplementationScript(command, s));
+    const script = interceptor.buildSetImplementationScript(command, s);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
     const s = interceptor.serializeHandler(implFn);
-    await runInterceptorScript<void>(browserToUse, interceptor.buildSetImplementationScript(command, s, true));
+    const script = interceptor.buildSetImplementationScript(command, s, true);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockReturnValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockReturnValue', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockReturnValue', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockReturnValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockReturnValueOnce', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockReturnValueOnce', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockResolvedValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockResolvedValue', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValue', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockResolvedValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockResolvedValueOnce', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValueOnce', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockRejectedValue = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockRejectedValue', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValue', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
   mock.mockRejectedValueOnce = async (value: unknown) => {
-    await runInterceptorScript<void>(
-      browserToUse,
-      interceptor.buildInnerSetterScript(command, 'mockRejectedValueOnce', value),
-    );
+    const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValueOnce', value);
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 
@@ -140,6 +146,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   mock.mockReset = async () => {
     const currentName = outerMock.getMockName();
     await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    await syncBrowserPreloadMockReset(browserToUse, command);
     // native-spy's reset calls mock.mockClear(), which this file replaced with a call into the app.
     // Put the local clear back while it runs, so only the outer mock is reset.
     const asyncMockClear = mock.mockClear;
@@ -159,12 +166,15 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     } finally {
       outerMockClear();
       mockStore.deleteMock(browserToUse, `dioxus.${command}`);
+      await syncBrowserPreloadMockUnregister(browserToUse, command);
     }
     return mock;
   };
 
   mock.mockReturnThis = async () => {
-    await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReturnThis'));
+    const script = interceptor.buildInnerInvocationScript(command, 'mockReturnThis');
+    await runInterceptorScript<void>(browserToUse, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script);
     return mock;
   };
 

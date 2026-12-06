@@ -305,34 +305,28 @@ Use `mockClear()` in `beforeEach` when you want a clean call history but want to
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — calling `mock(command)` alone after navigation will not re-register them. To recover, call `mockRestore()` (which removes the entry from the worker-side store) and then `mock(command)` to re-create the browser-side entry.
+With WebDriver BiDi — which browser mode's Chrome session uses by default — the service installs both the IPC interceptor and your current mocks as BiDi preload scripts. When you navigate with `browser.url()`, the new page starts with the interceptor and every mock you've created and configured already in place before any of the page's scripts run.
 
 ```ts
-it('re-registers mocks after navigation', async () => {
-  let mockGetConfig = await browser.tauri.mock('get_config');
+it('mocks commands called while the next page loads', async () => {
+  const mockGetConfig = await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
-  // Navigate to another route — wipes window.__wdio_mocks__
+  // Navigate to another route — BiDi preload replays the interceptor and mocks before app scripts run
   await browser.url('http://localhost:1420/settings');
 
-  // The browser-side entry is gone. Restore (removes from store), then mock() to re-create.
-  await mockGetConfig.mockRestore();
-  mockGetConfig = await browser.tauri.mock('get_config');
-  await mockGetConfig.mockResolvedValue({ theme: 'dark' });
-
-  await $('button#load-config').click();
   await mockGetConfig.update();
   expect(mockGetConfig).toHaveBeenCalledTimes(1);
 });
 ```
 
+With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), `browser.url()` re-runs the IPC injection script after navigation, which creates an empty `window.__wdio_mocks__`. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — call `mockRestore()` and then `mock(command)` to re-create them.
+
 ### Timing Caveat
 
-Commands the app calls while a page loads can't be mocked. The first page loads before `browser.tauri.mock()` is available, and each navigation starts the page with no mocks, so there's nothing to answer those calls.
-
-With WebDriver BiDi, which browser mode's Chrome session uses by default, the service installs its interceptor as a preload script, before any of the page's scripts. Calls made while the page loads then reach the interceptor, which rejects them as unmocked. With classic WebDriver, such as with `wdio:enforceWebDriverClassic`, the service patches `invoke` only once the page has loaded, so those calls don't reach it at all.
-
-Make such calls from a user action that your test triggers after creating the mocks, or test them in native mode.
+- **After you create mocks (BiDi, default):** mocks are synced into a BiDi preload script whenever you create, configure, reset, or restore them, so `invoke()` calls made while a subsequent page loads (module initialisation, `DOMContentLoaded`, `load`) hit your mocks.
+- **First page load:** the initial `devServerUrl` loads during `before()`, before test code runs and before `browser.tauri.mock()` can be called, so commands fired during that first load reach the interceptor with an empty registry and reject as unmocked. Navigate to the route (or reload `devServerUrl`) after configuring your mocks to test startup calls.
+- **Classic WebDriver (`wdio:enforceWebDriverClassic`):** there is no preload script, so the service patches `invoke` only after `browser.url()` resolves. Calls made while any page loads miss the interceptor; trigger them from a user action or use BiDi / native mode.
 
 ## Limitations
 
@@ -415,11 +409,11 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 ### `"unmocked Tauri command"` after navigation
 
-Navigating empties the page's mocks, and calling `mock(command)` alone doesn't put the mock back. Call `mockRestore()` on the mock, then `browser.tauri.mock(command)` to create it again, and set its implementation again; see [Navigation](#navigation).
+With WebDriver BiDi (the default), mocks created before `browser.url()` are replayed automatically via preload scripts. If you are running with classic WebDriver (`wdio:enforceWebDriverClassic`), navigating empties the page's mocks — call `mockRestore()`, then `browser.tauri.mock(command)` to re-create the mock and set its implementation again; see [Navigation](#navigation).
 
-### Commands the app calls while loading aren't mocked
+### Commands called on the initial page load aren't mocked
 
-Commands called while a page loads can't be mocked, because the page has no mocks yet; see [Timing Caveat](#timing-caveat).
+The initial `devServerUrl` loads during `before()` before test code can call `browser.tauri.mock()`. Configure your mocks and then navigate with `browser.url()` (or reload the page); see [Timing Caveat](#timing-caveat).
 
 ### "Dev server not reachable at …"
 
