@@ -7,22 +7,56 @@ export interface BidiPreloadBrowser {
   isBidi?: boolean;
   scriptAddPreloadScript?: (params: { functionDeclaration: string }) => Promise<{ script: string }>;
   scriptRemovePreloadScript?: (params: { script: string }) => Promise<unknown>;
+  execute?: (...args: never[]) => Promise<unknown>;
 }
+
+export type PreloadConfigKind = 'default' | 'once';
 
 export interface PreloadMockEntry {
   registrationScript: string;
-  configScripts: string[];
+  /** Current persistent behaviour (e.g. mockImplementation / mockReturnValue / mockResolvedValue / mockReturnThis). */
+  defaultConfigScript?: string;
+  /** Pending one-time responses queued with *Once setters; pruned before navigation when already consumed. */
+  onceConfigScripts: string[];
 }
 
 interface PreloadSession {
   mocks: Map<string, PreloadMockEntry>;
   mocksPreloadId?: string;
+  /** Preload IDs whose removal failed so subsequent syncs retry removing them instead of leaking them. */
+  stalePreloadIds: Set<string>;
   lastAppliedScript?: string;
   syncChain: Promise<void>;
   cleared: boolean;
 }
 
 const sessions = new WeakMap<object, PreloadSession>();
+
+function resolvePreloadTargets(
+  browser: BidiPreloadBrowser,
+): Array<{ browser: BidiPreloadBrowser; session: PreloadSession }> {
+  const direct = sessions.get(browser);
+  if (direct) {
+    return [{ browser, session: direct }];
+  }
+  if (isMultiremote(browser as WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser)) {
+    const mr = browser as unknown as { instances: string[]; getInstance: (name: string) => BidiPreloadBrowser };
+    const targets: Array<{ browser: BidiPreloadBrowser; session: PreloadSession }> = [];
+    for (const instanceName of mr.instances) {
+      try {
+        const instance = mr.getInstance(instanceName);
+        const session = sessions.get(instance);
+        if (session) {
+          targets.push({ browser: instance, session });
+        }
+      } catch {
+        // Ignore unavailable multiremote instances.
+      }
+    }
+    return targets;
+  }
+  return [];
+}
 
 /**
  * Wrap a framework's browser-mode IPC injection IIFE as a BiDi preload function declaration
@@ -54,6 +88,7 @@ export async function registerBrowserIpcPreload(
     await browser.scriptAddPreloadScript({ functionDeclaration: `() => {\n${injectionScript}\n}` });
     sessions.set(browser, {
       mocks: new Map(),
+      stalePreloadIds: new Set(),
       syncChain: Promise.resolve(),
       cleared: false,
     });
@@ -66,28 +101,55 @@ export async function registerBrowserIpcPreload(
 }
 
 /**
- * Returns `true` when `registerBrowserIpcPreload` succeeded for this browser session and has
- * not been cleared. Used by `browser.url()` overrides to skip redundant classic re-injection
- * only when a BiDi preload is actually active.
+ * Returns `true` when `registerBrowserIpcPreload` succeeded for this browser session (or every
+ * instance of a multiremote browser) and has not been cleared. Used by `browser.url()`
+ * overrides to skip redundant classic re-injection only when a BiDi preload is actually active.
  */
 export function hasBrowserIpcPreload(browser: object): boolean {
-  return sessions.has(browser);
+  if (sessions.has(browser)) {
+    return true;
+  }
+  if (isMultiremote(browser as WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser)) {
+    const mr = browser as unknown as { instances: string[]; getInstance: (name: string) => object };
+    return (
+      mr.instances.length > 0 &&
+      mr.instances.every((name) => {
+        try {
+          return sessions.has(mr.getInstance(name));
+        } catch {
+          return false;
+        }
+      })
+    );
+  }
+  return false;
 }
 
 /**
  * Build a BiDi preload function declaration that replays every registered mock and its
- * configured behaviour (`mockImplementation`, `mockResolvedValue`, `*Once`, etc.) into
+ * current persistent behaviour plus any unconsumed one-time responses into
  * `window.__wdio_mocks__` before any page scripts run.
  */
 export function buildMocksPreloadFunctionDeclaration(entries: Iterable<PreloadMockEntry>): string {
   const statements: string[] = [];
   for (const entry of entries) {
     statements.push(`  (${entry.registrationScript})();`);
-    for (const configScript of entry.configScripts) {
-      statements.push(`  (${configScript})();`);
+    if (entry.defaultConfigScript !== undefined) {
+      statements.push(`  (${entry.defaultConfigScript})();`);
+    }
+    for (const onceScript of entry.onceConfigScripts) {
+      statements.push(`  (${onceScript})();`);
     }
   }
   return `() => {\n  if (!window.__wdio_spy__ || !window.__wdio_spy__.fn) { return; }\n${statements.join('\n')}\n}`;
+}
+
+async function runWithSingleRetry<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch {
+    return await operation();
+  }
 }
 
 function enqueueSync(browser: BidiPreloadBrowser, session: PreloadSession): Promise<void> {
@@ -99,20 +161,46 @@ function enqueueSync(browser: BidiPreloadBrowser, session: PreloadSession): Prom
     const desiredScript =
       session.mocks.size > 0 ? buildMocksPreloadFunctionDeclaration(session.mocks.values()) : undefined;
 
-    if (desiredScript === session.lastAppliedScript) {
+    if (desiredScript === session.lastAppliedScript && session.stalePreloadIds.size === 0) {
       return;
     }
 
+    const idsToRemove = new Set<string>(session.stalePreloadIds);
     if (session.mocksPreloadId !== undefined) {
-      const previousId = session.mocksPreloadId;
-      session.mocksPreloadId = undefined;
-      session.lastAppliedScript = undefined;
+      idsToRemove.add(session.mocksPreloadId);
+    }
+
+    if (idsToRemove.size > 0) {
       if (typeof browser.scriptRemovePreloadScript === 'function') {
-        try {
-          await browser.scriptRemovePreloadScript({ script: previousId });
-        } catch (error) {
-          log.warn('Failed to remove previous BiDi mock preload script:', error);
+        const removePreload = browser.scriptRemovePreloadScript.bind(browser);
+        let firstRemoveError: unknown;
+        for (const id of idsToRemove) {
+          try {
+            await runWithSingleRetry(() => removePreload({ script: id }));
+            session.stalePreloadIds.delete(id);
+            if (session.mocksPreloadId === id) {
+              session.mocksPreloadId = undefined;
+              session.lastAppliedScript = undefined;
+            }
+          } catch (error) {
+            log.warn(`Failed to remove previous BiDi mock preload script (${id}):`, error);
+            session.stalePreloadIds.add(id);
+            if (session.mocksPreloadId === id) {
+              session.mocksPreloadId = undefined;
+              session.lastAppliedScript = undefined;
+            }
+            if (firstRemoveError === undefined) {
+              firstRemoveError = error;
+            }
+          }
         }
+        if (firstRemoveError !== undefined) {
+          throw firstRemoveError;
+        }
+      } else {
+        session.stalePreloadIds.clear();
+        session.mocksPreloadId = undefined;
+        session.lastAppliedScript = undefined;
       }
     }
 
@@ -133,8 +221,9 @@ function enqueueSync(browser: BidiPreloadBrowser, session: PreloadSession): Prom
       return;
     }
 
+    const addPreload = browser.scriptAddPreloadScript.bind(browser);
     try {
-      const result = await browser.scriptAddPreloadScript({ functionDeclaration: latestScript });
+      const result = await runWithSingleRetry(() => addPreload({ functionDeclaration: latestScript }));
       if (session.cleared || sessions.get(browser) !== session) {
         return;
       }
@@ -144,15 +233,23 @@ function enqueueSync(browser: BidiPreloadBrowser, session: PreloadSession): Prom
       log.warn('Failed to sync BiDi mock preload script:', error);
       session.mocksPreloadId = undefined;
       session.lastAppliedScript = undefined;
+      throw error;
     }
   };
 
-  session.syncChain = session.syncChain.then(run, run);
-  return session.syncChain;
+  const task = session.syncChain.then(run, run);
+  // Keep the internal chain fulfilled so a failed sync never poisons subsequent updates,
+  // while returning `task` so callers observe the failure.
+  session.syncChain = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
 }
 
 /**
  * Record a newly registered browser-mode mock for BiDi preload replay on subsequent navigations.
+ * Applies to every active BiDi instance when called with a multiremote root.
  * No-ops when the session does not have an active BiDi preload.
  */
 export async function syncBrowserPreloadMockRegister(
@@ -160,34 +257,49 @@ export async function syncBrowserPreloadMockRegister(
   name: string,
   registrationScript: string,
 ): Promise<void> {
-  const session = sessions.get(browser);
-  if (!session) {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
     return;
   }
-  session.mocks.set(name, { registrationScript, configScripts: [] });
-  await enqueueSync(browser, session);
+  await Promise.all(
+    targets.map(({ browser: targetBrowser, session }) => {
+      session.mocks.set(name, { registrationScript, onceConfigScripts: [] });
+      return enqueueSync(targetBrowser, session);
+    }),
+  );
 }
 
 /**
- * Append a configuration script (e.g. `mockImplementation`, `mockResolvedValue`, `mockReturnThis`)
- * to an existing preload mock entry and refresh the BiDi preload.
- * No-ops when the session does not have an active BiDi preload or `name` is not tracked.
+ * Update a tracked mock's configuration in the BiDi preload.
+ * - `'default'` replaces the mock's current persistent setter (`mockImplementation`,
+ *   `mockReturnValue`, `mockResolvedValue`, `mockRejectedValue`, `mockReturnThis`) so
+ *   repeated updates stay O(1) per mock.
+ * - `'once'` appends to the mock's pending one-time queue (`*Once` setters).
  */
 export async function syncBrowserPreloadMockConfig(
   browser: BidiPreloadBrowser,
   name: string,
   configScript: string,
+  kind: PreloadConfigKind = 'default',
 ): Promise<void> {
-  const session = sessions.get(browser);
-  if (!session) {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
     return;
   }
-  const entry = session.mocks.get(name);
-  if (!entry) {
-    return;
-  }
-  entry.configScripts.push(configScript);
-  await enqueueSync(browser, session);
+  await Promise.all(
+    targets.map(({ browser: targetBrowser, session }) => {
+      const entry = session.mocks.get(name);
+      if (!entry) {
+        return Promise.resolve();
+      }
+      if (kind === 'once') {
+        entry.onceConfigScripts.push(configScript);
+      } else {
+        entry.defaultConfigScript = configScript;
+      }
+      return enqueueSync(targetBrowser, session);
+    }),
+  );
 }
 
 /**
@@ -195,16 +307,21 @@ export async function syncBrowserPreloadMockConfig(
  * and refresh the BiDi preload.
  */
 export async function syncBrowserPreloadMockReset(browser: BidiPreloadBrowser, name: string): Promise<void> {
-  const session = sessions.get(browser);
-  if (!session) {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
     return;
   }
-  const entry = session.mocks.get(name);
-  if (!entry) {
-    return;
-  }
-  entry.configScripts = [];
-  await enqueueSync(browser, session);
+  await Promise.all(
+    targets.map(({ browser: targetBrowser, session }) => {
+      const entry = session.mocks.get(name);
+      if (!entry) {
+        return Promise.resolve();
+      }
+      entry.defaultConfigScript = undefined;
+      entry.onceConfigScripts = [];
+      return enqueueSync(targetBrowser, session);
+    }),
+  );
 }
 
 /**
@@ -212,14 +329,84 @@ export async function syncBrowserPreloadMockReset(browser: BidiPreloadBrowser, n
  * or remove the mocks preload script.
  */
 export async function syncBrowserPreloadMockUnregister(browser: BidiPreloadBrowser, name: string): Promise<void> {
-  const session = sessions.get(browser);
-  if (!session) {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
     return;
   }
-  if (!session.mocks.delete(name)) {
+  await Promise.all(
+    targets.map(({ browser: targetBrowser, session }) => {
+      const removed = session.mocks.delete(name);
+      if (!removed && session.stalePreloadIds.size === 0) {
+        return Promise.resolve();
+      }
+      return enqueueSync(targetBrowser, session);
+    }),
+  );
+}
+
+/**
+ * Before navigating via `browser.url(href)`, inspect the current page's inner mocks for any
+ * pending `*Once` responses that have already been consumed and prune them from the preload
+ * so consumed one-time responses do not replay on the next page.
+ */
+export async function prepareBrowserPreloadForNavigation(browser: BidiPreloadBrowser): Promise<void> {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
     return;
   }
-  await enqueueSync(browser, session);
+
+  await Promise.all(
+    targets.map(async ({ browser: targetBrowser, session }) => {
+      const withOnce = [...session.mocks.entries()].filter(([, entry]) => entry.onceConfigScripts.length > 0);
+      if (withOnce.length === 0 || typeof targetBrowser.execute !== 'function') {
+        return;
+      }
+
+      const names = withOnce.map(([name]) => name);
+      const readScript = `return (function(names) {
+  var mocks = window.__wdio_mocks__;
+  if (!mocks) { return null; }
+  var counts = {};
+  for (var i = 0; i < names.length; i++) {
+    var m = mocks[names[i]];
+    if (m && typeof m.__wdioPendingOnceCount === 'number') {
+      counts[names[i]] = m.__wdioPendingOnceCount;
+    }
+  }
+  return counts;
+})(${JSON.stringify(names)})`;
+
+      let raw: unknown;
+      try {
+        raw = await (targetBrowser.execute as (script: string) => Promise<unknown>)(readScript);
+      } catch (error) {
+        log.warn('Failed to read pending one-time mock counts before navigation:', error);
+        return;
+      }
+
+      if (!raw || typeof raw !== 'object') {
+        return;
+      }
+      const counts = raw as Record<string, unknown>;
+      let changed = false;
+      for (const [name, entry] of withOnce) {
+        const remaining = counts[name];
+        if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) {
+          continue;
+        }
+        const clamped = Math.min(Math.floor(remaining), entry.onceConfigScripts.length);
+        if (clamped < entry.onceConfigScripts.length) {
+          entry.onceConfigScripts =
+            clamped === 0 ? [] : entry.onceConfigScripts.slice(entry.onceConfigScripts.length - clamped);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        await enqueueSync(targetBrowser, session);
+      }
+    }),
+  );
 }
 
 function clearSingleSession(browser: object): void {
@@ -227,6 +414,7 @@ function clearSingleSession(browser: object): void {
   if (session) {
     session.cleared = true;
     session.mocks.clear();
+    session.stalePreloadIds.clear();
     sessions.delete(browser);
   }
 }

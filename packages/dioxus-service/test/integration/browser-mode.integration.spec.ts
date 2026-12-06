@@ -470,4 +470,44 @@ describe('browser mode — BiDi preload interceptor and mock syncing (#1172)', (
       'unmocked Dioxus command and no bridge invoke installed: read_config',
     );
   });
+
+  it('prunes consumed mockResolvedValueOnce responses before navigation and replaces equal-count history on update()', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    let currentWindow: Record<string, unknown> = {};
+    const reloadWindow = () => {
+      currentWindow = runPreloadsInFreshWindow(active);
+    };
+    browser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+        return new Function('window', script)(currentWindow);
+      }
+      return undefined;
+    });
+    browser.url.mockImplementation(async () => {
+      reloadWindow();
+    });
+
+    const service = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    const dioxusApi = (browser as unknown as { dioxus: DioxusServiceAPI }).dioxus;
+    const mockRead = await dioxusApi.mock('read_config');
+    await mockRead.mockResolvedValue('default-val');
+    await mockRead.mockResolvedValueOnce('once-val');
+
+    const page1Dx = currentWindow.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+    await expect(page1Dx.invoke('read_config', { page: 1 })).resolves.toBe('once-val');
+    await mockRead.update();
+    expect(mockRead.mock.calls).toEqual([[{ page: 1 }]]);
+
+    await browser.url(`${DEV_SERVER}/page2`);
+    const page2Dx = currentWindow.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+    await expect(page2Dx.invoke('read_config', { page: 2 })).resolves.toBe('default-val');
+    await mockRead.update();
+    expect(mockRead.mock.calls).toEqual([[{ page: 2 }]]);
+  });
 });

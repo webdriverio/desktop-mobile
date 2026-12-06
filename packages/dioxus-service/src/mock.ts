@@ -57,17 +57,13 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   mock.update = async () => {
     const raw = await runInterceptorScript<unknown>(browserToUse, interceptor.buildCallDataReadScript(command));
     const sync = interceptor.parseCallData(raw);
-    const existing = originalMock.calls.length;
 
-    if (sync.calls.length < existing) {
-      // Inner shrank (mockClear or page reload). Replace state wholesale.
-      (originalMock.calls as unknown[][]).length = 0;
-      (originalMock.results as { type: string; value: unknown }[]).length = 0;
-      (originalMock.invocationCallOrder as number[]).length = 0;
-    }
-
-    const startAt = sync.calls.length < existing ? 0 : existing;
-    for (let i = startAt; i < sync.calls.length; i++) {
+    // Replace outer history wholesale so calls from a newly navigated page always
+    // overwrite previous-page history even when both pages made the same number of calls.
+    (originalMock.calls as unknown[][]).length = 0;
+    (originalMock.results as { type: string; value: unknown }[]).length = 0;
+    (originalMock.invocationCallOrder as number[]).length = 0;
+    for (let i = 0; i < sync.calls.length; i++) {
       (originalMock.calls as unknown[][]).push(sync.calls[i]);
       (originalMock.results as { type: string; value: unknown }[]).push(
         sync.results[i] ?? { type: 'return', value: undefined },
@@ -83,7 +79,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     const s = interceptor.serializeHandler(implFn);
     const script = interceptor.buildSetImplementationScript(command, s);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'default');
     return mock;
   };
 
@@ -91,49 +87,49 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     const s = interceptor.serializeHandler(implFn);
     const script = interceptor.buildSetImplementationScript(command, s, true);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'once');
     return mock;
   };
 
   mock.mockReturnValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockReturnValue', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'default');
     return mock;
   };
 
   mock.mockReturnValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockReturnValueOnce', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'once');
     return mock;
   };
 
   mock.mockResolvedValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValue', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'default');
     return mock;
   };
 
   mock.mockResolvedValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValueOnce', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'once');
     return mock;
   };
 
   mock.mockRejectedValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValue', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'default');
     return mock;
   };
 
   mock.mockRejectedValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValueOnce', value);
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'once');
     return mock;
   };
 
@@ -174,7 +170,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   mock.mockReturnThis = async () => {
     const script = interceptor.buildInnerInvocationScript(command, 'mockReturnThis');
     await runInterceptorScript<void>(browserToUse, script);
-    await syncBrowserPreloadMockConfig(browserToUse, command, script);
+    await syncBrowserPreloadMockConfig(browserToUse, command, script, 'default');
     return mock;
   };
 

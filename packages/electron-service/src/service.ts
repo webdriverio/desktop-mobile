@@ -3,6 +3,7 @@ import {
   clearBrowserPreloadState,
   forEachInstance,
   hasBrowserIpcPreload,
+  prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   runOnEachInstance,
   syncBrowserPreloadMockRegister,
@@ -611,12 +612,12 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       originalUrl: (href?: string) => Promise<string | undefined>,
       href?: string,
     ): Promise<string | undefined> {
+      const isBrowserMode = Boolean((this as unknown as Record<string, boolean>).__wdioElectronBrowserMode__);
+      if (href !== undefined && isBrowserMode && hasBrowserIpcPreload(this)) {
+        await prepareBrowserPreloadForNavigation(this);
+      }
       const result = await Reflect.apply(originalUrl, this, [href]);
-      if (
-        href !== undefined &&
-        (this as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ &&
-        !hasBrowserIpcPreload(this)
-      ) {
+      if (href !== undefined && isBrowserMode && !hasBrowserIpcPreload(this)) {
         try {
           await this.execute(injectionScript);
         } catch (error) {

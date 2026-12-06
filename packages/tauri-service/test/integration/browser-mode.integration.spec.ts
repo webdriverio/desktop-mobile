@@ -572,4 +572,48 @@ describe('browser mode — BiDi preload mock syncing (#1172)', () => {
 
     expect(browser.execute.mock.calls.filter((c) => isInjectionScript(c[0])).length).toBeGreaterThan(0);
   });
+
+  it('prunes consumed mockResolvedValueOnce responses before navigation and replaces equal-count history on update()', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    let currentWindow: Record<string, unknown> = {};
+    const reloadWindow = () => {
+      currentWindow = runPreloadsInFreshWindow(active);
+    };
+    browser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+        return new Function('window', script)(currentWindow);
+      }
+      return undefined;
+    });
+    browser.url.mockImplementation(async () => {
+      reloadWindow();
+    });
+
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], browser as unknown as WebdriverIO.Browser);
+
+    const tauriApi = (browser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const mockGetConfig = await tauriApi.mock('get_config');
+    await mockGetConfig.mockResolvedValue('default-val');
+    await mockGetConfig.mockResolvedValueOnce('once-val');
+
+    // Page 1 consumes the one-time response and syncs 1 call with args { page: 1 }.
+    const page1Internals = currentWindow.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(page1Internals.invoke('get_config', { page: 1 })).resolves.toBe('once-val');
+    await mockGetConfig.update();
+    expect(mockGetConfig.mock.calls).toEqual([[{ page: 1 }]]);
+
+    // Navigating to page 2 prunes the consumed once response; page 2 receives 'default-val'
+    // and its single call replaces page 1's single call on update().
+    await browser.url(`${DEV_SERVER}/page2`);
+    const page2Internals = currentWindow.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(page2Internals.invoke('get_config', { page: 2 })).resolves.toBe('default-val');
+    await mockGetConfig.update();
+    expect(mockGetConfig.mock.calls).toEqual([[{ page: 2 }]]);
+  });
 });

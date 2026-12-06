@@ -2,6 +2,7 @@ import {
   clearBrowserPreloadState,
   forEachInstance,
   hasBrowserIpcPreload,
+  prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   requireInstance,
   runOnEachInstance,
@@ -248,6 +249,9 @@ export default class DioxusWorkerService {
       originalUrl: (u?: string) => Promise<unknown>,
       url?: string,
     ): Promise<unknown> {
+      if (url !== undefined && hasBrowserIpcPreload(this)) {
+        await prepareBrowserPreloadForNavigation(this);
+      }
       const result = await Reflect.apply(originalUrl, this, [url]);
       if (url !== undefined && !hasBrowserIpcPreload(this)) {
         await injectSpy(this).catch((err) => {

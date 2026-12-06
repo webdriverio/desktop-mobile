@@ -79,6 +79,10 @@ export const WDIO_MOCK_SETUP_SCRIPT = `  window.__wdio_call_id__ = window.__wdio
       get: function() { return _mockSnapshot; },
       enumerable: true, configurable: true
     });
+    Object.defineProperty(mockFn, '__wdioPendingOnceCount', {
+      get: function() { return _implQueue.length; },
+      enumerable: false, configurable: true
+    });
     mockFn.mockName = function(n) { _name = n; return mockFn; };
     mockFn.getMockName = function() { return _name; };
     mockFn.getMockImplementation = function() { return _defaultImpl; };

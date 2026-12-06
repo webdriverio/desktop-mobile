@@ -285,35 +285,19 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     const raw = await runInterceptorScript<unknown>(browser, interceptor.buildCallDataReadScript(command));
     const syncData = interceptor.parseCallData(raw);
 
-    const existingCount = originalMock.calls.length;
-    if (syncData.calls.length < existingCount) {
-      log.debug(`[${command}] Browser-mode inner mock shrank; replacing outer data`);
-      (originalMock.calls as unknown[][]).length = 0;
-      (originalMock.results as { type: string; value: unknown }[]).length = 0;
-      (originalMock.invocationCallOrder as number[]).length = 0;
-      for (let i = 0; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
-    } else if (existingCount < syncData.calls.length) {
-      // Browser-mode: load-bearing for diagnosing mock-sync races (mirrors createMock).
-      log.debug(
-        `[${command}] browser-mode mock.update: applying ${syncData.calls.length - existingCount} new calls (inner=${syncData.calls.length}, outer=${existingCount})`,
+    // Replace outer history wholesale so calls from a newly navigated page always
+    // overwrite previous-page history even when both pages made the same number of calls.
+    (originalMock.calls as unknown[][]).length = 0;
+    (originalMock.results as { type: string; value: unknown }[]).length = 0;
+    (originalMock.invocationCallOrder as number[]).length = 0;
+    for (let i = 0; i < syncData.calls.length; i++) {
+      (originalMock.calls as unknown[][]).push(syncData.calls[i]);
+      (originalMock.results as { type: string; value: unknown }[]).push(
+        syncData.results[i] ?? { type: 'return', value: undefined },
       );
-      for (let i = existingCount; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
+      (originalMock.invocationCallOrder as number[]).push(
+        syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
+      );
     }
     return mock;
   };
@@ -322,7 +306,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     const s = interceptor.serializeHandler(implFn);
     const script = interceptor.buildSetImplementationScript(command, s);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'default');
     outerMockImplementation(implFn);
     return mock;
   };
@@ -331,7 +315,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     const s = interceptor.serializeHandler(implFn);
     const script = interceptor.buildSetImplementationScript(command, s, true);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'once');
     outerMockImplementationOnce(implFn);
     return mock;
   };
@@ -339,42 +323,42 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
   mock.mockReturnValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockReturnValue', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'default');
     return mock;
   };
 
   mock.mockReturnValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockReturnValueOnce', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'once');
     return mock;
   };
 
   mock.mockResolvedValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValue', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'default');
     return mock;
   };
 
   mock.mockResolvedValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockResolvedValueOnce', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'once');
     return mock;
   };
 
   mock.mockRejectedValue = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValue', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'default');
     return mock;
   };
 
   mock.mockRejectedValueOnce = async (value: unknown) => {
     const script = interceptor.buildInnerSetterScript(command, 'mockRejectedValueOnce', value);
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'once');
     return mock;
   };
 
@@ -411,7 +395,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
   mock.mockReturnThis = async () => {
     const script = interceptor.buildInnerInvocationScript(command, 'mockReturnThis');
     await runInterceptorScript<void>(browser, script);
-    await syncBrowserPreloadMockConfig(browser, command, script);
+    await syncBrowserPreloadMockConfig(browser, command, script, 'default');
     return mock;
   };
 

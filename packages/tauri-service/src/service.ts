@@ -3,6 +3,7 @@ import {
   forEachInstance,
   hasBrowserIpcPreload,
   instanceFailuresError,
+  prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   requireInstance,
   runOnEachInstance,
@@ -443,12 +444,12 @@ export default class TauriWorkerService {
       originalUrl: (href?: string) => Promise<string | undefined>,
       href?: string,
     ): Promise<string | undefined> {
+      const isBrowserMode = Boolean((this as unknown as Record<string, boolean>).__wdioBrowserMode__);
+      if (href !== undefined && isBrowserMode && hasBrowserIpcPreload(this)) {
+        await prepareBrowserPreloadForNavigation(this);
+      }
       const result = await Reflect.apply(originalUrl, this, [href]);
-      if (
-        href !== undefined &&
-        (this as unknown as Record<string, boolean>).__wdioBrowserMode__ &&
-        !hasBrowserIpcPreload(this)
-      ) {
+      if (href !== undefined && isBrowserMode && !hasBrowserIpcPreload(this)) {
         try {
           await this.execute(injectionScript);
         } catch (error) {
