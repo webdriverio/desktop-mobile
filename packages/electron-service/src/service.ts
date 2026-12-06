@@ -283,6 +283,26 @@ function getMockUpdateScheduler(browser: WebdriverIO.Browser): MockUpdateSchedul
   return scheduler;
 }
 
+/**
+ * Walk a WebdriverIO element's `parent` chain to its owning browser instance
+ * (matching `@wdio/utils`'s `getBrowserObject` without a runtime dependency on it).
+ */
+function resolveElementBrowser(element: unknown, fallback: WebdriverIO.Browser): WebdriverIO.Browser {
+  let current = element as { parent?: unknown; browser?: WebdriverIO.Browser } | undefined;
+  const seen = new Set<unknown>();
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    if (current.browser) {
+      return current.browser;
+    }
+    if (!current.parent) {
+      return current !== element ? (current as WebdriverIO.Browser) : fallback;
+    }
+    current = current.parent as { parent?: unknown; browser?: WebdriverIO.Browser };
+  }
+  return fallback;
+}
+
 const log = createLogger('electron-service', 'service');
 
 type ElementCommands = 'click' | 'doubleClick' | 'setValue' | 'clearValue';
@@ -395,6 +415,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         const instanceApps = electronInstances.flatMap(({ caps }) => caps['goog:chromeOptions']?.binary ?? []);
         const instancesShareApp = new Set(instanceApps).size < instanceApps.length;
 
+        let anyInstanceHasElectronApi = false;
         for (const { name: instance, browser: mrInstance, caps, options } of electronInstances) {
           stage = `initCdpBridge:${instance}`;
           log.info(`Initialising CDP bridge for instance: ${instance}`);
@@ -427,10 +448,16 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           const hasElectronApiForMrInstance = isElectronApiAvailable(mrInstance, mrCdpBridge);
 
           if (hasElectronApiForMrInstance) {
+            anyInstanceHasElectronApi = true;
             stage = `copyOriginalApi:${instance}`;
             await copyOriginalApi(mrInstance);
           }
           log.info(`Instance ${instance} ready`);
+        }
+
+        if (anyInstanceHasElectronApi) {
+          stage = 'installCommandOverrides:multiremote';
+          this.installCommandOverrides(mrBrowser as unknown as WebdriverIO.Browser);
         }
       } else {
         stage = 'getPuppeteer:single';
@@ -722,11 +749,13 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser;
     try {
       // In multiremote, the override is registered on the root but fires per
-      // instance — element.browser is the per-instance owning session. Route
-      // through that browser's scheduler so per-instance mock keys match;
-      // otherwise the root scheduler filters everything out.
+      // instance. WebdriverIO elements point at their owning browser through
+      // `element.parent` (nested elements walk up to a Browser or a
+      // BrowsingContext with `.browser`). Route through that browser's
+      // scheduler so per-instance mock keys match; otherwise the root
+      // scheduler filters everything out.
       installMockSyncOverride(browser, commandName, (element) => {
-        const ownerBrowser = (element as { browser?: WebdriverIO.Browser }).browser ?? browser;
+        const ownerBrowser = resolveElementBrowser(element, browser);
         return getMockUpdateScheduler(ownerBrowser).schedule();
       });
     } catch (error) {
