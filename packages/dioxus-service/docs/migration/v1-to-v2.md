@@ -26,11 +26,11 @@ v2 needs Node.js 22 (22.23.4+), 24 (24.22.1+) or 26 (26.12.1+). Node.js 23.x and
 
 #### WebdriverIO packages are optional peers
 
-The service used to bring its own copies of `webdriverio` and `@wdio/types` but they are now optional peers.
+The service used to bring its own copies of `webdriverio` and `@wdio/types`, but they are now optional peers.
 
-- **Testrunner mode:** nothing new to install.
-- **Standalone mode** (no testrunner): install `webdriverio` next to the service.
-- **pnpm with hoisting turned off, or Yarn Plug'n'Play:** list `webdriverio` and `@wdio/types` as direct dependencies, even in testrunner mode.
+- **Testrunner mode:** nothing new to install; the testrunner supplies them.
+- **Standalone mode:** install `webdriverio` next to the service. With standard node_modules package resolution, this also provides `@wdio/types`.
+- **pnpm (hoisting disabled), or Yarn Plug'n'Play:** in either mode, list `webdriverio` and `@wdio/types` as direct dependencies.
 
 ### Rust crates
 
@@ -82,97 +82,69 @@ See [Apps With Their Own Window Callback](../app-setup.md#apps-with-their-own-wi
 
 ### Configuration and options
 
-#### `commandTimeout` and `rootDir` removed
+#### Removed options
 
-`commandTimeout` is removed. It never took effect. To bound each WebDriver request, set WebdriverIO's `connectionRetryTimeout`. `rootDir` is removed from the service options too: it did nothing.
+`commandTimeout` has been removed from the service options. To bound each WebDriver request, set WebdriverIO's `connectionRetryTimeout`.
 
-**Before (v1):**
+`rootDir` has been removed from the service and standalone session options. To specify the app binary, set appBinaryPath or a capability’s `'dioxus:options'.application`.
+`'dioxus:options'.webviewOptions` has also been removed and has no WebdriverIO replacement. To set the native app’s initial window size, use Dioxus’s `Config::with_window` with `WindowBuilder::with_inner_size` in the app.
 
-```ts
-services: [['@wdio/dioxus-service', { commandTimeout: 60_000, rootDir: './app' }]],
-```
 
-**After (v2):**
+#### `'dioxus:options'.args` is now passed to the app
 
-```ts
-connectionRetryTimeout: 60_000,
-services: [['@wdio/dioxus-service', {}]],
-```
+In v1, `'dioxus:options'.args` was ignored, so the app received `appArgs`. In v2, setting `args` overrides `appArgs` for that capability.
 
-#### `'dioxus:options'.args` replaces `appArgs`
+The lists are not merged: `args` must contain every argument you want to pass, and `args: []` launches the app with no arguments. Remove `args` to continue using `appArgs`.
 
-`'dioxus:options'.args` now reaches the app, and replaces `appArgs` for that capability. The two lists don't merge, so `args: []` launches the app with no arguments. If a capability sets `args`, make it the app's full argument list, or remove it to use `appArgs`.
-
-`'dioxus:options'.webviewOptions` never had an effect, and no longer type-checks. Delete it.
-
-**Before (v1):**
+For example:
 
 ```ts
-'dioxus:options': {
-  application: './target/debug/my_app',
-  args: ['--debug'],
-  webviewOptions: { width: 1280, height: 720 },
-},
+services: [['@wdio/dioxus-service', { appArgs: ['--debug'] }]],
+capabilities: [
+  {
+    'dioxus:options': {
+      application: './target/debug/my_app',
+      args: ['--verbose'],
+    },
+  },
+],
 ```
 
-**After (v2):**
-
-```ts
-'dioxus:options': {
-  application: './target/debug/my_app',
-  args: ['--debug'], // now passed to the app, in place of appArgs
-},
-```
+v1 passes `--debug` to this app; v2 passes `--verbose`. To preserve v1’s behaviour, delete `args` from the capability.
 
 See [`dioxus:options` Fields](../configuration.md#dioxusoptions-fields).
 
 #### `driverProvider` per capability
 
-`driverProvider` set in a capability's `wdio:dioxusServiceOptions` now applies to that capability. A run fails at startup if any capability sets `'external'`, or inherits a service-level `'external'` without overriding it. Before, `'external'` on a later capability started the embedded driver. `'external'` isn't available yet ([#713](https://github.com/webdriverio/desktop-mobile/issues/713)), so remove the setting or set `'embedded'`. A value other than `'embedded'` or `'external'` also stops the run, with `driverProvider must be 'embedded' or 'external', not "<value>".`
+`driverProvider` in a capability's `wdio:dioxusServiceOptions` now overrides the service-level value for that capability; v1 used only the first capability's setting.
+
+v2 validates every capability before startup. Any capability resolving to `'external'`, including through inheritance, stops the run because `'external'` isn't available yet ([#713](https://github.com/webdriverio/desktop-mobile/issues/713)). Remove the setting to use the default `'embedded'`, or set `'embedded'` explicitly. Unknown values also stop the run.
 
 #### `embeddedPort` is a preferred port
 
-`embeddedPort` is now a preferred port. A busy one is skipped for a free port, each further app prefers the next port up, and the service connects to whichever port it chose. Before, the service used the port without checking it, so an app left over from an earlier run could answer instead. If your tests or tooling assume the app is on exactly `embeddedPort`, don't. See [`embeddedPort`](../configuration.md#embeddedport-number-optional).
+`embeddedPort` is now a preference, not a fixed assignment. The service skips busy ports, chooses a free port for each app and connects to it automatically. In v1, it used the port without checking it, so an app left over from an earlier run could answer instead.
 
-#### The embedded driver refuses other hosts and browsers
-
-The embedded driver's server refuses, with a `403`, a request whose `Host` header isn't `127.0.0.1`, `localhost` or `[::1]` on its port, and any request with an `Origin` header, so a web page can't reach it through DNS rebinding. Connect through `127.0.0.1` or `localhost`. The service already does. It still starts only when the service launches the app.
+No change is needed unless your own tooling connects to the server directly and assumes it uses exactly `embeddedPort`. See [`embeddedPort`](../configuration.md#embeddedport-number-optional).
 
 ### Mocking
 
 #### Each multiremote instance has its own mocks
 
-In multiremote, each instance's `browser.dioxus.mock()` gets its own mock, and restoring one leaves the others in place. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance only touch that instance's mocks, while on the root they cover every instance. A test that relied on one instance's bulk operation reaching another instance's mocks must call it on that instance, or on the root.
+Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
 
 #### `clearMocks`, `resetMocks` and `restoreMocks` take effect
 
-`clearMocks`, `resetMocks` and `restoreMocks`, with their `*Prefix` options, now take effect in every session, where they used to do nothing. A config that set them now clears, resets or restores mocks before each test. Drop them if your tests rely on mocks carrying over between tests. In multiremote, an instance's own `wdio:dioxusServiceOptions` settings apply to that instance's mocks, and the service-level ones to every instance that doesn't set its own.
-
-#### Bulk mock failures
-
-A failed bulk mock operation now attempts every mock, then throws one error listing every failure, where it stopped at the first. In `beforeTest` (`clearMocks`, `resetMocks`, `restoreMocks`), WebdriverIO reports that as a `BeforeTest` hook failure and still runs the test. The `*AllMocks` APIs reject, so they fail the test that calls them.
+`clearMocks`, `resetMocks` and `restoreMocks`, including their `*Prefix` options, now run before each test. Remove them if your tests rely on mocks carrying over between tests.
 
 #### `undefined` arguments in call data
 
-A mock's recorded calls keep `undefined` arguments, nested ones included, where they used to become `null`. An assertion such as `toHaveBeenCalledWith(args, null)` that matched an `undefined` argument now needs `undefined` there. `invoke('cmd')` with no args records `[undefined]`.
-
-**Before (v1):**
-
-```ts
-expect(mock).toHaveBeenCalledWith(null);
-```
-
-**After (v2):**
-
-```ts
-expect(mock).toHaveBeenCalledWith(undefined);
-```
+Recorded calls now preserve `undefined` arguments, including nested ones, instead of converting them to `null`. Update assertions such as `expect(mock).toHaveBeenCalledWith(null)` to use `undefined`. `invoke('cmd')` with no arguments records `[undefined]`.
 
 #### `withImplementation()`
 
-`mock.withImplementation(implFn, callbackFn)` now runs the callback in the app's webview, like an `execute()` script, and passes it `dx`. In v1 it ran in the test process and the app never saw the temporary implementation. A callback that uses `browser` now fails with "browser is not defined": call the app through `dx`, and do test-side work before or after.
+`mock.withImplementation(implFn, callbackFn)` now runs the callback in the app's webview and passes it `dx`. In v1, the callback ran in the test process and the temporary implementation never reached the app. Use `dx` instead of `browser`, and do test-side work before or after the callback.
 
-A callback that returns a promise keeps the temporary implementation until the promise settles. The callback takes only `dx`, and `withImplementation()` resolves to its awaited return value. It rejects with "`<command>` is not mocked in this window" when the current window has no mock for the command.
+The temporary implementation stays in place until the callback completes, and `withImplementation()` resolves with its awaited result.
 
 **Before (v1):**
 
@@ -194,96 +166,76 @@ See [`withImplementation`](../api-reference.md#withimplementationimplfn-callback
 
 #### Elements in script results
 
-With the embedded driver, `browser.execute()` and `browser.dioxus.execute()` return a DOM element or shadow root in their result as a W3C element reference, as chromedriver does, where they returned `{}`. Pass the reference to `browser.$()` to get the element. A script that relied on the old `{}` should return a plain value instead, such as the element's ID. Any iterable object with a numeric `length`, such as a `NodeList` or `HTMLCollection`, comes back as an array, where it was an object keyed by index, so an assertion such as `toEqual({ 0: 'a' })` needs an array instead.
+With the embedded driver, DOM elements and shadow roots in `browser.execute()` and `browser.dioxus.execute()` results now come back as W3C element references instead of `{}`. Pass an element reference to `browser.$()` to get the element. If code relied on the old `{}` result, return a plain value instead, such as the element's ID.
 
-#### `execute()` return type
+Iterable objects with a numeric `length`, including `NodeList` and `HTMLCollection`, now come back as arrays rather than objects keyed by index. Update assertions that expect the old shape.
 
-`browser.dioxus.execute()` resolves to the script's awaited return type, so a script that returns `invoke(...)` is no longer typed `Promise<Promise<unknown>>`. `invoke` takes the result type as a generic: `invoke<Metrics>('get_metrics')`. Remove any casts that worked around the old type.
+#### `execute()` return types
 
-#### A string holding a function's source gets `dx`
+`browser.dioxus.execute()` is now typed as resolving with the script's awaited result, matching its runtime behaviour. Update TypeScript annotations or casts that accommodated the old nested `Promise` type. Use `invoke<Metrics>('get_metrics')` to specify a command's result type.
 
-`browser.dioxus.execute()` treats a string holding a function's source as it treats a function: it calls it with `dx` and then your arguments. v1 passed every string to `browser.execute()`, which ran `'(dx) => dx.invoke("ping")'` as a statement and resolved with `undefined`. A lone named declaration counts too: `'function init(dx) { … }'` now calls `init` instead of only defining it. Other strings still run as in `browser.execute()`, with your arguments in `arguments`.
-
-#### The root's `execute()` and `listWindows()` resolve with one result per instance
-
-- On the multiremote root, `browser.dioxus.execute()` is typed as resolving with an array, one result per instance, in instance order, which is what it resolves with at runtime. It was typed as one result.
-- The root's `browser.dioxus.listWindows()` lists every instance's windows and resolves with one list per instance, such as `[['main'], ['main', 'window-1']]`, and the root's `switchWindow()` switches every instance. Both used to throw. If any instance fails, both reject with an error naming each instance that failed, and `switchWindow()` still switches the others.
-
-Code that read the root's `execute()` result as one value must index or iterate it, or call it on an instance: `browser.getInstance('app1').dioxus.execute(...)`. An instance's methods keep their types. In TypeScript, `DioxusServiceAPI` takes a `ServiceApiTarget` parameter, `'instance'` by default, so `DioxusServiceAPI<'root'>` is the root's API.
-
-#### The root names each instance that failed
-
-When an instance fails, the root's `browser.dioxus.execute()` now waits for the others, then rejects with an error naming each instance that failed, e.g. `execute failed on app2: …`. v1 rejected as soon as one failed, with that instance's error.
-
-A test that matches the instance's message still passes, as the new message contains it. A test that checks the error's class or reads its properties now gets an `Error` with the instance's error as its `cause`, or an `AggregateError` of each instance's error when several failed.
+On the multiremote root, `execute()` is now typed as resolving with one result per instance, in instance order, again matching its existing runtime behaviour. Update annotations that relied on the old single-result type, or call it on an instance with `browser.getInstance('app1').dioxus.execute(...)`. Explicitly typed root APIs can use `DioxusServiceAPI<'root'>`.
 
 ### Embedded driver behaviour
 
-These changes are in `wdio-dioxus-embedded-driver`, the default provider. The driver's [Keyboard Events](https://github.com/webdriverio/desktop-mobile/blob/wdio-dioxus-embedded-driver@v2.0.0/packages/dioxus-embedded-driver/README.md#keyboard-events) section describes the result.
+These changes apply to the default embedded provider. The driver's [Keyboard Events](https://github.com/webdriverio/desktop-mobile/blob/wdio-dioxus-embedded-driver@v2.0.0/packages/dioxus-embedded-driver/README.md#keyboard-events) section covers the detailed behaviour.
 
 #### Screenshots
 
-Page and element screenshots fail with `unsupported operation`, where they returned a blank image. `browser.takeScreenshot()`, `saveScreenshot()`, element screenshots and the visual service's commands throw. Wrap screenshot-on-failure hooks, for example in `afterTest`, in a `try`/`catch`, or skip them for Dioxus. Real screenshots come in a 2.x minor ([#741](https://github.com/webdriverio/desktop-mobile/issues/741)).
+Page and element screenshots now fail with `unsupported operation` instead of returning a blank image. This includes `browser.takeScreenshot()`, `saveScreenshot()`, element screenshots and visual-service commands. Wrap screenshot-on-failure hooks in `try`/`catch`, or skip screenshots for Dioxus.
 
 #### Clear, Send Keys and Click
 
-- **Send Keys** (`setValue()`, `addValue()`) no longer fires `change` while the field keeps focus. The field fires it when focus leaves, before `blur` and before any `blur` or `focusout` listener the page adds, if its value changed, or when Enter commits it. A test that waits for `change` right after `setValue()` must move focus first, with `el.click()` on another element or `browser.keys(Key.Tab)`, or press Enter. Pointer actions (`browser.action()`) don't move focus in this driver. Send Keys refuses an element that can't take focus with `element not interactable`. A date, colour, range or similar input gets its value at once, with `input` and `change`, and an invalid value fails with `invalid argument`.
-- **Clear** (`clearValue()`) focuses the field, clears it, fires `change`, and leaves the field blurred. As in chromedriver, it fires no `input`, leaves an already-empty text field untouched, and leaves a number input that reads `''` focused. A contenteditable element is focused, emptied and blurred even when empty, with no `change`. It refuses a disabled or read-only field, and anything that isn't an editable field or contenteditable, such as a checkbox or `<select>`, with `invalid element state`.
-- **Click** (`el.click()` with no options) fires `pointerdown`, `mousedown`, `pointerup` and `mouseup` before `click`, as a user's click does, so the app's pointer and mouse handlers run. Focus moves as `mousedown`'s default action, so clicking text, the body or a field's `<label>` fires the field's `change` and `blur`. The `click` has `isPrimary: false`, as Chrome's does.
+- **Send Keys** (`setValue()`, `addValue()`) now leaves `change` pending until focus leaves the field; in an input, Enter can commit it instead. Move focus, or press Enter in an input, before waiting for `change`.
+- **Clear** (`clearValue()`) can fire `change` and leave the field blurred, and fires no `input`. Update tests that assert its event or focus behaviour.
+- **Click** (`el.click()` with no options) now emits pointer and mouse events before `click` and can move focus, triggering `change` and `blur`. Update tests that expected only a `click` or no focus change.
 
 #### Key codes and Shift
 
-Key actions (`browser.keys()`, `browser.action('key')`) send the browser's `keyCode`, `code` and Shift. Update handlers and assertions that matched the old values:
+Key actions now send browser-style `key`, `code`, `keyCode` and modifier state. With Shift held, key actions and Send Keys also produce the shifted character. Update handlers and assertions that matched the old values.
 
-- `a` is `keyCode` 65 (was no `keyCode`), and `!` is `code: 'Digit1'` with `shiftKey: true` (was `code: ''` without Shift).
-- `Key.Return` is `code: 'NumpadEnter'` (was `'Enter'`). `Key.Enter` keeps `code: 'Enter'`.
-- Special keys the driver didn't map before, such as PageUp and the numpad keys, arrive as named keys instead of their code points.
-- A newline or `\b` in `browser.keys()` is the Enter or Backspace key, so a newline commits an input's `change`. A carriage return is skipped.
-- With Shift held, key actions and Send Keys send and type the shifted character: `browser.keys([Key.Shift, 'a', '1'])` sends `key: 'A'` and `'!'` (was `'a'` and `'1'`), and `addValue(Key.Shift + 'abc')` types `ABC`. `code` and `keyCode` stay the key's.
+For example, `a` has `keyCode: 65`, `!` has `code: 'Digit1'` with `shiftKey: true`, and `Key.Return` has `code: 'NumpadEnter'`, while `Key.Enter` keeps `code: 'Enter'`.
 
 #### Key actions type text
 
-Key actions type and delete text in the focused field and fire `input`, as in Chrome. Before, the field kept its value. The field fires `change` when focus leaves it, as after Send Keys, and when a `keydown` handler moves focus, a key types or deletes in the newly focused element. Enter breaks the line in a textarea or contenteditable, Control+A or Meta+A selects all, and the arrow keys change the checked radio button. A test that pressed keys in a field and expected its value to stay the same now sees the typed text.
+Key actions can now type or delete in the focused field and fire `input`, where v1 left its value unchanged. Update tests that expected the value to stay the same. If the value changed, `change` fires when focus leaves the field.
 
 #### Send Keys presses special keys
 
-Special keys in `setValue()` and `addValue()` press keys instead of being written into the element: `addValue('x' + Key.Enter)` types `x`, then presses Enter, and `Key.Backspace` deletes. Text sent to an element that isn't a text field or contenteditable, such as a checkbox, `<select>` or button, no longer becomes its `value`. Send Keys to a file input fails with `invalid argument`.
+Special keys in `setValue()` and `addValue()` now act as keys instead of being inserted as text: Enter presses Enter, and Backspace deletes. Update tests that expected literal characters or an unchanged value.
+
+Text sent to a non-editable element no longer becomes its `value`, and Send Keys to a file input fails with `invalid argument`.
 
 #### Enter and Space
 
-- **Enter in a form's input** submits the form, as a user's Enter does. It clicks the form's first submit button, or submits a form that has no submit button and only one text field, so the app's `click` and `submit` handlers run. This applies to key actions and to Send Keys. The page doesn't navigate: Dioxus desktop blocks it.
-- **Enter or Space on a focused button** clicks it, so the app's `click` handler runs and a submit or reset button submits or resets its form.
+Enter in a form's input can now submit the form, and Enter or Space on a focused button can click it. A test that used Enter only to commit a value may now also submit or activate a button.
 
-A test that pressed Enter only to commit a value now also submits the form. To keep the old behaviour, cancel the `keydown`, the `submit`, or for Space, its `keyup`.
+To prevent implicit submission, cancel Enter's `keydown` or the `submit`. To prevent button activation entirely, cancel Enter's `keydown` or Space's `keyup`.
 
 #### Tab
 
-Tab moves focus in Chrome's order and Shift+Tab moves it back, firing the `change` the field owes. A tab character presses Tab instead of being typed, so `setValue('user\tpass')` fills two fields, and key events for a tab carry `key: 'Tab'` (was `'\t'`). To keep focus where it is, cancel the Tab `keydown`.
+Tab and Shift+Tab now move focus, and a tab character in Send Keys presses Tab instead of being inserted. Update tests that expected focus or the field's value to remain unchanged, or cancel the Tab `keydown` to keep focus where it is.
 
 #### Release Actions
 
-`releaseActions()` releases held keys and pointer buttons together, latest press first, where it released every key before any button. With Shift held and then a button pressed, the `mouseup` now comes before Shift's `keyup`, as W3C specifies. Each `keyup` and `mouseup` carries the modifiers and buttons still held after it, so that `mouseup` reports `shiftKey: true`. Release Actions sends every event even if one fails, then returns the first error. A test that expected the old order must swap it.
+`releaseActions()` now releases held keys and pointer buttons together, latest press first, instead of releasing every key before any button. Update tests that assert the old event order.
 
 #### Focus on Windows
 
-On Windows, when WebdriverIO launches the app with the embedded driver, the bridge turns on WebView2's focus emulation:
+On Windows, WebView2 focus emulation now fires `focus` and `blur` when focus moves in a background window. Update tests that expected those handlers not to run.
 
-- In a background window, focus moves fire `focus` and `blur`, so the app's handlers for them run where they didn't before.
-- The page stays focused and visible: switching windows fires no window `focus` or `blur`, a minimized window fires no `visibilitychange`, and its timers aren't slowed.
-- Turning emulation on fires the `focus` a page in a background window missed.
-
-Apps with their own `with_on_window` callback need a change to get it: see [Apps with their own window callback](#apps-with-their-own-window-callback).
+Apps with their own `with_on_window` callback need a change to enable it: see [Apps with their own window callback](#apps-with-their-own-window-callback).
 
 ### Deeplinks
 
-- **Multiremote:** in a session where two instances run the same app, `triggerDeeplink()` throws on every instance and on the root, because the OS can't send the URL to one copy of the app. It used to resolve, and the URL started another copy of the app or reached whichever copy the OS chose. Test deeplinks without multiremote, or give each instance its own app. See [Multiremote](../deeplink-testing.md#multiremote).
-- **Browser mode:** `browser.dioxus.triggerDeeplink()` throws "`browser.dioxus.triggerDeeplink()` is not supported in browser mode.", where it opened the URL through the OS, outside the page under test.
+- **Multiremote:** `triggerDeeplink()` now throws when two instances run the same app, rather than letting the OS choose or start a copy. Test deeplinks without multiremote, or give each instance its own app. See [Multiremote](../deeplink-testing.md#multiremote).
+- **Browser mode:** `triggerDeeplink()` now throws instead of opening the URL through the OS. Run deeplink tests in native mode.
 
 ### Browser mode
 
-- Each capability opens its own `devServerUrl`, where every capability used to open the first browser capability's.
-- The service stops the run with a `SevereServiceError` when capabilities mix `'native'` and `'browser'`. Set `mode` the same way on every capability.
-- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions` into the service options, or in standalone mode into `startWdioSession()`'s second argument. With a command or object `devServer`, set `devServerUrl` in the service options too.
+- Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
+- Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
+- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`, or in standalone mode pass it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
 
 **Before (v1):**
 
@@ -308,22 +260,14 @@ See [Auto-managing the dev server](../browser-mode.md#auto-managing-the-dev-serv
 
 ### Standalone mode
 
-- `startWdioSession()` no longer sets the session's request timeout to four times `startTimeout`, or retries each request 10 times; both are WebdriverIO's defaults. To change the timeout, pass `connectionRetryTimeout` with the service options.
-- `cleanupWdioSession()` runs `after` and `afterSession`, then deletes the session.
-- Another session in the same process can't use a command-form `devServer` at the same URL until the first session's `cleanupWdioSession()` stops it. It used to share the first session's server, which then stopped under it. To share one server, start it yourself and pass `devServerUrl` without `devServer`.
+- Native sessions now use WebdriverIO's request timeout and retry defaults instead of setting the timeout to four times `startTimeout` and retrying 10 times. To preserve the old timeout, pass `connectionRetryTimeout` in the second argument, set to four times the capability's previous `startTimeout`.
+- `cleanupWdioSession()` now deletes the session itself. Use it instead of calling `browser.deleteSession()` separately.
+- A standalone session can't reuse a command-form `devServer` at the same URL until the previous session's `cleanupWdioSession()` stops it. To share a server, start it yourself and pass `devServerUrl` without `devServer`.
 
-To keep v1's request timeout, pass four times `startTimeout`:
-
-**Before (v1):**
+For example, a capability with `startTimeout: 30_000` previously produced a 120-second request timeout. Preserve that with:
 
 ```ts
-const browser = await startWdioSession(capabilities, { startTimeout: 30_000 });
-```
-
-**After (v2):**
-
-```ts
-const browser = await startWdioSession(capabilities, { startTimeout: 30_000, connectionRetryTimeout: 120_000 });
+const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 120_000 });
 ```
 
 See [`startWdioSession`](../api-reference.md#startwdiosessioncapabilities-globaloptions).
@@ -334,5 +278,5 @@ After updating, verify your migration:
 
 1. **Check your `package.json`**: `@wdio/dioxus-service` is `^2`, and WebdriverIO is 9.33.0+ or 10.2.0+.
 2. **Check your `Cargo.toml` and `Cargo.lock`**: `wdio-dioxus` is `"2"`, and `cargo tree -i wdio-dioxus-bridge` shows only 2.x.
-3. **Check your config**: no `commandTimeout`, `rootDir`, `webviewOptions` or `driverProvider: 'external'`, and `devServer` only in the service options.
+3. **Check your config**: no `commandTimeout`, `rootDir`, `webviewOptions` or `driverProvider: 'external'`, and `devServer` only at service level.
 4. **Run your tests**: failures from the embedded driver's new events, keys and focus moves point at the matching section above.
