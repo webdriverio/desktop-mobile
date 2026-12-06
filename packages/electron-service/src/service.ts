@@ -303,6 +303,22 @@ function resolveElementBrowser(element: unknown, fallback: WebdriverIO.Browser):
   return fallback;
 }
 
+type ElementOverrideFn = (
+  this: WebdriverIO.Element,
+  originalCommand: (...args: readonly unknown[]) => Promise<unknown>,
+  ...args: readonly unknown[]
+) => Promise<unknown>;
+
+function getElementOverride(browser: WebdriverIO.Browser, commandName: string): ElementOverrideFn | undefined {
+  return (
+    browser as unknown as {
+      __propertiesObject__?: {
+        __elementOverrides__?: { value?: Record<string, ElementOverrideFn | undefined> };
+      };
+    }
+  ).__propertiesObject__?.__elementOverrides__?.value?.[commandName];
+}
+
 const log = createLogger('electron-service', 'service');
 
 type ElementCommands = 'click' | 'doubleClick' | 'setValue' | 'clearValue';
@@ -735,7 +751,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   /**
    * Install command overrides to trigger mock updates after DOM interactions
    */
-  private installCommandOverrides(targetBrowser?: WebdriverIO.Browser) {
+  private installCommandOverrides(targetBrowser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser) {
     const commandsToOverride = ['click', 'doubleClick', 'setValue', 'clearValue'];
     commandsToOverride.forEach((commandName) => {
       this.overrideElementCommand(commandName as ElementCommands, targetBrowser);
@@ -745,8 +761,11 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   /**
    * Override an element-level command to add mock update after execution
    */
-  private overrideElementCommand(commandName: ElementCommands, targetBrowser?: WebdriverIO.Browser) {
-    const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser;
+  private overrideElementCommand(
+    commandName: ElementCommands,
+    targetBrowser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  ) {
+    const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
     try {
       // In multiremote, the override is registered on the root but fires per
       // instance. WebdriverIO elements point at their owning browser through
@@ -754,6 +773,47 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       // BrowsingContext with `.browser`). Route through that browser's
       // scheduler so per-instance mock keys match; otherwise the root
       // scheduler filters everything out.
+      if (isMultiremote(browser)) {
+        // Multiremote roots do not carry __elementOverrides__, while root
+        // overwriteCommand propagates into every instance's __elementOverrides__.
+        // Capture each instance's existing override before replacing it so user
+        // overrides stay chained as the outer wrapper.
+        const existingOverrides = new WeakMap<WebdriverIO.Browser, ElementOverrideFn>();
+        if (Array.isArray(browser.instances) && typeof browser.getInstance === 'function') {
+          for (const instanceName of browser.instances) {
+            const instanceBrowser = browser.getInstance(instanceName) as WebdriverIO.Browser | undefined;
+            const existing = instanceBrowser ? getElementOverride(instanceBrowser, commandName) : undefined;
+            if (instanceBrowser && existing) {
+              existingOverrides.set(instanceBrowser, existing);
+            }
+          }
+        }
+
+        const override = async function (
+          this: WebdriverIO.Element,
+          originalCommand: (...args: readonly unknown[]) => Promise<unknown>,
+          ...args: readonly unknown[]
+        ): Promise<unknown> {
+          const ownerBrowser = resolveElementBrowser(this, browser as unknown as WebdriverIO.Browser);
+          const existing = existingOverrides.get(ownerBrowser);
+          const serviceCommand = async (...innerArgs: readonly unknown[]): Promise<unknown> => {
+            const result = await Reflect.apply(originalCommand, this, innerArgs);
+            await getMockUpdateScheduler(ownerBrowser).schedule();
+            return result;
+          };
+
+          return existing ? existing.apply(this, [serviceCommand, ...args]) : serviceCommand(...args);
+        } as Parameters<WebdriverIO.Browser['overwriteCommand']>[1];
+
+        const overwriteCommand = browser.overwriteCommand as unknown as (
+          name: string,
+          fn: typeof override,
+          options: { attachToElement: true },
+        ) => void;
+        overwriteCommand.call(browser, commandName, override, { attachToElement: true });
+        return;
+      }
+
       installMockSyncOverride(browser, commandName, (element) => {
         const ownerBrowser = resolveElementBrowser(element, browser);
         return getMockUpdateScheduler(ownerBrowser).schedule();
