@@ -147,6 +147,17 @@ export class DriverProcess {
         if (!settled) {
           settled = true;
           this.cleanupTimeout();
+          if (this.isRunning() && this._proc?.pid !== undefined) {
+            try {
+              if (process.platform === 'win32') {
+                killWindowsProcessTree(this._proc);
+              } else {
+                this._proc.kill('SIGTERM');
+              }
+            } catch {
+              // Process already exited between the liveness check and kill.
+            }
+          }
           this.cleanup();
           reject(err);
         }
@@ -240,7 +251,16 @@ export class DriverProcess {
           safeReject(new Error(`${driverName} [${identifier}] failed to start: ${err.message}`));
         });
 
-        this.pollForReadiness(driverName, identifier, port, nativePort, options.dataDir, safeResolve, safeReject);
+        this.pollForReadiness(
+          driverName,
+          identifier,
+          port,
+          nativePort,
+          options.dataDir,
+          () => settled,
+          safeResolve,
+          safeReject,
+        );
       } catch (error) {
         safeReject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -253,6 +273,7 @@ export class DriverProcess {
     port: number,
     nativePort: number,
     dataDir: string | undefined,
+    isSettled: () => boolean,
     resolve: (info: DriverProcessInfo) => void,
     reject: (err: Error) => void,
   ): Promise<void> {
@@ -261,6 +282,9 @@ export class DriverProcess {
     const pollInterval = 100;
 
     const poll = async () => {
+      if (isSettled()) {
+        return;
+      }
       // Snapshot this._proc into a local so the narrowing survives awaits and
       // the resolve() call below doesn't need a non-null assertion. The next
       // poll() invocation re-reads this._proc fresh, so a between-tick
@@ -280,6 +304,9 @@ export class DriverProcess {
       }
 
       const isPortOpen = await this.isPortOpen(port, 500);
+      if (isSettled()) {
+        return;
+      }
 
       if (isPortOpen) {
         try {
@@ -297,7 +324,9 @@ export class DriverProcess {
         }
       }
 
-      this.pollTimer = setTimeout(poll, pollInterval);
+      if (!isSettled()) {
+        this.pollTimer = setTimeout(poll, pollInterval);
+      }
     };
 
     poll();
