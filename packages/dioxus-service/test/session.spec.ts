@@ -132,7 +132,7 @@ describe('session', () => {
         captureFrontendLogs: true,
         backendLogLevel: 'info',
         frontendLogLevel: 'debug',
-        logDir: '/tmp/dioxus-logs',
+        windowLabel: 'main',
         clearMocks: true,
         env: { RUST_LOG: 'info' },
       });
@@ -152,7 +152,7 @@ describe('session', () => {
           captureFrontendLogs: true,
           backendLogLevel: 'info',
           frontendLogLevel: 'debug',
-          logDir: '/tmp/dioxus-logs',
+          windowLabel: 'main',
           clearMocks: true,
           env: { RUST_LOG: 'info' },
         },
