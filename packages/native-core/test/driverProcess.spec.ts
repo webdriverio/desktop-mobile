@@ -186,9 +186,30 @@ describe('DriverProcess.stop', () => {
     expect(proc.kill).not.toHaveBeenCalled();
   });
 
-  it('should send SIGTERM to a driver it started directly', async () => {
+  it("should end a Windows .exe driver's whole process tree instead of sending SIGTERM", async () => {
     setPlatform('win32');
     const { driver, proc } = await startRunning('C:\\drivers\\tauri-driver.exe');
+
+    await driver.stop();
+
+    expect(spawn).toHaveBeenCalledWith('taskkill', ['/pid', '4321', '/T', '/F'], { stdio: 'ignore' });
+    expect(proc.kill).not.toHaveBeenCalled();
+  });
+
+  it('should fall back to proc.kill on Windows when the driver process has no pid', async () => {
+    setPlatform('win32');
+    const { driver, proc } = await startRunning('C:\\drivers\\tauri-driver.exe');
+    (proc as { pid: number | undefined }).pid = undefined;
+
+    await driver.stop();
+
+    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(spawn).not.toHaveBeenCalledWith('taskkill', expect.anything(), expect.anything());
+  });
+
+  it('should send SIGTERM to a driver on non-Windows platforms', async () => {
+    setPlatform('linux');
+    const { driver, proc } = await startRunning('/usr/local/bin/tauri-driver');
 
     await driver.stop();
 
