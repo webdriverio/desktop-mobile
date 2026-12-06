@@ -2,6 +2,7 @@ import {
   clearBrowserPreloadState,
   forEachInstance,
   hasBrowserIpcPreload,
+  patchBrowserPreloadNavigationCommands,
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   requireInstance,
@@ -260,6 +261,7 @@ export default class DioxusWorkerService {
       }
       return result;
     } as Parameters<typeof browser.overwriteCommand>[1]);
+    patchBrowserPreloadNavigationCommands(browser, () => true);
 
     this.addDioxusApi(browser);
     if (isMultiremote(browser)) {

@@ -2,6 +2,8 @@ export interface MockCallData {
   calls: unknown[][];
   results: Array<{ type: 'return' | 'throw'; value: unknown }>;
   invocationCallOrder: number[];
+  /** Number of unconsumed one-time mock responses currently queued on the inner spy, when reported. */
+  pendingOnceCount?: number;
 }
 
 function reviveMarkers(value: unknown): unknown {
@@ -44,9 +46,14 @@ export function parseCallData(raw: unknown): MockCallData {
         value: reviveMarkers(res.value),
       }))
     : [];
+  const pendingOnceCount =
+    typeof r.pendingOnceCount === 'number' && Number.isFinite(r.pendingOnceCount) && r.pendingOnceCount >= 0
+      ? Math.floor(r.pendingOnceCount)
+      : undefined;
   return {
     calls,
     results,
     invocationCallOrder: Array.isArray(r.invocationCallOrder) ? (r.invocationCallOrder as number[]) : [],
+    ...(pendingOnceCount !== undefined && { pendingOnceCount }),
   };
 }

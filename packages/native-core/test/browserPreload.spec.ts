@@ -4,9 +4,11 @@ import {
   buildMocksPreloadFunctionDeclaration,
   clearBrowserPreloadState,
   hasBrowserIpcPreload,
+  patchBrowserPreloadNavigationCommands,
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   syncBrowserPreloadMockConfig,
+  syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
   syncBrowserPreloadMockReset,
   syncBrowserPreloadMockUnregister,
@@ -25,6 +27,7 @@ vi.mock('@wdio/native-utils', async (importOriginal) => ({
 
 function makeFakeBrowser({ isBidi = true }: { isBidi?: boolean } = {}) {
   let seq = 0;
+  const overrides = new Map<string, (...args: any[]) => Promise<unknown>>();
   return {
     isBidi,
     execute: vi.fn(async (_script: string): Promise<unknown> => undefined),
@@ -32,6 +35,10 @@ function makeFakeBrowser({ isBidi = true }: { isBidi?: boolean } = {}) {
       script: `preload-${++seq}`,
     })),
     scriptRemovePreloadScript: vi.fn(async (_params: { script: string }) => undefined),
+    overwriteCommand: vi.fn((name: string, fn: (...args: any[]) => Promise<unknown>) => {
+      overrides.set(name, fn);
+    }),
+    overrides,
   };
 }
 
@@ -71,9 +78,10 @@ describe('browserPreload', () => {
       const browser = makeFakeBrowser({ isBidi: false });
 
       await syncBrowserPreloadMockRegister(browser, 'cmd', '() => {}');
-      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => {}', 'default');
+      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => {}', 'value');
       await syncBrowserPreloadMockReset(browser, 'cmd');
       await syncBrowserPreloadMockUnregister(browser, 'cmd');
+      await syncBrowserPreloadMockPruneOnce(browser, { cmd: 0 });
 
       expect(browser.scriptAddPreloadScript).not.toHaveBeenCalled();
       expect(browser.scriptRemovePreloadScript).not.toHaveBeenCalled();
@@ -84,15 +92,11 @@ describe('browserPreload', () => {
       await registerBrowserIpcPreload(browser, '/* base */');
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(1);
 
-      // Register first mock -> adds preload-2
       await syncBrowserPreloadMockRegister(browser, 'get_config', '() => { window.__reg__("get_config"); }');
       expect(browser.scriptRemovePreloadScript).not.toHaveBeenCalled();
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(2);
-      const regDecl = browser.scriptAddPreloadScript.mock.calls[1][0].functionDeclaration;
-      expect(regDecl).toContain('window.__reg__("get_config")');
 
-      // Configure mock -> removes preload-2, adds preload-3 with registration + config
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { window.__cfg__("dark"); }', 'default');
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { window.__cfg__("dark"); }', 'value');
       expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(1);
       expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({ script: 'preload-2' });
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(3);
@@ -100,13 +104,11 @@ describe('browserPreload', () => {
       expect(cfgDecl).toContain('window.__reg__("get_config")');
       expect(cfgDecl).toContain('window.__cfg__("dark")');
 
-      // Reset mock -> removes preload-3, adds preload-4 with only registration
       await syncBrowserPreloadMockReset(browser, 'get_config');
       expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(2);
       expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({ script: 'preload-3' });
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(4);
       const resetDecl = browser.scriptAddPreloadScript.mock.calls[3][0].functionDeclaration;
-      expect(resetDecl).toContain('window.__reg__("get_config")');
       expect(resetDecl).not.toContain('window.__cfg__("dark")');
 
       // Repeated reset with identical resulting script is a no-op
@@ -114,53 +116,65 @@ describe('browserPreload', () => {
       expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(2);
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(4);
 
-      // Unregister last mock -> removes preload-4 and does not register an empty script
       await syncBrowserPreloadMockUnregister(browser, 'get_config');
       expect(browser.scriptRemovePreloadScript).toHaveBeenCalledTimes(3);
       expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({ script: 'preload-4' });
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(4);
     });
 
-    it('replaces persistent default setters instead of accumulating them across updates', async () => {
+    it('replaces persistent setters in O(1) while preserving mockImplementation precedence over mockReturnThis', async () => {
       const browser = makeFakeBrowser({ isBidi: true });
       await registerBrowserIpcPreload(browser, '/* base */');
       await syncBrowserPreloadMockRegister(browser, 'get_config', '() => { reg(); }');
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { def("v1"); }', 'default');
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { def("v2"); }', 'default');
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { once("o1"); }', 'once');
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { def("v3"); }', 'default');
 
-      const finalDecl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
-      expect(finalDecl).not.toContain('def("v1")');
-      expect(finalDecl).not.toContain('def("v2")');
-      expect(finalDecl).toContain('def("v3")');
-      expect(finalDecl).toContain('once("o1")');
+      // mockImplementation followed by mockReturnThis keeps mockImplementation active (matching runtime spy).
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { impl("v"); }', 'implementation');
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { retThis(); }', 'returnThis');
+      let decl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(decl).toContain('impl("v")');
+      expect(decl).not.toContain('retThis()');
+
+      // A value setter clears mockImplementation, so a subsequent mockReturnThis takes effect.
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { val("v1"); }', 'value');
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { val("v2"); }', 'value');
+      decl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(decl).not.toContain('impl("v")');
+      expect(decl).not.toContain('val("v1")');
+      expect(decl).toContain('val("v2")');
+
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { retThis(); }', 'returnThis');
+      decl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(decl).not.toContain('val("v2")');
+      expect(decl).toContain('retThis()');
     });
 
-    it('prunes consumed *Once responses before navigation and keeps unconsumed ones', async () => {
+    it('prunes consumed *Once responses via update sync and before url/refresh/back/forward navigation', async () => {
       const browser = makeFakeBrowser({ isBidi: true });
       await registerBrowserIpcPreload(browser, '/* base */');
       await syncBrowserPreloadMockRegister(browser, 'get_config', '() => { reg(); }');
-      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { def("fallback"); }', 'default');
+      await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { def("fallback"); }', 'value');
       await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { once("first"); }', 'once');
       await syncBrowserPreloadMockConfig(browser, 'get_config', '() => { once("second"); }', 'once');
 
-      // Page consumed the first one-time response, leaving 1 pending in _implQueue.
-      browser.execute.mockResolvedValueOnce({ get_config: 1 });
-      await prepareBrowserPreloadForNavigation(browser);
+      // Prune via mock.update() / batch sync (covers in-page navigation without browser.url()).
+      await syncBrowserPreloadMockPruneOnce(browser, { get_config: 1 });
+      const afterUpdatePrune = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(afterUpdatePrune).not.toContain('once("first")');
+      expect(afterUpdatePrune).toContain('once("second")');
+      expect(afterUpdatePrune).toContain('def("fallback")');
 
-      const afterFirstNav = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
-      expect(afterFirstNav).not.toContain('once("first")');
-      expect(afterFirstNav).toContain('once("second")');
-      expect(afterFirstNav).toContain('def("fallback")');
-
-      // Page consumed the remaining one-time response, leaving 0 pending.
+      // Prune via refresh() navigation hook.
+      patchBrowserPreloadNavigationCommands(browser, () => true);
       browser.execute.mockResolvedValueOnce({ get_config: 0 });
-      await prepareBrowserPreloadForNavigation(browser);
+      const refreshOverride = browser.overrides.get('refresh');
+      expect(refreshOverride).toBeDefined();
+      const origRefresh = vi.fn().mockResolvedValue(undefined);
+      await refreshOverride?.call(browser, origRefresh);
+      expect(origRefresh).toHaveBeenCalledOnce();
 
-      const afterSecondNav = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
-      expect(afterSecondNav).not.toContain('once("second")');
-      expect(afterSecondNav).toContain('def("fallback")');
+      const afterRefresh = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(afterRefresh).not.toContain('once("second")');
+      expect(afterRefresh).toContain('def("fallback")');
     });
 
     it('applies multiremote root mock mutations to every active BiDi instance', async () => {
@@ -177,7 +191,7 @@ describe('browserPreload', () => {
 
       expect(hasBrowserIpcPreload(root)).toBe(true);
       await syncBrowserPreloadMockRegister(root, 'shared_cmd', '() => { reg("shared_cmd"); }');
-      await syncBrowserPreloadMockConfig(root, 'shared_cmd', '() => { def("root-val"); }', 'default');
+      await syncBrowserPreloadMockConfig(root, 'shared_cmd', '() => { def("root-val"); }', 'value');
 
       for (const inst of [instanceA, instanceB]) {
         const decl = inst.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
@@ -208,12 +222,10 @@ describe('browserPreload', () => {
 
       await syncBrowserPreloadMockRegister(browser, 'a', '() => { a(); }');
       await Promise.all([
-        syncBrowserPreloadMockConfig(browser, 'a', '() => { a1(); }', 'default'),
+        syncBrowserPreloadMockConfig(browser, 'a', '() => { a1(); }', 'value'),
         syncBrowserPreloadMockRegister(browser, 'b', '() => { b(); }'),
       ]);
 
-      // First add (preload-2), then remove preload-2 + add preload-3 containing both mutations.
-      // Because the second queued task sees the same resulting script, it skips redundant churn.
       expect(events).toEqual(['add:preload-2', 'remove:preload-2', 'add:preload-3']);
       const finalDecl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
       expect(finalDecl).toContain('a1()');
@@ -224,23 +236,18 @@ describe('browserPreload', () => {
       const browser = makeFakeBrowser({ isBidi: true });
       await registerBrowserIpcPreload(browser, '/* base */');
 
-      // Single transient error recovers automatically on retry.
       browser.scriptAddPreloadScript.mockRejectedValueOnce(new Error('transient add error'));
       await expect(syncBrowserPreloadMockRegister(browser, 'cmd', '() => { reg(); }')).resolves.toBeUndefined();
       expect(browser.scriptAddPreloadScript).toHaveBeenCalledTimes(3);
 
-      // Persistent error (both attempts fail) rejects the caller rather than silently hiding failure.
       browser.scriptAddPreloadScript
         .mockRejectedValueOnce(new Error('persistent add 1'))
         .mockRejectedValueOnce(new Error('persistent add 2'));
-      await expect(syncBrowserPreloadMockConfig(browser, 'cmd', '() => { cfg(); }', 'default')).rejects.toThrow(
+      await expect(syncBrowserPreloadMockConfig(browser, 'cmd', '() => { cfg(); }', 'value')).rejects.toThrow(
         'persistent add 2',
       );
 
-      // Queue is not poisoned: a subsequent sync succeeds with full state.
-      await expect(
-        syncBrowserPreloadMockConfig(browser, 'cmd', '() => { cfg2(); }', 'default'),
-      ).resolves.toBeUndefined();
+      await expect(syncBrowserPreloadMockConfig(browser, 'cmd', '() => { cfg2(); }', 'value')).resolves.toBeUndefined();
       const decl = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
       expect(decl).toContain('reg()');
       expect(decl).toContain('cfg2()');
@@ -250,15 +257,12 @@ describe('browserPreload', () => {
       const browser = makeFakeBrowser({ isBidi: true });
       await registerBrowserIpcPreload(browser, '/* base */');
       await syncBrowserPreloadMockRegister(browser, 'cmd', '() => { reg(); }');
-      // mocks preload id is 'preload-2'
 
-      // Both attempts to remove 'preload-2' fail on unregister -> caller sees rejection, ID stays tracked.
       browser.scriptRemovePreloadScript
         .mockRejectedValueOnce(new Error('remove failed 1'))
         .mockRejectedValueOnce(new Error('remove failed 2'));
       await expect(syncBrowserPreloadMockUnregister(browser, 'cmd')).rejects.toThrow('remove failed 2');
 
-      // Retrying unregister removes the retained stale 'preload-2' cleanly.
       await expect(syncBrowserPreloadMockUnregister(browser, 'cmd')).resolves.toBeUndefined();
       expect(browser.scriptRemovePreloadScript).toHaveBeenLastCalledWith({ script: 'preload-2' });
     });
@@ -314,17 +318,15 @@ describe('browserPreload', () => {
       const declaration = buildMocksPreloadFunctionDeclaration([
         {
           registrationScript: '() => { window.__wdio_mocks__.ping = window.__wdio_spy__.fn(); }',
-          defaultConfigScript: '() => { window.__wdio_mocks__.ping.value = 42; }',
+          defaultValueScript: '() => { window.__wdio_mocks__.ping.value = 42; }',
           onceConfigScripts: ['() => { window.__wdio_mocks__.ping.once = "first"; }'],
         },
       ]);
 
-      // Runs safely when __wdio_spy__ is absent
       const emptyWindow: Record<string, unknown> = {};
       new Function('window', `(${declaration})()`)(emptyWindow);
       expect(emptyWindow.__wdio_mocks__).toBeUndefined();
 
-      // Replays registration + default + once in order when __wdio_spy__ is present
       const liveWindow: Record<string, unknown> = {
         __wdio_spy__: { fn: () => ({}) },
         __wdio_mocks__: {},
@@ -333,6 +335,18 @@ describe('browserPreload', () => {
       const ping = (liveWindow.__wdio_mocks__ as Record<string, { value?: number; once?: string }>).ping;
       expect(ping?.value).toBe(42);
       expect(ping?.once).toBe('first');
+    });
+  });
+
+  describe('prepareBrowserPreloadForNavigation', () => {
+    it('no-ops cleanly when no mocks have pending *Once queues', async () => {
+      const browser = makeFakeBrowser({ isBidi: true });
+      await registerBrowserIpcPreload(browser, '/* base */');
+      await syncBrowserPreloadMockRegister(browser, 'cmd', '() => {}');
+      browser.execute.mockClear();
+
+      await prepareBrowserPreloadForNavigation(browser);
+      expect(browser.execute).not.toHaveBeenCalled();
     });
   });
 

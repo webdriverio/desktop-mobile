@@ -3,6 +3,7 @@ import {
   forEachInstance,
   hasBrowserIpcPreload,
   instanceFailuresError,
+  patchBrowserPreloadNavigationCommands,
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   requireInstance,
@@ -459,6 +460,9 @@ export default class TauriWorkerService {
       }
       return result;
     } as Parameters<typeof browser.overwriteCommand>[1]);
+    patchBrowserPreloadNavigationCommands(browser, (instance) =>
+      Boolean((instance as Record<string, boolean>).__wdioBrowserMode__),
+    );
   }
 
   /**

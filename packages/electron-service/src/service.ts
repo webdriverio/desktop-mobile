@@ -3,9 +3,11 @@ import {
   clearBrowserPreloadState,
   forEachInstance,
   hasBrowserIpcPreload,
+  patchBrowserPreloadNavigationCommands,
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   runOnEachInstance,
+  syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
 } from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
@@ -264,7 +266,9 @@ async function batchUpdateBrowserModeMocks(
   )) as Record<string, unknown> | null;
   const data = raw && typeof raw === 'object' ? raw : {};
 
-  for (const [id, m] of entries) {
+  const pendingOnceCounts: Record<string, number> = {};
+  for (let i = 0; i < entries.length; i++) {
+    const [id, m] = entries[i];
     const slice = data[id] as { __error?: string } | undefined;
     if (slice?.__error) {
       log.warn(`Browser-mode batch read failed for mock "${id}": ${slice.__error}`);
@@ -279,6 +283,12 @@ async function batchUpdateBrowserModeMocks(
         }) => void;
       }
     ).__applyCalls?.(parsed);
+    if (parsed.pendingOnceCount !== undefined && channels[i]) {
+      pendingOnceCounts[channels[i]] = parsed.pendingOnceCount;
+    }
+  }
+  if (Object.keys(pendingOnceCounts).length > 0) {
+    await syncBrowserPreloadMockPruneOnce(browser, pendingOnceCounts);
   }
 }
 
@@ -627,6 +637,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       }
       return result;
     } as Parameters<typeof browser.overwriteCommand>[1]);
+    patchBrowserPreloadNavigationCommands(browser, (instance) =>
+      Boolean((instance as Record<string, boolean>).__wdioElectronBrowserMode__),
+    );
   }
 
   /**

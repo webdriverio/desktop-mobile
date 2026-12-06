@@ -8,15 +8,18 @@ export interface BidiPreloadBrowser {
   scriptAddPreloadScript?: (params: { functionDeclaration: string }) => Promise<{ script: string }>;
   scriptRemovePreloadScript?: (params: { script: string }) => Promise<unknown>;
   execute?: (...args: never[]) => Promise<unknown>;
+  overwriteCommand?: (...args: never[]) => unknown;
 }
 
-export type PreloadConfigKind = 'default' | 'once';
+export type PreloadConfigKind = 'implementation' | 'value' | 'returnThis' | 'once';
 
 export interface PreloadMockEntry {
   registrationScript: string;
-  /** Current persistent behaviour (e.g. mockImplementation / mockReturnValue / mockResolvedValue / mockReturnThis). */
-  defaultConfigScript?: string;
-  /** Pending one-time responses queued with *Once setters; pruned before navigation when already consumed. */
+  /** Persistent implementation set via `mockImplementation`, which takes precedence over `mockReturnThis`. */
+  defaultImplScript?: string;
+  /** Persistent value/promise/this behaviour (`mockReturnValue`, `mockResolvedValue`, `mockRejectedValue`, `mockReturnThis`). */
+  defaultValueScript?: string;
+  /** Pending one-time responses queued with `*Once` setters; pruned as they are consumed. */
   onceConfigScripts: string[];
 }
 
@@ -127,15 +130,16 @@ export function hasBrowserIpcPreload(browser: object): boolean {
 
 /**
  * Build a BiDi preload function declaration that replays every registered mock and its
- * current persistent behaviour plus any unconsumed one-time responses into
+ * current effective persistent behaviour plus any unconsumed one-time responses into
  * `window.__wdio_mocks__` before any page scripts run.
  */
 export function buildMocksPreloadFunctionDeclaration(entries: Iterable<PreloadMockEntry>): string {
   const statements: string[] = [];
   for (const entry of entries) {
     statements.push(`  (${entry.registrationScript})();`);
-    if (entry.defaultConfigScript !== undefined) {
-      statements.push(`  (${entry.defaultConfigScript})();`);
+    const effectiveDefault = entry.defaultImplScript ?? entry.defaultValueScript;
+    if (effectiveDefault !== undefined) {
+      statements.push(`  (${effectiveDefault})();`);
     }
     for (const onceScript of entry.onceConfigScripts) {
       statements.push(`  (${onceScript})();`);
@@ -270,17 +274,20 @@ export async function syncBrowserPreloadMockRegister(
 }
 
 /**
- * Update a tracked mock's configuration in the BiDi preload.
- * - `'default'` replaces the mock's current persistent setter (`mockImplementation`,
- *   `mockReturnValue`, `mockResolvedValue`, `mockRejectedValue`, `mockReturnThis`) so
- *   repeated updates stay O(1) per mock.
- * - `'once'` appends to the mock's pending one-time queue (`*Once` setters).
+ * Update a tracked mock's configuration in the BiDi preload, preserving exact runtime
+ * precedence semantics from `WDIO_MOCK_SETUP_SCRIPT`:
+ * - `'implementation'` (`mockImplementation`): sets `defaultImplScript` and clears `defaultValueScript`.
+ * - `'value'` (`mockReturnValue`, `mockResolvedValue`, `mockRejectedValue`): clears `defaultImplScript`
+ *   and sets `defaultValueScript`.
+ * - `'returnThis'` (`mockReturnThis`): sets `defaultValueScript` only when no `defaultImplScript` is
+ *   active, because `mockReturnThis()` in the runtime spy leaves `_defaultImpl` in place.
+ * - `'once'` (`*Once` setters): appends to the pending one-time queue.
  */
 export async function syncBrowserPreloadMockConfig(
   browser: BidiPreloadBrowser,
   name: string,
   configScript: string,
-  kind: PreloadConfigKind = 'default',
+  kind: PreloadConfigKind = 'value',
 ): Promise<void> {
   const targets = resolvePreloadTargets(browser);
   if (targets.length === 0) {
@@ -294,8 +301,16 @@ export async function syncBrowserPreloadMockConfig(
       }
       if (kind === 'once') {
         entry.onceConfigScripts.push(configScript);
+      } else if (kind === 'implementation') {
+        entry.defaultImplScript = configScript;
+        entry.defaultValueScript = undefined;
+      } else if (kind === 'returnThis') {
+        if (entry.defaultImplScript === undefined) {
+          entry.defaultValueScript = configScript;
+        }
       } else {
-        entry.defaultConfigScript = configScript;
+        entry.defaultImplScript = undefined;
+        entry.defaultValueScript = configScript;
       }
       return enqueueSync(targetBrowser, session);
     }),
@@ -317,7 +332,8 @@ export async function syncBrowserPreloadMockReset(browser: BidiPreloadBrowser, n
       if (!entry) {
         return Promise.resolve();
       }
-      entry.defaultConfigScript = undefined;
+      entry.defaultImplScript = undefined;
+      entry.defaultValueScript = undefined;
       entry.onceConfigScripts = [];
       return enqueueSync(targetBrowser, session);
     }),
@@ -344,10 +360,53 @@ export async function syncBrowserPreloadMockUnregister(browser: BidiPreloadBrows
   );
 }
 
+function pruneSessionOnceQueues(session: PreloadSession, counts: Record<string, number>): boolean {
+  let changed = false;
+  for (const [name, remaining] of Object.entries(counts)) {
+    const entry = session.mocks.get(name);
+    if (!entry || entry.onceConfigScripts.length === 0) {
+      continue;
+    }
+    if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) {
+      continue;
+    }
+    const clamped = Math.min(Math.floor(remaining), entry.onceConfigScripts.length);
+    if (clamped < entry.onceConfigScripts.length) {
+      entry.onceConfigScripts =
+        clamped === 0 ? [] : entry.onceConfigScripts.slice(entry.onceConfigScripts.length - clamped);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /**
- * Before navigating via `browser.url(href)`, inspect the current page's inner mocks for any
- * pending `*Once` responses that have already been consumed and prune them from the preload
- * so consumed one-time responses do not replay on the next page.
+ * Prune already-consumed `*Once` entries from the BiDi preload using the remaining queue
+ * counts observed during `mock.update()` / batch sync so even in-page navigations (such as
+ * link clicks that bypass `browser.url()`) never replay consumed one-time responses.
+ */
+export async function syncBrowserPreloadMockPruneOnce(
+  browser: BidiPreloadBrowser,
+  counts: Record<string, number>,
+): Promise<void> {
+  const targets = resolvePreloadTargets(browser);
+  if (targets.length === 0) {
+    return;
+  }
+  await Promise.all(
+    targets.map(({ browser: targetBrowser, session }) => {
+      if (!pruneSessionOnceQueues(session, counts)) {
+        return Promise.resolve();
+      }
+      return enqueueSync(targetBrowser, session);
+    }),
+  );
+}
+
+/**
+ * Before navigating via `browser.url()`, `refresh()`, `back()`, or `forward()`, inspect the
+ * current page's inner mocks for any pending `*Once` responses that have already been consumed
+ * and prune them from the preload so consumed one-time responses do not replay on the next page.
  */
 export async function prepareBrowserPreloadForNavigation(browser: BidiPreloadBrowser): Promise<void> {
   const targets = resolvePreloadTargets(browser);
@@ -387,26 +446,53 @@ export async function prepareBrowserPreloadForNavigation(browser: BidiPreloadBro
       if (!raw || typeof raw !== 'object') {
         return;
       }
-      const counts = raw as Record<string, unknown>;
-      let changed = false;
-      for (const [name, entry] of withOnce) {
-        const remaining = counts[name];
-        if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) {
-          continue;
-        }
-        const clamped = Math.min(Math.floor(remaining), entry.onceConfigScripts.length);
-        if (clamped < entry.onceConfigScripts.length) {
-          entry.onceConfigScripts =
-            clamped === 0 ? [] : entry.onceConfigScripts.slice(entry.onceConfigScripts.length - clamped);
-          changed = true;
-        }
-      }
-
-      if (changed) {
+      const counts = raw as Record<string, number>;
+      if (pruneSessionOnceQueues(session, counts)) {
         await enqueueSync(targetBrowser, session);
       }
     }),
   );
+}
+
+/**
+ * Wrap `refresh`, `back`, and `forward` on a browser-mode session so any consumed `*Once`
+ * responses are pruned from the BiDi preload before navigation begins.
+ */
+export function patchBrowserPreloadNavigationCommands(
+  browser: BidiPreloadBrowser,
+  isBrowserMode: (instance: object) => boolean,
+): void {
+  if (typeof browser.overwriteCommand !== 'function') {
+    return;
+  }
+  const overwrite = browser.overwriteCommand.bind(browser) as (
+    name: string,
+    fn: (
+      this: BidiPreloadBrowser,
+      original: (...args: unknown[]) => Promise<unknown>,
+      ...args: unknown[]
+    ) => Promise<unknown>,
+  ) => unknown;
+
+  for (const command of ['refresh', 'back', 'forward'] as const) {
+    try {
+      overwrite(
+        command,
+        async function (
+          this: BidiPreloadBrowser,
+          original: (...args: unknown[]) => Promise<unknown>,
+          ...args: unknown[]
+        ): Promise<unknown> {
+          if (isBrowserMode(this) && hasBrowserIpcPreload(this)) {
+            await prepareBrowserPreloadForNavigation(this);
+          }
+          return Reflect.apply(original, this, args);
+        },
+      );
+    } catch {
+      // Minimal test doubles may not implement every navigation command.
+    }
+  }
 }
 
 function clearSingleSession(browser: object): void {

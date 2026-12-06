@@ -40,6 +40,7 @@ export class DioxusAdapter implements FrameworkAdapter {
     calls: JSON.parse(JSON.stringify(m.calls || [], replacer)),
     results: JSON.parse(JSON.stringify(m.results || [], replacer)),
     invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
+    pendingOnceCount: typeof mockObj.__wdioPendingOnceCount === 'number' ? mockObj.__wdioPendingOnceCount : undefined,
   };
 }`;
   }
