@@ -71,7 +71,7 @@ export async function init(
   const service = new ElectronWorkerService(serviceOptions, capability);
 
   const browser = await remote({
-    capabilities: capability as WebdriverIO.Capabilities,
+    capabilities: capability,
     ...standaloneRequestTimeout(sessionOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);

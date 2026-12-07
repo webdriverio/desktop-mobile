@@ -535,9 +535,8 @@ export type ElectronStandaloneServiceOptions = ElectronServiceOptions & Electron
 /**
  * A capability for a standalone session, which reads every service option from it, service-level options included.
  */
-export interface ElectronStandaloneCapability {
+export interface ElectronStandaloneCapability extends WebdriverIO.Capabilities {
   browserName: 'electron';
-  'goog:chromeOptions'?: { binary?: string; args?: string[] };
   'wdio:electronServiceOptions'?: ElectronStandaloneServiceOptions;
 }
 

@@ -84,7 +84,7 @@ describe('Session Management', () => {
 
     it('should call onPrepare with the expected parameters', async () => {
       const expectedCaps = {
-        browserName: 'electron',
+        browserName: 'electron' as const,
         browserVersion: '99.9.9',
         'wdio:electronServiceOptions': {
           appBinaryPath: '/path/to/binary',
@@ -96,7 +96,7 @@ describe('Session Management', () => {
           binary: '/path/to/chromedriver',
         },
       };
-      await init(expectedCaps as never);
+      await init(expectedCaps);
       expect(onPrepareMock).toHaveBeenCalledWith({}, [expectedCaps]);
       expect(onWorkerStartMock).toHaveBeenCalledWith('', [expectedCaps]);
     });
