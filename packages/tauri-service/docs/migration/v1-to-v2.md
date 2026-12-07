@@ -157,7 +157,7 @@ With the `external` and `crabnebula` providers, [`appArgs`](../configuration.md#
 
 #### Driver options are service-level only
 
-`tauriDriverPort`, `autoDownloadEdgeDriver` and `edgeDriverVersion` no longer type-check in `wdio:tauriServiceOptions`, where they had no effect. Delete them there, or move them to the service options (in standalone mode, `startWdioSession()`'s second argument) if you want them applied.
+`tauriDriverPort`, `autoDownloadEdgeDriver` and `edgeDriverVersion` no longer type-check in `wdio:tauriServiceOptions`, where they had no effect. Delete them there, or move them to the service options if you want them applied. A standalone session takes them on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability).
 
 **Before (v1):**
 
@@ -361,6 +361,26 @@ const capabilities = createTauriCapabilities('./path/to/app', { appArgs: ['--deb
 const capabilities = createTauriCapabilities({ appBinaryPath: './path/to/app', appArgs: ['--debug'] });
 ```
 
+#### `startWdioSession()` takes one capability
+
+[`startWdioSession()`](../api-reference.md#startwdiosessioncapability-sessionoptions) reads every service option from the capability, including service-level ones such as `devServer` and `tauriDriverPort`, and its second argument only takes `connectionRetryTimeout`. Move any service options you passed in the second argument into `createTauriCapabilities()`.
+
+`clearMocks`, `resetMocks` and `restoreMocks` now log a warning in standalone mode, where no test runs to apply them. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` instead.
+
+**Before (v1):**
+
+```ts
+const capabilities = createTauriCapabilities('./path/to/app');
+const browser = await startWdioSession(capabilities, { tauriDriverPort: 4445 });
+```
+
+**After (v2):**
+
+```ts
+const capabilities = createTauriCapabilities({ appBinaryPath: './path/to/app', tauriDriverPort: 4445 });
+const browser = await startWdioSession(capabilities);
+```
+
 #### Sessions
 
 - Sessions now use WebdriverIO's request timeout and retry defaults instead of setting the timeout to four times `startTimeout` and retrying 10 times. To preserve the old timeout, pass `connectionRetryTimeout` in the second argument, set to four times the capability's previous `startTimeout`.
@@ -385,13 +405,13 @@ const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 1
 await cleanupWdioSession(browser);
 ```
 
-See [`startWdioSession`](../api-reference.md#startwdiosessioncapabilities-globaloptions).
+See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-sessionoptions).
 
 ### Browser mode
 
 - Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
 - Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
-- `devServer` is a service-level option only. Move it out of `wdio:tauriServiceOptions`, or in standalone mode pass it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
+- `devServer` is a service-level option only. Move it out of `wdio:tauriServiceOptions`. A standalone session takes it on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability). A command or object `devServer` also needs `devServerUrl` at service level.
 
 **Before (v1):**
 
