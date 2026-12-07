@@ -388,6 +388,19 @@ describe('mock', () => {
     expect(existing.mockReset).not.toHaveBeenCalled();
   });
 
+  it('should find an existing mock whose command contains script-breaking characters', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const command = 'a\u2028b\u2029</script>';
+    const first = await mock(command, browser);
+    const inner = (win.__wdio_mocks__ as Record<string, unknown>)[command];
+
+    const second = await mock(command, browser);
+
+    expect(second).toBe(first);
+    expect((win.__wdio_mocks__ as Record<string, unknown>)[command]).toBe(inner);
+  });
+
   it('should register the existing mock again when a navigation wiped it from the page', async () => {
     const win = makeWebview();
     const browser = makeWebviewBrowser(win);

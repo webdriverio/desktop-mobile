@@ -11,10 +11,18 @@ import { runInterceptorScript } from './execute.js';
 
 const interceptor = createIpcInterceptor('dioxus');
 
+// JSON.stringify leaves U+2028, U+2029 and `<` raw, which can break out of a script
+function toScriptLiteral(value: string): string {
+  return JSON.stringify(value)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+    .replace(/</g, '\\x3C');
+}
+
 async function registerIfMissing(browser: WebdriverIO.Browser, command: string): Promise<void> {
   const isRegistered = await runInterceptorScript<boolean>(
     browser,
-    `(_dx) => typeof window.__wdio_mocks__?.[${JSON.stringify(command)}] === 'function'`,
+    `(_dx) => typeof window.__wdio_mocks__?.[${toScriptLiteral(command)}] === 'function'`,
   );
   if (!isRegistered) {
     await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
