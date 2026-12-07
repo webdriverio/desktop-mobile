@@ -63,14 +63,14 @@ Creates an Electron capabilities object for use with `startWdioSession()` or in 
 ```ts
 import { createElectronCapabilities } from '@wdio/electron-service';
 
-createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability
+createElectronCapabilities(options: ElectronStandaloneServiceOptions): ElectronStandaloneCapability
 ```
 
 **Parameters:**
 
-| Parameter | Type                     | Description                                                                |
-| --------- | ------------------------ | -------------------------------------------------------------------------- |
-| `options` | `ElectronServiceOptions` | Service options. Must include at least `appBinaryPath` or `appEntryPoint`. |
+| Parameter | Type                               | Description                                                                                                                                                                                                     |
+| --------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `options` | `ElectronStandaloneServiceOptions` | Every service option. Must include at least `appBinaryPath` or `appEntryPoint`. In a WebdriverIO config, service-level options such as `rootDir` and `devServer` only take effect in the service's own options. |
 
 Common fields:
 
@@ -107,7 +107,7 @@ const caps = createElectronCapabilities({
   logDir: './test-logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 ```
 
 **See Also:**
@@ -172,17 +172,19 @@ Starts a WebdriverIO session in standalone mode (without the WDIO test runner). 
 import { startWdioSession } from '@wdio/electron-service';
 
 startWdioSession(
-  capabilities: ElectronServiceCapabilities,
-  globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
+  capability: ElectronStandaloneCapability,
+  sessionOptions?: StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser>
 ```
 
 **Parameters:**
 
-| Parameter       | Type                                                      | Description                                                                                                                                                                |
-| --------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities`  | `ElectronServiceCapabilities`                             | An array of standalone capability objects (typically one, built with [`createElectronCapabilities()`](#createelectroncapabilities)), or a multiremote capabilities object. |
-| `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. Service-level options applied to all capabilities (e.g., `rootDir`), and standalone session options.                                                             |
+| Parameter        | Type                           | Description                                                                                                                                                                                                            |
+| ---------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capability`     | `ElectronStandaloneCapability` | One capability, typically built with [`createElectronCapabilities()`](#createelectroncapabilities). It holds every service option in `wdio:electronServiceOptions`, including service-level options such as `rootDir`. |
+| `sessionOptions` | `StandaloneSessionOptions`     | Optional. How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.                                                                                                  |
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:**
 
@@ -199,7 +201,7 @@ const caps = createElectronCapabilities({
   logDir: './logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 
 try {
   const name = await browser.electron.execute((electron) => electron.app.getName());

@@ -251,6 +251,8 @@ try {
 }
 ```
 
+The capability holds every service option in `wdio:flutterServiceOptions`. The optional second argument sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.flutter.clearAllMocks()` and the like yourself.
+
 ## Known Limitations
 
 - `execute` and `mock` need a debug or profile build, and the app's cooperation through `wdio_flutter`.

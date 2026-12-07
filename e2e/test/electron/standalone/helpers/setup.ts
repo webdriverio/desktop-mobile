@@ -73,7 +73,7 @@ export async function setupStandaloneTest(options: StandaloneTestOptions = {}): 
   const display = await startDisplay();
 
   // Start the session
-  const browser = await startWdioSession([sessionOptions]);
+  const browser = await startWdioSession(sessionOptions);
 
   // Wait for browser to be fully initialized
   await new Promise((resolve) => setTimeout(resolve, 1000));

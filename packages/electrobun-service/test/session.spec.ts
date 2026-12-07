@@ -10,9 +10,13 @@ const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const serviceCtorArgs: unknown[][] = [];
+const launcherCtorArgs: unknown[][] = [];
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
+    constructor(...args: unknown[]) {
+      launcherCtorArgs.push(args);
+    }
     onPrepare = onPrepareMock;
     onWorkerStart = onWorkerStartMock;
     onComplete = onCompleteMock;
@@ -44,6 +48,7 @@ describe('session', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     serviceCtorArgs.length = 0;
+    launcherCtorArgs.length = 0;
     onPrepareMock.mockResolvedValue(undefined);
     onWorkerStartMock.mockResolvedValue(undefined);
     onCompleteMock.mockResolvedValue(undefined);
@@ -156,20 +161,19 @@ describe('session', () => {
     });
   });
 
-  describe('init option merging', () => {
-    it('should merge globalOptions into the worker service options (capability wins)', async () => {
-      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' });
+  describe('init options', () => {
+    it("should give the launcher and worker the capability's service options, service-level ones included", async () => {
+      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app', remoteDebuggingPort: 9333 });
 
-      await init(cap, { cdpConnectionTimeout: 5000 });
+      await init(cap);
 
-      expect(serviceCtorArgs[0]?.[0]).toMatchObject({
-        cdpConnectionTimeout: 5000,
-        appBinaryPath: '/apps/Demo.app',
-      });
+      const serviceOptions = { appBinaryPath: '/apps/Demo.app', remoteDebuggingPort: 9333 };
+      expect(launcherCtorArgs[0]?.[0]).toEqual(serviceOptions);
+      expect(serviceCtorArgs[0]?.[0]).toEqual(serviceOptions);
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
     });
 
-    it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
+    it('should forward connectionRetryTimeout from the session options to remote()', async () => {
       const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' });
 
       await init(cap, { connectionRetryTimeout: 180_000 });

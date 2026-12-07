@@ -4,6 +4,7 @@ export type {
   TauriResult,
   TauriServiceGlobalOptions,
   TauriServiceOptions,
+  TauriStandaloneCapability,
 } from '@wdio/native-types';
 
 /** WebDriver provider for Tauri testing. */

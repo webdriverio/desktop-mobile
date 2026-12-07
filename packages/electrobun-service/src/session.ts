@@ -1,9 +1,8 @@
 // Standalone (`remote()`) session helpers for `@wdio/electrobun-service`.
 
 import type {
-  ElectrobunCapabilities,
-  ElectrobunServiceGlobalOptions,
-  ElectrobunServiceOptions,
+  ElectrobunStandaloneCapability,
+  ElectrobunStandaloneServiceOptions,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -15,6 +14,7 @@ import {
   runBounded,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
@@ -22,7 +22,6 @@ import { remote } from 'webdriverio';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import ElectrobunLaunchService from './launcher.js';
 import ElectrobunWorkerService from './service.js';
-import { mergeServiceOptions } from './serviceConfig.js';
 
 const log = createLogger('electrobun-service', 'session');
 
@@ -36,14 +35,19 @@ function failStartup(launcher: ElectrobunLaunchService, error: unknown): Promise
 }
 
 export async function init(
-  capabilities: ElectrobunCapabilities,
-  globalOptions?: ElectrobunServiceGlobalOptions & StandaloneSessionOptions,
+  capability: ElectrobunStandaloneCapability,
+  sessionOptions?: StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electrobun service in standalone mode…');
 
-  const capability = Array.isArray(capabilities) ? capabilities[0] : capabilities;
+  const serviceOptions = standaloneServiceOptions<ElectrobunStandaloneServiceOptions>(
+    capability,
+    CUSTOM_CAPABILITY_NAME,
+    'electrobun',
+    log,
+  );
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-  const launcher = new ElectrobunLaunchService(globalOptions ?? {}, capability, testRunnerOpts);
+  const launcher = new ElectrobunLaunchService(serviceOptions, capability, testRunnerOpts);
 
   // onWorkerStart spawns the app before awaiting the CDP endpoint (or spawns the WebKitGTK driver),
   // so a failure across this pair can leave a process to reap.
@@ -56,7 +60,7 @@ export async function init(
 
   const browser = await remote({
     capabilities: capability as WebdriverIO.Capabilities,
-    ...standaloneRequestTimeout(globalOptions),
+    ...standaloneRequestTimeout(sessionOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);
@@ -64,7 +68,6 @@ export async function init(
 
   activeLaunchers.set(browser, launcher);
 
-  const serviceOptions = mergeServiceOptions(globalOptions, capability[CUSTOM_CAPABILITY_NAME]);
   const service = new ElectrobunWorkerService(serviceOptions, capability);
   try {
     await service.before(capability, [], browser);
@@ -123,8 +126,15 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Electrobun standalone session cleaned up');
 }
 
-/** Build a minimal ElectrobunCapabilities object for standalone use. */
-export function createElectrobunCapabilities(options: ElectrobunServiceOptions): ElectrobunCapabilities {
+/**
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
+ *
+ * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
+ * `devServer` and `remoteDebuggingPort` only take effect in the service's own options.
+ */
+export function createElectrobunCapabilities(
+  options: ElectrobunStandaloneServiceOptions,
+): ElectrobunStandaloneCapability {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Electrobun standalone sessions');
   }

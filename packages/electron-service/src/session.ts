@@ -1,9 +1,8 @@
 import { getLogWriter } from '@wdio/native-core';
 import type {
   ElectronServiceCapabilities,
-  ElectronServiceGlobalOptions,
-  ElectronServiceOptions,
   ElectronStandaloneCapability,
+  ElectronStandaloneServiceOptions,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -13,12 +12,14 @@ import {
   failStartup as failStartupShared,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
+import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import ElectronLaunchService from './launcher.js';
 import ElectronWorkerService from './service.js';
 
@@ -36,17 +37,18 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 }
 
 export async function init(
-  capabilities: ElectronServiceCapabilities,
-  globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
+  capability: ElectronStandaloneCapability,
+  sessionOptions?: StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
 
-  const capability = Array.isArray(capabilities) ? capabilities[0] : capabilities;
-
-  const serviceOptions = (capability as Record<string, unknown>)['wdio:electronServiceOptions'] as
-    | ElectronServiceOptions
-    | undefined;
-  if (serviceOptions?.captureMainProcessLogs || serviceOptions?.captureRendererLogs) {
+  const serviceOptions = standaloneServiceOptions<ElectronStandaloneServiceOptions>(
+    capability,
+    CUSTOM_CAPABILITY_NAME,
+    'electron',
+    log,
+  );
+  if (serviceOptions.captureMainProcessLogs || serviceOptions.captureRendererLogs) {
     if (serviceOptions.logDir) {
       const writer = getLogWriter('electron-service');
       writer.initialize(serviceOptions.logDir);
@@ -56,26 +58,21 @@ export async function init(
     }
   }
 
-  const testRunnerOpts: Options.Testrunner = (globalOptions?.rootDir
-    ? { rootDir: globalOptions.rootDir }
-    : {}) as unknown as Options.Testrunner;
-  const launcher = new ElectronLaunchService(
-    globalOptions || {},
-    capability as ElectronServiceCapabilities,
-    testRunnerOpts,
-  );
+  const testRunnerOpts = {} as Options.Testrunner;
+  const capabilities = [capability] as unknown as ElectronServiceCapabilities;
+  const launcher = new ElectronLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
-  await launcher.onPrepare(testRunnerOpts, [capability] as ElectronServiceCapabilities);
+  await launcher.onPrepare(testRunnerOpts, capabilities);
 
   await launcher.onWorkerStart('', [capability] as WebdriverIO.Capabilities);
 
   log.debug('Session capabilities:', JSON.stringify(capability, null, 2));
 
-  const service = new ElectronWorkerService(globalOptions, capability);
+  const service = new ElectronWorkerService(serviceOptions, capability);
 
   const browser = await remote({
-    capabilities: capability,
-    ...standaloneRequestTimeout(globalOptions),
+    capabilities: capability as WebdriverIO.Capabilities,
+    ...standaloneRequestTimeout(sessionOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);
@@ -139,9 +136,12 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 /**
- * Create Electron capabilities for standalone mode
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
+ *
+ * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
+ * `devServer` and `rootDir` only take effect in the service's own options.
  */
-export function createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability {
+export function createElectronCapabilities(options: ElectronStandaloneServiceOptions): ElectronStandaloneCapability {
   if (!options.appBinaryPath && !options.appEntryPoint) {
     throw new Error('Either appBinaryPath or appEntryPoint must be provided');
   }

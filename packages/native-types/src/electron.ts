@@ -529,10 +529,16 @@ export type ElectronServiceCapabilities =
   | ElectronServiceRequestedMultiremoteCapabilities
   | ElectronServiceRequestedMultiremoteCapabilities[];
 
+/** Every Electron service option: a standalone session reads them all from its capability. */
+export type ElectronStandaloneServiceOptions = ElectronServiceOptions & ElectronServiceGlobalOptions;
+
+/**
+ * A capability for a standalone session, which reads every service option from it, service-level options included.
+ */
 export interface ElectronStandaloneCapability {
   browserName: 'electron';
   'goog:chromeOptions'?: { binary?: string; args?: string[] };
-  'wdio:electronServiceOptions'?: ElectronServiceOptions;
+  'wdio:electronServiceOptions'?: ElectronStandaloneServiceOptions;
 }
 
 export type WdioElectronConfig = Omit<Options.Testrunner, 'capabilities'> & {

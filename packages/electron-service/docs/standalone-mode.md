@@ -4,28 +4,25 @@ You can also use the service without the WDIO testrunner, e.g. in a normal Node.
 
 Install its peer dependencies first, as the [Quick Start](./quick-start.md#manual-setup) describes.
 
-The `startWdioSession` method accepts `ElectronServiceCapabilities`, which are the capabilities specified in a regular [WDIO configuration](./configuration.md).
-
-The method creates a new WDIO session using your configuration and returns the WebdriverIO browser object:
+`startWdioSession()` takes one capability, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object. The capability holds every service option in `wdio:electronServiceOptions`, including the service-level ones such as `rootDir` and `devServer`:
 
 ```TS
 import { startWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron', // you need to specify browserName
-    browserVersion: '33.2.1',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-    },
-    'goog:chromeOptions': {
-      args: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
-    },
-    'wdio:chromedriverOptions': {
-      binary: '/path/to/chromedriver',
-    },
+const browser = await startWdioSession({
+  browserName: 'electron', // you need to specify browserName
+  browserVersion: '33.2.1',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    rootDir: '/path/to/dir',
   },
-]);
+  'goog:chromeOptions': {
+    args: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
+  },
+  'wdio:chromedriverOptions': {
+    binary: '/path/to/chromedriver',
+  },
+});
 
 const appName = await browser.electron.execute((electron) => electron.app.getName());
 ```
@@ -40,20 +37,16 @@ const caps = createElectronCapabilities({
   appArgs: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 ```
 
-The second, optional parameter takes `ElectronServiceGlobalOptions`, such as `rootDir` and mocking preferences for the session. It also takes standalone session options, such as `connectionRetryTimeout`:
+The second, optional parameter sets how the session connects. It takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
 
 ```TS
-const browser = await startWdioSession([{ ... }], {
-  rootDir: '/path/to/dir',
-  clearMocks: false,
-  resetMocks: false,
-  restoreMocks: true,
-  connectionRetryTimeout: 180000,
-});
+const browser = await startWdioSession(caps, { connectionRetryTimeout: 180000 });
 ```
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 ## Log Capture in Standalone Mode
 
@@ -64,19 +57,17 @@ Standalone mode supports capturing console logs from both main and renderer proc
 ```ts
 import { startWdioSession, cleanupWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      captureRendererLogs: true,
-      mainProcessLogLevel: 'info',
-      rendererLogLevel: 'info',
-      logDir: './test-logs', // Required for standalone mode
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    captureRendererLogs: true,
+    mainProcessLogLevel: 'info',
+    rendererLogLevel: 'info',
+    logDir: './test-logs', // Required for standalone mode
   },
-]);
+});
 
 // Execute code in the main process - logs will be captured with [Electron:MainProcess] prefix
 await browser.electron.execute((electron) => {
@@ -114,19 +105,17 @@ Logs are written to `{logDir}/wdio-{timestamp}.log`:
 Control which logs are captured by setting minimum log levels:
 
 ```ts
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      mainProcessLogLevel: 'warn', // Only warn and error
-      captureRendererLogs: true,
-      rendererLogLevel: 'debug', // Debug, info, warn, and error
-      logDir: './logs',
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    mainProcessLogLevel: 'warn', // Only warn and error
+    captureRendererLogs: true,
+    rendererLogLevel: 'debug', // Debug, info, warn, and error
+    logDir: './logs',
   },
-]);
+});
 ```
 
 ### Reading Logs Programmatically

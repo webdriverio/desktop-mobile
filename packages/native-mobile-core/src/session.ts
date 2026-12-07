@@ -10,6 +10,7 @@ import {
   runBounded,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
@@ -27,6 +28,11 @@ export interface AppiumServerConnection {
   protocol?: string;
 }
 
+/**
+ * How a mobile standalone session connects: the Appium server's address and the request timeout.
+ */
+export type MobileSessionOptions = AppiumServerConnection & StandaloneSessionOptions;
+
 interface MobileLauncherLike<TCap> {
   onPrepare(config: Options.Testrunner, capabilities: TCap[] | Record<string, { capabilities: TCap }>): Promise<void>;
   // Stop launcher-owned processes. RN-only - Flutter's launcher owns nothing to stop.
@@ -43,17 +49,17 @@ export interface MobileSessionDeps<TOptions, TCap> {
   LauncherClass: new (options: TOptions, capability: TCap, config: Options.Testrunner) => MobileLauncherLike<TCap>;
   WorkerClass: new (options: TOptions, capability: TCap) => MobileWorkerLike<TCap>;
   defaultConnection?: AppiumServerConnection;
+  /** The capability key holding the service options, such as `wdio:flutterServiceOptions`. */
+  capabilityKey: string;
+  /** The service's `browser` API name, such as `flutter`. */
+  apiName: string;
   logNamespace: string;
   /** Names the service in startup errors. Defaults to 'Mobile standalone'. */
   label?: string;
 }
 
-export interface MobileSession<TOptions, TCap> {
-  init(
-    capabilities: TCap | TCap[],
-    globalOptions?: TOptions & StandaloneSessionOptions,
-    connection?: AppiumServerConnection,
-  ): Promise<WebdriverIO.Browser>;
+export interface MobileSession<TCap> {
+  init(capability: TCap, sessionOptions?: MobileSessionOptions): Promise<WebdriverIO.Browser>;
   cleanup(browser: WebdriverIO.Browser): Promise<void>;
 }
 
@@ -62,7 +68,7 @@ export interface MobileSession<TOptions, TCap> {
  */
 export function createMobileSession<TOptions extends object, TCap extends object>(
   deps: MobileSessionDeps<TOptions, TCap>,
-): MobileSession<TOptions, TCap> {
+): MobileSession<TCap> {
   const log = createLogger(deps.logNamespace, 'session');
   const activeLaunchers = new WeakMap<WebdriverIO.Browser, MobileLauncherLike<TCap>>();
   const activeServices = new WeakMap<WebdriverIO.Browser, MobileWorkerLike<TCap>>();
@@ -73,21 +79,12 @@ export function createMobileSession<TOptions extends object, TCap extends object
     );
   }
 
-  async function init(
-    capabilities: TCap | TCap[],
-    globalOptions?: TOptions & StandaloneSessionOptions,
-    connection?: AppiumServerConnection,
-  ): Promise<WebdriverIO.Browser> {
+  async function init(capability: TCap, sessionOptions: MobileSessionOptions = {}): Promise<WebdriverIO.Browser> {
     log.debug('Initializing mobile service in standalone mode…');
 
-    const capability = (Array.isArray(capabilities) ? capabilities[0] : capabilities) as TCap | undefined;
-    if (!capability) {
-      throw new Error(
-        'createMobileSession.init(): no capability provided - pass a capability object or a non-empty array.',
-      );
-    }
     const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-    const opts = (globalOptions ?? {}) as TOptions;
+    const opts = standaloneServiceOptions<TOptions>(capability, deps.capabilityKey, deps.apiName, log);
+    const { connectionRetryTimeout, ...connection } = sessionOptions;
     const launcher = new deps.LauncherClass(opts, capability, testRunnerOpts);
 
     // Mutates `capability` in place - remote() opens the session with the result.
@@ -108,7 +105,7 @@ export function createMobileSession<TOptions extends object, TCap extends object
       path: '/',
       ...deps.defaultConnection,
       ...connection,
-      ...standaloneRequestTimeout(globalOptions),
+      ...standaloneRequestTimeout({ connectionRetryTimeout }),
       capabilities: capability as WebdriverIO.Capabilities,
     }).catch((error: unknown) => {
       log.error(`Failed to create remote session: ${errorMessage(error)}`);

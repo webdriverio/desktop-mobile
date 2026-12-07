@@ -6,6 +6,11 @@
 
 import type { ElectrobunServiceOptions as BaseElectrobunServiceOptions } from '@wdio/native-types';
 
-export type { ElectrobunCapabilities, ElectrobunServiceGlobalOptions } from '@wdio/native-types';
+export type {
+  ElectrobunCapabilities,
+  ElectrobunServiceGlobalOptions,
+  ElectrobunStandaloneCapability,
+  ElectrobunStandaloneServiceOptions,
+} from '@wdio/native-types';
 
 export type ElectrobunServiceOptions = BaseElectrobunServiceOptions;

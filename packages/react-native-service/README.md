@@ -262,6 +262,8 @@ try {
 }
 ```
 
+The capability holds every service option in `wdio:reactNativeServiceOptions`. The optional second argument sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.reactNative.clearAllMocks()` and the like yourself.
+
 ## Known Limitations
 
 - `execute`, `mock` and frontend log capture need a debug build with Metro running.

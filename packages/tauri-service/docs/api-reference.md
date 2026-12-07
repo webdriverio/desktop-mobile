@@ -533,14 +533,16 @@ console.log(after); // 'default'
 
 These functions are exported from `@wdio/tauri-service` for use in standalone mode or custom setups.
 
-### `startWdioSession(capabilities, globalOptions?)`
+### `startWdioSession(capability, sessionOptions?)`
 
 Initialize the Tauri service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
 
 **Parameters:**
 
-- `capabilities` (Capabilities) - WebdriverIO capabilities with Tauri options
-- `globalOptions?` (TauriServiceGlobalOptions & StandaloneSessionOptions) - Global service and standalone session options
+- `capability` (`TauriStandaloneCapability`) - One capability, which holds every service option in `'wdio:tauriServiceOptions'`, including service-level options such as `devServer` and `tauriDriverPort`. Build it with [`createTauriCapabilities()`](#createtauricapabilitiesoptions).
+- `sessionOptions?` (`StandaloneSessionOptions`) - How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 
@@ -580,9 +582,9 @@ Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`.
+- `options` - Every service option for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. A standalone session reads all of them from the capability. In a WebdriverIO config, service-level options such as `devServer`, `tauriDriverPort`, `autoDownloadEdgeDriver` and `edgeDriverVersion` only take effect in the service's own options.
 
-**Returns:** `TauriCapabilities`
+**Returns:** `TauriStandaloneCapability`
 
 **Example:**
 
@@ -599,7 +601,7 @@ const capabilities = createTauriCapabilities({
 
 ## Exported Types
 
-The package exports the `TauriCapabilities`, `TauriServiceOptions` and `TauriServiceGlobalOptions` types. [Configuration](./configuration.md) describes every option, including the capability's [`webviewOptions`](./configuration.md#webviewoptions-windows-external-provider).
+The package exports the `TauriCapabilities`, `TauriStandaloneCapability`, `TauriServiceOptions` and `TauriServiceGlobalOptions` types. A `TauriStandaloneCapability` is a `TauriCapabilities` whose service options take the `TauriServiceGlobalOptions` too. [Configuration](./configuration.md) describes every option, including the capability's [`webviewOptions`](./configuration.md#webviewoptions-windows-external-provider).
 
 ```typescript
 interface TauriCapabilities extends WebdriverIO.Capabilities {

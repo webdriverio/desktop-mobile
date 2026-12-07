@@ -13,6 +13,8 @@ export type {
   DioxusServiceAPI,
   DioxusServiceGlobalOptions,
   DioxusServiceOptions,
+  DioxusStandaloneCapability,
+  DioxusStandaloneServiceOptions,
 } from './dioxus.js';
 // Electrobun types
 export type {
@@ -24,6 +26,8 @@ export type {
   ElectrobunServiceAPI,
   ElectrobunServiceGlobalOptions,
   ElectrobunServiceOptions,
+  ElectrobunStandaloneCapability,
+  ElectrobunStandaloneServiceOptions,
 } from './electrobun.js';
 // Electron types
 export type {
@@ -47,6 +51,7 @@ export type {
   ElectronServiceGlobalOptions,
   ElectronServiceOptions,
   ElectronStandaloneCapability,
+  ElectronStandaloneServiceOptions,
   ElectronType,
   ExecuteOpts,
   ForgeArch,
@@ -144,6 +149,7 @@ export type {
   TauriServiceCustomCapability,
   TauriServiceGlobalOptions,
   TauriServiceOptions,
+  TauriStandaloneCapability,
   TauriWebviewOptions,
   WdioTauriConfig,
 } from './tauri.js';

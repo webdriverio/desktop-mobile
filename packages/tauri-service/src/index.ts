@@ -12,6 +12,7 @@ export type {
   TauriCapabilities,
   TauriServiceGlobalOptions,
   TauriServiceOptions,
+  TauriStandaloneCapability,
 } from './types.js';
 
 import type { TauriExecuteOptions } from '@wdio/native-types';

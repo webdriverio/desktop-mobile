@@ -506,6 +506,13 @@ export interface TauriCapabilities extends WebdriverIO.Capabilities {
   'wdio:tauriServiceOptions'?: TauriServiceOptions;
 }
 
+/**
+ * A capability for a standalone session, which reads every service option from it, service-level options included.
+ */
+export interface TauriStandaloneCapability extends Omit<TauriCapabilities, 'wdio:tauriServiceOptions'> {
+  'wdio:tauriServiceOptions'?: TauriServiceGlobalOptions;
+}
+
 // ============================================================================
 // Global Window Augmentation
 // ============================================================================

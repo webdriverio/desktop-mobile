@@ -44,10 +44,14 @@ class FakeWorker {
   afterSession = afterSession;
 }
 
+type TestCapability = { platformName?: string; 'wdio:testServiceOptions'?: Record<string, unknown> };
+
 const makeSession = () =>
-  createMobileSession<Record<string, unknown>, { platformName?: string }>({
+  createMobileSession<Record<string, unknown>, TestCapability>({
     LauncherClass: FakeLauncher as never,
     WorkerClass: FakeWorker as never,
+    capabilityKey: 'wdio:testServiceOptions',
+    apiName: 'test',
     logNamespace: 'test-service',
   });
 
@@ -77,14 +81,43 @@ describe('createMobileSession init', () => {
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ hostname: 'localhost', port: 4723, path: '/' }));
   });
 
-  it('should let the caller override the connection', async () => {
+  it('should let the session options override the connection', async () => {
     resetMocks();
-    await makeSession().init({ platformName: 'Android' }, {}, { port: 4444, path: '/wd/hub' });
+    await makeSession().init({ platformName: 'Android' }, { port: 4444, path: '/wd/hub' });
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ port: 4444, path: '/wd/hub' }));
     expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
   });
 
-  it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
+  it("should give the launcher and worker the capability's service options", async () => {
+    resetMocks();
+    const launchers: FakeLauncher[] = [];
+    const workers: FakeWorker[] = [];
+    const session = createMobileSession<Record<string, unknown>, TestCapability>({
+      LauncherClass: class extends FakeLauncher {
+        constructor(...args: ConstructorParameters<typeof FakeLauncher>) {
+          super(...args);
+          launchers.push(this);
+        }
+      } as never,
+      WorkerClass: class extends FakeWorker {
+        constructor(...args: ConstructorParameters<typeof FakeWorker>) {
+          super(...args);
+          workers.push(this);
+        }
+      } as never,
+      capabilityKey: 'wdio:testServiceOptions',
+      apiName: 'test',
+      logNamespace: 'test-service',
+    });
+    const serviceOptions = { devices: ['emulator-5554'] };
+
+    await session.init({ platformName: 'Android', 'wdio:testServiceOptions': serviceOptions }, { port: 4444 });
+
+    expect(launchers[0].options).toEqual(serviceOptions);
+    expect(workers[0].options).toEqual(serviceOptions);
+  });
+
+  it('should forward connectionRetryTimeout from the session options to remote()', async () => {
     resetMocks();
     await makeSession().init({ platformName: 'Android' }, { connectionRetryTimeout: 180_000 });
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ connectionRetryTimeout: 180_000 }));
@@ -121,25 +154,15 @@ describe('createMobileSession init', () => {
   it('should not throw for a launcher without onComplete (e.g. Flutter) on a startup failure', async () => {
     resetMocks();
     before.mockRejectedValueOnce(new Error('before boom'));
-    const session = createMobileSession<Record<string, unknown>, { platformName?: string }>({
+    const session = createMobileSession<Record<string, unknown>, TestCapability>({
       LauncherClass: NoCompleteLauncher as never,
       WorkerClass: FakeWorker as never,
+      capabilityKey: 'wdio:testServiceOptions',
+      apiName: 'test',
       logNamespace: 'test-service',
     });
     // No onComplete to call, so the original error propagates unchanged.
     await expect(session.init({ platformName: 'Android' })).rejects.toThrow('before boom');
-  });
-
-  it('should throw a clear error for an empty capabilities array (no remote() call)', async () => {
-    resetMocks();
-    await expect(makeSession().init([])).rejects.toThrow(/no capability/);
-    expect(remoteMock).not.toHaveBeenCalled();
-  });
-
-  it('should throw a clear error for an undefined capability', async () => {
-    resetMocks();
-    await expect(makeSession().init(undefined as never)).rejects.toThrow(/no capability/);
-    expect(remoteMock).not.toHaveBeenCalled();
   });
 
   it('should stop the launcher without opening a session when the worker constructor throws', async () => {
@@ -149,9 +172,11 @@ describe('createMobileSession init', () => {
         throw new Error('worker ctor boom');
       }
     }
-    const session = createMobileSession<Record<string, unknown>, { platformName?: string }>({
+    const session = createMobileSession<Record<string, unknown>, TestCapability>({
       LauncherClass: FakeLauncher as never,
       WorkerClass: ThrowingWorker as never,
+      capabilityKey: 'wdio:testServiceOptions',
+      apiName: 'test',
       logNamespace: 'test-service',
     });
     await expect(session.init({ platformName: 'Android' })).rejects.toThrow('worker ctor boom');
