@@ -30,7 +30,6 @@ const appBinaryPath = resolveTauriFixtureBinary(appDir);
 // Get driver provider from environment
 const driverProvider = process.env.DRIVER_PROVIDER as 'external' | 'crabnebula' | 'embedded';
 
-// Create session options with log capture enabled
 const appDirName = path.basename(appDir);
 const testType = 'standalone';
 const logDirName = getLogDirName(testType, appDirName, driverProvider);
@@ -46,7 +45,7 @@ const sessionOptions = createTauriCapabilities({
   frontendLogLevel: 'info',
   logDir,
 });
-console.log(`[DEBUG] Setting logDir to: ${logDir}`);
+console.log(`[DEBUG] Using logDir: ${logDir}`);
 
 const display = await startDisplay(webkitDisplayServer);
 

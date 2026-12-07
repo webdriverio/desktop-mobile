@@ -188,7 +188,7 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 /**
- * Create Tauri capabilities for standalone mode.
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
  *
  * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */

@@ -576,11 +576,11 @@ Clean up a Tauri session started with `startWdioSession`: it runs the service's 
 
 ### `createTauriCapabilities(options)`
 
-Create Tauri-specific capabilities for use in WebdriverIO config or `startWdioSession`.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `options` (`TauriServiceOptions`) - Service options to store in `'wdio:tauriServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'tauri:options'.application` (with `appArgs` mapped to `'tauri:options'.args` when provided). Set `mode` and `appBinaryPath` here, not only in `startWdioSession()`'s global options, which this function doesn't see.
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`.
 
 **Returns:** `TauriCapabilities`
 

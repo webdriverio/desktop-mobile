@@ -155,7 +155,7 @@ type DioxusGlobalOnlyOption =
   | 'autoDownloadEdgeDriver';
 
 /**
- * Build a DioxusCapabilities object for standalone use.
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
  *
  * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */

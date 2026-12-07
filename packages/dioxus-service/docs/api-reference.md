@@ -471,11 +471,11 @@ End a standalone session. Use it instead of `browser.deleteSession()`: it runs t
 
 ### `createDioxusCapabilities(options)`
 
-Build a capability for `startWdioSession`.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `options` (`DioxusServiceOptions`) - Service options to store in `'wdio:dioxusServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'dioxus:options'.application` (with `appArgs` mapped to `'dioxus:options'.args` when provided). Set `mode` and `appBinaryPath` here, not only in `startWdioSession()`'s global options, which this function doesn't see.
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`. Leave out `dioxusDriverPath`, `dioxusDriverPort`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver`, which only apply globally.
 
 **Returns:** `DioxusCapabilities`
 
