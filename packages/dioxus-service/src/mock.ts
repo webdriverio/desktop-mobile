@@ -22,10 +22,6 @@ import mockStore from './mockStore.js';
 const log = createLogger('dioxus-service', 'mock');
 const interceptor = createIpcInterceptor('dioxus');
 
-function isBrowserMode(browser: WebdriverIO.Browser): boolean {
-  return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
-}
-
 /**
  * Create a mock for a Dioxus wdio:// command. Registers the inner mock in
  * the browser, wires the outer mock with `update()` + lifecycle methods,
@@ -158,10 +154,6 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   };
 
   mock.mockRestore = async () => {
-    if (isBrowserMode(browserToUse)) {
-      // Browser mode has no real command to restore, and unregistering would make the app's next invoke() throw
-      return mock.mockReset();
-    }
     try {
       await runInterceptorScript<void>(browserToUse, interceptor.buildUnregistrationScript(command));
     } finally {

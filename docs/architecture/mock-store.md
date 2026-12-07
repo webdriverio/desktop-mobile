@@ -40,7 +40,7 @@ All three use `runBulkMockOp` from `@wdio/native-utils`, and each service passes
 Each mock method makes an app call, then updates the outer mock:
 
 - `mockClear` and `mockReset` update the outer mock only after the app call succeeds. If they cleared it first and the app call failed, the app would still hold the calls, and the next `update()` would copy them back.
-- `mockRestore` removes the mock from the store even when the app call fails, so the next `mock()` starts fresh. Tauri and Dioxus keep it in browser mode, where restore works like `mockReset` because there's no real command to restore. Electron's native mode and React Native remove it only after the app call succeeds, because a failed restore leaves the spy installed.
+- `mockRestore` removes the mock from the store even when the app call fails, so the next `mock()` starts fresh. Electron's native mode and React Native remove it only after the app call succeeds, because a failed restore leaves the spy installed.
 - Tauri also removes a mock from the store the first time `update`, `mockClear`, `mockReset` or `mockRestore` finds the window it was created in closed. From then on, those four skip the app, so `mockClear` and `mockReset` clear the outer mock alone. The setters still throw, and leave the mock in the store.
 
 ## Rules

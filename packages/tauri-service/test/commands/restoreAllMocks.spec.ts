@@ -120,33 +120,6 @@ describe('restoreAllMocks Command', () => {
     expect(mockedWriteClipboard.mockRestore).toHaveBeenCalled();
   });
 
-  it('should reset rather than delete in-app mocks in browser mode', async () => {
-    (globalThis.browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
-    await restoreAllMocks();
-    const execute = vi.mocked(globalThis.browser.execute);
-    expect(execute).toHaveBeenCalledWith(expect.any(Function), '');
-
-    const callback = execute.mock.calls[0][0] as (label: string) => void;
-    const mockResetA = vi.fn();
-    const mockResetB = vi.fn();
-    const mockWindow = {
-      __wdio_mocks__: {
-        get_platform_info: { mockReset: mockResetA },
-        read_clipboard: { mockReset: mockResetB },
-      },
-    };
-    const global = globalThis as unknown as Record<string, unknown>;
-    global.window = mockWindow;
-    try {
-      callback('');
-      expect(mockResetA).toHaveBeenCalledOnce();
-      expect(mockResetB).toHaveBeenCalledOnce();
-      expect(Object.keys(mockWindow.__wdio_mocks__)).toEqual(['get_platform_info', 'read_clipboard']);
-    } finally {
-      delete global.window;
-    }
-  });
-
   it('should throw when no browser context is available', async () => {
     delete (globalThis as any).browser;
     await expect(restoreAllMocks.call({})).rejects.toThrow('restoreAllMocks requires a valid browser context');

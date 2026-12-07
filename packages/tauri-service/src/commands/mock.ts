@@ -223,9 +223,6 @@ function resetMocksInApp(browser: WebdriverIO.Browser, commandPrefix: string): P
 }
 
 function restoreMocksInApp(browser: WebdriverIO.Browser, commandPrefix: string): Promise<unknown> {
-  if (isBrowserMode(browser)) {
-    return resetMocksInApp(browser, commandPrefix);
-  }
   return browser.execute<void, [string]>((prefix) => {
     // @ts-expect-error - window exists in browser context
     const app = window as InAppMocks;

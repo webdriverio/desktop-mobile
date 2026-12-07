@@ -212,12 +212,12 @@ describe('browser mode — navigation lifecycle', () => {
   });
 });
 
-describe('browser mode — page-side mockRestore() behaviour', () => {
+describe('browser mode — page-side mockRestore()', () => {
   afterEach(() => {
     mockStore.clear();
   });
 
-  it('should keep the page mock callable and clear default and once-only responses after mockRestore()', async () => {
+  it("should make the app's next call to a restored command throw", async () => {
     const pageWindow: Record<string, unknown> = {};
     const liveBrowser = createFakeBrowser();
     liveBrowser.execute.mockImplementation(async (script: unknown, ...args: unknown[]) => {
@@ -247,23 +247,15 @@ describe('browser mode — page-side mockRestore() behaviour', () => {
       .invoke;
 
     const mock = await tauriApi.mock('greet');
-    await mock.mockResolvedValue('default-greeting');
-    await mock.mockResolvedValueOnce('once-1');
-    await mock.mockResolvedValueOnce('once-2');
-
-    await expect(invoke('greet', { name: 'before' })).resolves.toBe('once-1');
-    await mock.update();
-    expect(mock).toHaveBeenCalledTimes(1);
-    expect(mock.mock.calls).toEqual([[{ name: 'before' }]]);
+    await mock.mockResolvedValue('greeting');
+    await expect(invoke('greet', { name: 'before' })).resolves.toBe('greeting');
 
     await mock.mockRestore();
-    expect(mock).toHaveBeenCalledTimes(0);
-    expect(tauriApi.isMockFunction('greet')).toBe(true);
 
-    await expect(invoke('greet', { name: 'after' })).resolves.toBeUndefined();
-    await mock.update();
-    expect(mock).toHaveBeenCalledTimes(1);
-    expect(mock.mock.calls).toEqual([[{ name: 'after' }]]);
+    await expect(invoke('greet', { name: 'after' })).rejects.toMatchObject({
+      message: 'unmocked Tauri command in browser mode: greet',
+    });
+    expect(tauriApi.isMockFunction('greet')).toBe(false);
   });
 });
 
@@ -456,22 +448,15 @@ describe('browser mode — multiremote mocks', () => {
 
   it("should leave the other instance's mocks alone when one instance restores", async () => {
     await setUp();
-    const mockA = await tauriOf('browserA').mock('greet');
+    await tauriOf('browserA').mock('greet');
     const mockB = await tauriOf('browserB').mock('greet');
     clearExecuteCalls();
 
     await tauriOf('browserA').restoreAllMocks();
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
-    expect(instance('browserA').execute).toHaveBeenCalledWith(
-      inApp(interceptor.buildInnerInvocationScript('greet', 'mockReset')),
-    );
     expect(instance('browserB').execute).not.toHaveBeenCalled();
-    expect(mockStore.getAllMocks()).toEqual([
-      ['tauri.greet', mockA],
-      ['tauri.greet', mockB],
-    ]);
-    expect(tauriOf('browserA').isMockFunction('greet')).toBe(true);
+    expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
+    expect(tauriOf('browserA').isMockFunction('greet')).toBe(false);
     expect(tauriOf('browserB').isMockFunction('greet')).toBe(true);
   });
 
@@ -485,16 +470,11 @@ describe('browser mode — multiremote mocks', () => {
 
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(expect.any(Function), '');
-      expect(instance(name).execute).toHaveBeenCalledWith(
-        inApp(interceptor.buildInnerInvocationScript('greet', 'mockReset')),
-      );
+      expect(instance(name).execute).toHaveBeenCalledWith(inApp(interceptor.buildUnregistrationScript('greet')));
     }
-    expect(mockStore.getAllMocks()).toEqual([
-      ['tauri.greet', mockA],
-      ['tauri.greet', mockB],
-    ]);
-    expect(await tauriOf('browserA').mock('greet')).toBe(mockA);
-    expect(await tauriOf('browserB').mock('greet')).toBe(mockB);
+    expect(mockStore.getAllMocks()).toEqual([]);
+    expect(await tauriOf('browserA').mock('greet')).not.toBe(mockA);
+    expect(await tauriOf('browserB').mock('greet')).not.toBe(mockB);
   });
 
   it("should reset every instance's mocks before each test with resetMocks", async () => {
@@ -519,21 +499,16 @@ describe('browser mode — multiremote mocks', () => {
 
   it("should restore only an instance's mocks before each test when it sets restoreMocks", async () => {
     const service = await setUp({}, { browserA: { restoreMocks: true } });
-    const mockA = await tauriOf('browserA').mock('greet');
+    await tauriOf('browserA').mock('greet');
     const mockB = await tauriOf('browserB').mock('greet');
     clearExecuteCalls();
 
     await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
 
     expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
-    expect(instance('browserA').execute).toHaveBeenCalledWith(
-      inApp(interceptor.buildInnerInvocationScript('greet', 'mockReset')),
-    );
+    expect(instance('browserA').execute).toHaveBeenCalledWith(inApp(interceptor.buildUnregistrationScript('greet')));
     expect(instance('browserB').execute).not.toHaveBeenCalled();
-    expect(mockStore.getAllMocks()).toEqual([
-      ['tauri.greet', mockA],
-      ['tauri.greet', mockB],
-    ]);
+    expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
   });
 
   it("should pass an instance's own prefix to the in-app bulk call", async () => {

@@ -160,7 +160,7 @@ Check whether a command is mocked, or whether a value is a Tauri mock.
 
 **Returns:** `boolean`
 
-- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister it, except in browser mode, where the command stays mocked. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister it. In multiremote, an instance checks its own mocks, and the root checks every instance's.
 - With any other value, `true` if it's a Tauri mock. This form is a TypeScript type guard: the type narrows to `TauriMockInstance`.
 
 **Example:**
@@ -214,7 +214,7 @@ Reset all mocks to their initial state (clears implementations and call history)
 
 ### `browser.tauri.restoreAllMocks(commandPrefix?)`
 
-Remove all mocks and restore original command implementations. In browser mode, it resets them instead, and the commands stay mocked. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
@@ -463,7 +463,7 @@ Reset the mock to its initial state (clears both implementation and call history
 
 ### `mockRestore()`
 
-Remove this mock and restore the original command implementation. In browser mode there's no original to restore, so it works like `mockReset()` and the command stays mocked.
+Remove this mock and restore the original command implementation.
 
 **Returns:** `Promise<TauriMock>`
 

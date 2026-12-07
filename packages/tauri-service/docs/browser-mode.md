@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. So with `restoreMocks: true`, the app's calls in later tests don't throw "unmocked command".
+`mockRestore()` removes the command from `window.__wdio_mocks__`, so the app's next call to it throws "unmocked command". With `restoreMocks: true`, mock every command the app calls again in each test.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -295,11 +295,11 @@ describe('File panel', () => {
 
 ### Clearing vs Resetting
 
-| Method          | Effect                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------- |
-| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged.           |
-| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).                   |
-| `mockRestore()` | Same as `mockReset()` in browser mode: there's no real command to restore, so the command stays mocked. |
+| Method          | Effect                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged. |
+| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).         |
+| `mockRestore()` | Removes the mock entirely from `window.__wdio_mocks__`.                                       |
 
 Use `mockClear()` in `beforeEach` when you want a clean call history but want to keep the implementation set up in `beforeAll`.
 

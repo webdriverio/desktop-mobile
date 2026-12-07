@@ -153,7 +153,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. So with `restoreMocks: true`, the app's calls in later tests don't throw "unmocked command".
+`mockRestore()` removes the command from `window.__wdio_mocks__`, so the app's next call to it throws "unmocked command". With `restoreMocks: true`, mock every command the app calls again in each test.
 
 ```ts
 await mockReadFile.mockRestore();
