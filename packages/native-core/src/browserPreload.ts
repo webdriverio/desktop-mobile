@@ -23,8 +23,20 @@ export interface PreloadMockEntry {
   onceConfigScripts: string[];
 }
 
+interface TrackedPreloadMockEntry extends PreloadMockEntry {
+  /**
+   * Monotonic counter bumped whenever `onceConfigScripts` is mutated by a setter or reset,
+   * so an in-flight `mock.update()` or pre-navigation read cannot prune a `*Once` entry
+   * that was added after the read started.
+   */
+  onceQueueVersion: number;
+}
+
+/** Opaque snapshot of per-browser, per-mock `*Once` queue versions captured before a read. */
+export type BrowserPreloadOnceVersionSnapshot = WeakMap<object, Map<string, number>>;
+
 interface PreloadSession {
-  mocks: Map<string, PreloadMockEntry>;
+  mocks: Map<string, TrackedPreloadMockEntry>;
   mocksPreloadId?: string;
   /** Preload IDs whose removal failed so subsequent syncs retry removing them instead of leaking them. */
   stalePreloadIds: Set<string>;
@@ -267,7 +279,7 @@ export async function syncBrowserPreloadMockRegister(
   }
   await Promise.all(
     targets.map(({ browser: targetBrowser, session }) => {
-      session.mocks.set(name, { registrationScript, onceConfigScripts: [] });
+      session.mocks.set(name, { registrationScript, onceConfigScripts: [], onceQueueVersion: 0 });
       return enqueueSync(targetBrowser, session);
     }),
   );
@@ -301,6 +313,7 @@ export async function syncBrowserPreloadMockConfig(
       }
       if (kind === 'once') {
         entry.onceConfigScripts.push(configScript);
+        entry.onceQueueVersion += 1;
       } else if (kind === 'implementation') {
         entry.defaultImplScript = configScript;
         entry.defaultValueScript = undefined;
@@ -335,6 +348,7 @@ export async function syncBrowserPreloadMockReset(browser: BidiPreloadBrowser, n
       entry.defaultImplScript = undefined;
       entry.defaultValueScript = undefined;
       entry.onceConfigScripts = [];
+      entry.onceQueueVersion += 1;
       return enqueueSync(targetBrowser, session);
     }),
   );
@@ -360,11 +374,36 @@ export async function syncBrowserPreloadMockUnregister(browser: BidiPreloadBrows
   );
 }
 
-function pruneSessionOnceQueues(session: PreloadSession, counts: Record<string, number>): boolean {
+/**
+ * Capture the current `*Once` queue versions for all tracked mocks on `browser` (or each
+ * instance of a multiremote browser) before starting an async read from the page. Pass the
+ * returned snapshot to `syncBrowserPreloadMockPruneOnce` so concurrent `*Once` setters are
+ * never pruned by stale read counts.
+ */
+export function snapshotBrowserPreloadOnceVersions(browser: BidiPreloadBrowser): BrowserPreloadOnceVersionSnapshot {
+  const snapshot: BrowserPreloadOnceVersionSnapshot = new WeakMap();
+  for (const { browser: targetBrowser, session } of resolvePreloadTargets(browser)) {
+    const versions = new Map<string, number>();
+    for (const [name, entry] of session.mocks.entries()) {
+      versions.set(name, entry.onceQueueVersion);
+    }
+    snapshot.set(targetBrowser, versions);
+  }
+  return snapshot;
+}
+
+function pruneSessionOnceQueues(
+  session: PreloadSession,
+  counts: Record<string, number>,
+  expectedVersions?: ReadonlyMap<string, number>,
+): boolean {
   let changed = false;
   for (const [name, remaining] of Object.entries(counts)) {
     const entry = session.mocks.get(name);
     if (!entry || entry.onceConfigScripts.length === 0) {
+      continue;
+    }
+    if (expectedVersions !== undefined && expectedVersions.get(name) !== entry.onceQueueVersion) {
       continue;
     }
     if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) {
@@ -384,10 +423,15 @@ function pruneSessionOnceQueues(session: PreloadSession, counts: Record<string, 
  * Prune already-consumed `*Once` entries from the BiDi preload using the remaining queue
  * counts observed during `mock.update()` / batch sync so even in-page navigations (such as
  * link clicks that bypass `browser.url()`) never replay consumed one-time responses.
+ *
+ * When `expectedVersions` is supplied (captured via `snapshotBrowserPreloadOnceVersions`
+ * before the page read), any mock whose `*Once` queue was modified concurrently is skipped
+ * so newly added one-time responses are never discarded by stale counts.
  */
 export async function syncBrowserPreloadMockPruneOnce(
   browser: BidiPreloadBrowser,
   counts: Record<string, number>,
+  expectedVersions?: BrowserPreloadOnceVersionSnapshot,
 ): Promise<void> {
   const targets = resolvePreloadTargets(browser);
   if (targets.length === 0) {
@@ -395,7 +439,11 @@ export async function syncBrowserPreloadMockPruneOnce(
   }
   await Promise.all(
     targets.map(({ browser: targetBrowser, session }) => {
-      if (!pruneSessionOnceQueues(session, counts)) {
+      const sessionVersions = expectedVersions?.get(targetBrowser);
+      if (expectedVersions !== undefined && sessionVersions === undefined) {
+        return Promise.resolve();
+      }
+      if (!pruneSessionOnceQueues(session, counts, sessionVersions)) {
         return Promise.resolve();
       }
       return enqueueSync(targetBrowser, session);
@@ -421,6 +469,7 @@ export async function prepareBrowserPreloadForNavigation(browser: BidiPreloadBro
         return;
       }
 
+      const capturedVersions = new Map<string, number>(withOnce.map(([name, entry]) => [name, entry.onceQueueVersion]));
       const names = withOnce.map(([name]) => name);
       const readScript = `return (function(names) {
   var mocks = window.__wdio_mocks__;
@@ -447,7 +496,7 @@ export async function prepareBrowserPreloadForNavigation(browser: BidiPreloadBro
         return;
       }
       const counts = raw as Record<string, number>;
-      if (pruneSessionOnceQueues(session, counts)) {
+      if (pruneSessionOnceQueues(session, counts, capturedVersions)) {
         await enqueueSync(targetBrowser, session);
       }
     }),

@@ -7,6 +7,7 @@ import {
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
   runOnEachInstance,
+  snapshotBrowserPreloadOnceVersions,
   syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
 } from '@wdio/native-core';
@@ -239,6 +240,7 @@ async function batchUpdateBrowserModeMocks(
   // One script per channel — same source the per-mock update() path uses, so
   // both paths share a single Error-serialisation contract.
   const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
+  const onceVersions = snapshotBrowserPreloadOnceVersions(browser);
 
   const raw = (await browser.execute(
     (innerIds: string[], innerScripts: string[]) => {
@@ -288,7 +290,7 @@ async function batchUpdateBrowserModeMocks(
     }
   }
   if (Object.keys(pendingOnceCounts).length > 0) {
-    await syncBrowserPreloadMockPruneOnce(browser, pendingOnceCounts);
+    await syncBrowserPreloadMockPruneOnce(browser, pendingOnceCounts, onceVersions);
   }
 }
 

@@ -12,6 +12,7 @@
 // mock so the test sees up-to-date state.
 
 import {
+  snapshotBrowserPreloadOnceVersions,
   syncBrowserPreloadMockConfig,
   syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
@@ -56,6 +57,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   log.debug(`[${command}] Inner mock registered`);
 
   mock.update = async () => {
+    const onceVersions = snapshotBrowserPreloadOnceVersions(browserToUse);
     const raw = await runInterceptorScript<unknown>(browserToUse, interceptor.buildCallDataReadScript(command));
     const sync = interceptor.parseCallData(raw);
 
@@ -74,7 +76,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
       );
     }
     if (sync.pendingOnceCount !== undefined) {
-      await syncBrowserPreloadMockPruneOnce(browserToUse, { [command]: sync.pendingOnceCount });
+      await syncBrowserPreloadMockPruneOnce(browserToUse, { [command]: sync.pendingOnceCount }, onceVersions);
     }
     return mock;
   };

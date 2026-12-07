@@ -1,4 +1,5 @@
 import {
+  snapshotBrowserPreloadOnceVersions,
   syncBrowserPreloadMockConfig,
   syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
@@ -283,6 +284,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
   await syncBrowserPreloadMockRegister(browser, command, registrationScript);
 
   mock.update = async () => {
+    const onceVersions = snapshotBrowserPreloadOnceVersions(browser);
     const raw = await runInterceptorScript<unknown>(browser, interceptor.buildCallDataReadScript(command));
     const syncData = interceptor.parseCallData(raw);
 
@@ -301,7 +303,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
       );
     }
     if (syncData.pendingOnceCount !== undefined) {
-      await syncBrowserPreloadMockPruneOnce(browser, { [command]: syncData.pendingOnceCount });
+      await syncBrowserPreloadMockPruneOnce(browser, { [command]: syncData.pendingOnceCount }, onceVersions);
     }
     return mock;
   };

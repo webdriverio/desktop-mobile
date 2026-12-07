@@ -1,4 +1,5 @@
 import {
+  snapshotBrowserPreloadOnceVersions,
   syncBrowserPreloadMockConfig,
   syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
@@ -205,11 +206,12 @@ export async function createElectronBrowserModeMock(
   mock.__applyCalls = applyCalls;
 
   mock.update = async () => {
+    const onceVersions = snapshotBrowserPreloadOnceVersions(browser);
     const raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
     const syncData = browserInterceptor.parseCallData(raw);
     applyCalls(syncData);
     if (syncData.pendingOnceCount !== undefined) {
-      await syncBrowserPreloadMockPruneOnce(browser, { [channel]: syncData.pendingOnceCount });
+      await syncBrowserPreloadMockPruneOnce(browser, { [channel]: syncData.pendingOnceCount }, onceVersions);
     }
     return mock;
   };

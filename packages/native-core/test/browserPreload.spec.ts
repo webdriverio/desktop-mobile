@@ -7,6 +7,7 @@ import {
   patchBrowserPreloadNavigationCommands,
   prepareBrowserPreloadForNavigation,
   registerBrowserIpcPreload,
+  snapshotBrowserPreloadOnceVersions,
   syncBrowserPreloadMockConfig,
   syncBrowserPreloadMockPruneOnce,
   syncBrowserPreloadMockRegister,
@@ -347,6 +348,60 @@ describe('browserPreload', () => {
 
       await prepareBrowserPreloadForNavigation(browser);
       expect(browser.execute).not.toHaveBeenCalled();
+    });
+
+    it('preserves a *Once response queued while a pre-navigation count read is in flight', async () => {
+      const browser = makeFakeBrowser({ isBidi: true });
+      await registerBrowserIpcPreload(browser, '/* base */');
+      await syncBrowserPreloadMockRegister(browser, 'cmd', '() => { /* reg */ }');
+      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => { /* once-1 */ }', 'once');
+
+      let resolveRead!: (value: Record<string, number>) => void;
+      browser.execute.mockImplementationOnce(
+        () =>
+          new Promise<Record<string, number>>((resolve) => {
+            resolveRead = resolve;
+          }),
+      );
+
+      const navPromise = prepareBrowserPreloadForNavigation(browser);
+      await Promise.resolve();
+
+      // Concurrent *Once setter arrives while the read is still in flight.
+      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => { /* once-2 */ }', 'once');
+      const callsBeforeResolve = browser.scriptAddPreloadScript.mock.calls.length;
+
+      // The in-flight read returns 0 (the pre-setter count); version guard must skip pruning.
+      resolveRead({ cmd: 0 });
+      await navPromise;
+
+      expect(browser.scriptAddPreloadScript.mock.calls.length).toBe(callsBeforeResolve);
+      const lastScript = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(lastScript).toContain('/* once-2 */');
+    });
+  });
+
+  describe('syncBrowserPreloadMockPruneOnce version guard', () => {
+    it('does not prune a *Once response added after snapshotBrowserPreloadOnceVersions was captured', async () => {
+      const browser = makeFakeBrowser({ isBidi: true });
+      await registerBrowserIpcPreload(browser, '/* base */');
+      await syncBrowserPreloadMockRegister(browser, 'cmd', '() => { /* reg */ }');
+      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => { /* once-1 */ }', 'once');
+
+      const snapshotBeforeSetter = snapshotBrowserPreloadOnceVersions(browser);
+
+      // A concurrent setter appends a new one-time response before the stale prune lands.
+      await syncBrowserPreloadMockConfig(browser, 'cmd', '() => { /* once-next */ }', 'once');
+      const callsAfterSetter = browser.scriptAddPreloadScript.mock.calls.length;
+
+      await syncBrowserPreloadMockPruneOnce(browser, { cmd: 0 }, snapshotBeforeSetter);
+      expect(browser.scriptAddPreloadScript.mock.calls.length).toBe(callsAfterSetter);
+
+      // A fresh snapshot captured after the setter does prune once consumed.
+      const freshSnapshot = snapshotBrowserPreloadOnceVersions(browser);
+      await syncBrowserPreloadMockPruneOnce(browser, { cmd: 0 }, freshSnapshot);
+      const latestScript = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(latestScript).not.toContain('/* once-next */');
     });
   });
 
