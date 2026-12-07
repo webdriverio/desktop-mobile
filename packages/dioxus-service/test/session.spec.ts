@@ -72,7 +72,7 @@ describe('session', () => {
     it('should create capabilities with only appBinaryPath and leave optional fields unset', () => {
       const caps = createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' });
 
-      expect(caps).toEqual({
+      expect(caps).toStrictEqual({
         browserName: 'dioxus',
         'dioxus:options': {
           application: '/app/dioxus-app',
@@ -81,7 +81,6 @@ describe('session', () => {
           appBinaryPath: '/app/dioxus-app',
         },
       });
-      expect(caps['dioxus:options']).not.toHaveProperty('args');
     });
 
     it('should throw when appBinaryPath is missing in native mode', () => {

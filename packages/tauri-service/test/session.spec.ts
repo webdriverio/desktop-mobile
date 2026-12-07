@@ -133,7 +133,7 @@ describe('session', () => {
     it('should create capabilities with only appBinaryPath', () => {
       const caps = createTauriCapabilities({ appBinaryPath: '/path/to/app' });
 
-      expect(caps).toEqual({
+      expect(caps).toStrictEqual({
         'tauri:options': {
           application: '/path/to/app',
         },
@@ -145,12 +145,9 @@ describe('session', () => {
 
     it('should leave optional fields unset so global options are not overridden', () => {
       const caps = createTauriCapabilities({ appBinaryPath: '/app' });
-      const serviceOpts = caps['wdio:tauriServiceOptions'];
 
-      expect(serviceOpts?.logLevel).toBeUndefined();
-      expect(serviceOpts?.startTimeout).toBeUndefined();
-      expect(serviceOpts?.appArgs).toBeUndefined();
-      expect(caps['tauri:options']).not.toHaveProperty('args');
+      expect(caps['wdio:tauriServiceOptions']).toStrictEqual({ appBinaryPath: '/app' });
+      expect(caps['tauri:options']).toStrictEqual({ application: '/app' });
     });
 
     it('should throw when appBinaryPath is missing in native mode', () => {

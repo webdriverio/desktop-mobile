@@ -148,10 +148,16 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   }
 }
 
+type DioxusGlobalOnlyOption = 'dioxusDriverPort' | 'autoInstallDioxusDriver' | 'autoDownloadEdgeDriver';
+
 /**
  * Build a DioxusCapabilities object for standalone use.
+ *
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
-export function createDioxusCapabilities(options: DioxusServiceOptions): DioxusCapabilities {
+export function createDioxusCapabilities(
+  options: Omit<DioxusServiceOptions, DioxusGlobalOnlyOption>,
+): DioxusCapabilities {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Dioxus standalone sessions');
   }

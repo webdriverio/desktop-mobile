@@ -580,7 +580,7 @@ Create Tauri-specific capabilities for use in WebdriverIO config or `startWdioSe
 
 **Parameters:**
 
-- `options` (`TauriServiceOptions`) - Service options to store in `'wdio:tauriServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'tauri:options'.application` (with `appArgs` mapped to `'tauri:options'.args` when provided).
+- `options` (`TauriServiceOptions`) - Service options to store in `'wdio:tauriServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'tauri:options'.application` (with `appArgs` mapped to `'tauri:options'.args` when provided). Set `mode` and `appBinaryPath` here, not only in `startWdioSession()`'s global options, which this function doesn't see.
 
 **Returns:** `TauriCapabilities`
 
