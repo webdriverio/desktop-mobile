@@ -137,10 +137,6 @@ Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMoc
 
 Recorded calls now preserve `undefined` arguments, including nested ones, instead of converting them to `null`. Update assertions such as `expect(mock).toHaveBeenCalledWith(null)` to use `undefined`. `invoke('cmd')` with no arguments records `[undefined]`.
 
-#### Browser-mode `mockRestore()` keeps the command mocked
-
-In browser mode, `mockRestore()` and `restoreAllMocks()` now work like `mockReset()`: they clear the mock's calls and implementation, and the command stays mocked, so the app's next `invoke()` resolves with `undefined` instead of throwing "unmocked command". `isMockFunction(command)` stays `true` after a restore. Update tests that expected a restored command to throw or to be unmocked. See [Restoring a Mock](../browser-mode.md#restoring-a-mock).
-
 #### Calling `mock()` again returns the same mock
 
 `browser.dioxus.mock(command)` on a command that's already mocked now returns that mock, reset, where it made a new one. A handle from an earlier `mock()` call stays the live mock, so `clearMocks`, `resetMocks` and `restoreMocks` keep reaching it.

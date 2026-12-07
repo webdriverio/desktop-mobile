@@ -230,10 +230,6 @@ expect(mock).toHaveBeenCalledWith({ name: 'Ada' }, null);
 expect(mock).toHaveBeenCalledWith({ name: 'Ada' });
 ```
 
-#### Browser-mode `mockRestore()` keeps the command mocked
-
-In browser mode, `mockRestore()` and `restoreAllMocks()` now work like `mockReset()`: they clear the mock's calls and implementation, and the command stays mocked, so the app's next `invoke()` resolves with `undefined` instead of throwing "unmocked command". `isMockFunction(command)` stays `true` after a restore. Update tests that expected a restored command to throw or to be unmocked. See [Restoring a Mock](../browser-mode.md#restoring-a-mock).
-
 #### `withImplementation()`
 
 The temporary implementation stays in place until the [`withImplementation()`](../api-reference.md#withimplementationimplfn-callbackfn) callback completes, including any promise it returns. The callback takes only `{ core: { invoke } }`, as an `execute()` script does, and `browser.tauri.execute()` and `withImplementation()` are typed as resolving with its awaited result. Remove extra callback parameters, and casts that worked around the old nested `Promise` type.
