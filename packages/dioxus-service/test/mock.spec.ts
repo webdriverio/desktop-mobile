@@ -356,18 +356,36 @@ describe('mock', () => {
     expect(inner()).toBeUndefined();
   });
 
-  it('should register the multiremote root mock again when one instance lost it', async () => {
-    const { root } = createFakeMultiremote();
+  it('should register the multiremote root mock again only on the instance that lost it', async () => {
+    const { root, browserA, browserB } = createFakeMultiremote();
     const rootBrowser = root as unknown as WebdriverIO.Browser;
     const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
     mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
-    vi.mocked(root.execute).mockResolvedValueOnce([{ __wdio_value__: true }, { __wdio_value__: false }]);
+    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
+    vi.mocked(browserB.execute).mockResolvedValueOnce({ __wdio_value__: false });
 
     const result = await mock('greet', rootBrowser);
 
     expect(result).toBe(existing);
-    expect(root.execute).toHaveBeenCalledTimes(2);
+    expect(browserA.execute).toHaveBeenCalledOnce();
+    expect(browserB.execute).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(browserB.execute).mock.calls[1][0]).toContain('window.__wdio_mocks__["greet"]');
     expect(existing.mockReset).toHaveBeenCalledOnce();
+  });
+
+  it('should name the multiremote instance whose mock could not be registered again', async () => {
+    const { root, browserA, browserB } = createFakeMultiremote();
+    const rootBrowser = root as unknown as WebdriverIO.Browser;
+    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
+    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
+    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
+    vi.mocked(browserB.execute).mockRejectedValueOnce(new Error('page is loading'));
+
+    await expect(mock('greet', rootBrowser)).rejects.toMatchObject({
+      message: 'mock failed on browserB: page is loading',
+    });
+
+    expect(existing.mockReset).not.toHaveBeenCalled();
   });
 
   it('should register the existing mock again when a navigation wiped it from the page', async () => {

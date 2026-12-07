@@ -1,7 +1,9 @@
 // browser.dioxus.mock(command) — public entry point.
 
+import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { DioxusMock } from '@wdio/native-types';
+import { isMultiremote } from '@wdio/native-utils';
 
 import { createMock } from '../mock.js';
 import mockStore from '../mockStore.js';
@@ -9,15 +11,28 @@ import { runInterceptorScript } from './execute.js';
 
 const interceptor = createIpcInterceptor('dioxus');
 
-// A navigation wipes the page's mocks, so put back one that's missing
-async function ensureMockRegistered(browser: WebdriverIO.Browser, command: string): Promise<void> {
-  const isRegistered = await runInterceptorScript<boolean | boolean[]>(
+async function registerIfMissing(browser: WebdriverIO.Browser, command: string): Promise<void> {
+  const isRegistered = await runInterceptorScript<boolean>(
     browser,
     `(_dx) => typeof window.__wdio_mocks__?.[${JSON.stringify(command)}] === 'function'`,
   );
-  // A multiremote root gets one result per instance
-  if (!(Array.isArray(isRegistered) ? isRegistered.every(Boolean) : isRegistered)) {
+  if (!isRegistered) {
     await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
+  }
+}
+
+// A navigation wipes the page's mocks, so put back one that's missing
+async function ensureMockRegistered(browser: WebdriverIO.Browser, command: string): Promise<void> {
+  if (!isMultiremote(browser)) {
+    return registerIfMissing(browser, command);
+  }
+  const root = browser as unknown as WebdriverIO.MultiRemoteBrowser;
+  const { failures } = await settleOnEach(
+    root.instances.map((name) => ({ name })),
+    ({ name }) => registerIfMissing(requireInstance(root, name), command),
+  );
+  if (failures.length > 0) {
+    throw instanceFailuresError('mock', failures);
   }
 }
 
