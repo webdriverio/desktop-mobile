@@ -155,7 +155,7 @@ describe('standalone init()', () => {
     it('should launch the app with the args from createDioxusCapabilities once', async () => {
       remoteMock.mockResolvedValue(createSessionBrowser());
 
-      const browser = await init(createDioxusCapabilities('/app/dioxus-app', { appArgs: ['--dev'] }));
+      const browser = await init(createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app', appArgs: ['--dev'] }));
       await cleanup(browser);
 
       expect(vi.mocked(startEmbeddedDriver).mock.calls[0][2]).toMatchObject({ appArgs: ['--dev'] });

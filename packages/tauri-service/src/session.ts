@@ -15,7 +15,7 @@ import { remote } from 'webdriverio';
 import TauriLaunchService from './launcher.js';
 import TauriWorkerService from './service.js';
 import { hideSecrets, mergeServiceOptions } from './serviceConfig.js';
-import type { TauriCapabilities, TauriServiceGlobalOptions } from './types.js';
+import type { TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'service');
 
@@ -188,30 +188,30 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 /**
- * Create Tauri capabilities
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
+ *
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
-export function createTauriCapabilities(
-  appBinaryPath: string,
-  options: {
-    appArgs?: string[];
-    logLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-    startTimeout?: number;
-    driverProvider?: 'external' | 'crabnebula' | 'embedded';
-    autoInstallTauriDriver?: boolean;
-  } = {},
-): TauriCapabilities {
-  return {
-    'tauri:options': {
-      application: appBinaryPath,
-      ...(options.appArgs && { args: options.appArgs }),
-    },
+export function createTauriCapabilities(options: TauriServiceOptions): TauriCapabilities {
+  if (options.mode !== 'browser' && !options.appBinaryPath) {
+    throw new Error('appBinaryPath is required for native-mode Tauri standalone sessions');
+  }
+
+  const capability: TauriCapabilities = {
+    browserName: 'tauri',
     'wdio:tauriServiceOptions': {
-      appBinaryPath,
-      appArgs: options.appArgs,
-      logLevel: options.logLevel,
-      startTimeout: options.startTimeout,
-      driverProvider: options.driverProvider,
-      autoInstallTauriDriver: options.autoInstallTauriDriver,
+      ...options,
+      ...(options.appArgs !== undefined && { appArgs: [...options.appArgs] }),
+      ...(options.env !== undefined && { env: { ...options.env } }),
     },
   };
+
+  if (options.mode !== 'browser' && options.appBinaryPath) {
+    capability['tauri:options'] = {
+      application: options.appBinaryPath,
+      ...(options.appArgs !== undefined && { args: [...options.appArgs] }),
+    };
+  }
+
+  return capability;
 }

@@ -30,26 +30,22 @@ const appBinaryPath = resolveTauriFixtureBinary(appDir);
 // Get driver provider from environment
 const driverProvider = process.env.DRIVER_PROVIDER as 'external' | 'crabnebula' | 'embedded';
 
-// Create session options with log capture enabled
-const sessionOptions = createTauriCapabilities(appBinaryPath, {
-  appArgs: ['foo', 'bar=baz'],
-  driverProvider,
-  autoInstallTauriDriver: true,
-});
-
-// Enable log capture
 const appDirName = path.basename(appDir);
 const testType = 'standalone';
 const logDirName = getLogDirName(testType, appDirName, driverProvider);
 const logDir = path.join(__dirname, '..', '..', '..', 'logs', logDirName);
-if (sessionOptions['wdio:tauriServiceOptions']) {
-  sessionOptions['wdio:tauriServiceOptions'].captureBackendLogs = true;
-  sessionOptions['wdio:tauriServiceOptions'].captureFrontendLogs = true;
-  sessionOptions['wdio:tauriServiceOptions'].backendLogLevel = 'info';
-  sessionOptions['wdio:tauriServiceOptions'].frontendLogLevel = 'info';
-  sessionOptions['wdio:tauriServiceOptions'].logDir = logDir;
-  console.log(`[DEBUG] Setting logDir to: ${logDir}`);
-}
+const sessionOptions = createTauriCapabilities({
+  appBinaryPath,
+  appArgs: ['foo', 'bar=baz'],
+  driverProvider,
+  autoInstallTauriDriver: true,
+  captureBackendLogs: true,
+  captureFrontendLogs: true,
+  backendLogLevel: 'info',
+  frontendLogLevel: 'info',
+  logDir,
+});
+console.log(`[DEBUG] Using logDir: ${logDir}`);
 
 const display = await startDisplay(webkitDisplayServer);
 
