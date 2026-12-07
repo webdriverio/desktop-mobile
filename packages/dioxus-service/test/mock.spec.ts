@@ -1,3 +1,4 @@
+import type { DioxusMock } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execute, markAsEmbedded } from '../src/commands/execute.js';
@@ -388,6 +389,20 @@ describe('mock', () => {
     expect(second.mock.calls).toHaveLength(0);
     expect((win.__wdio_mocks__ as Record<string, unknown>).greet).toBe(inner);
     expect(inner()).toBeUndefined();
+  });
+
+  it('should register the multiremote root mock again when one instance lost it', async () => {
+    const { root } = createFakeMultiremote();
+    const rootBrowser = root as unknown as WebdriverIO.Browser;
+    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
+    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
+    vi.mocked(root.execute).mockResolvedValueOnce([{ __wdio_value__: true }, { __wdio_value__: false }]);
+
+    const result = await mock('greet', rootBrowser);
+
+    expect(result).toBe(existing);
+    expect(root.execute).toHaveBeenCalledTimes(2);
+    expect(existing.mockReset).toHaveBeenCalledOnce();
   });
 
   it('should register the existing mock again when a navigation wiped it from the page', async () => {

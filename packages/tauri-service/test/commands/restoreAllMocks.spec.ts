@@ -123,9 +123,10 @@ describe('restoreAllMocks Command', () => {
   it('should reset rather than delete in-app mocks in browser mode', async () => {
     (globalThis.browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
     await restoreAllMocks();
-    expect((globalThis.browser as any).execute).toHaveBeenCalledWith(expect.any(Function), '');
+    const execute = vi.mocked(globalThis.browser.execute);
+    expect(execute).toHaveBeenCalledWith(expect.any(Function), '');
 
-    const callback = (globalThis.browser as any).execute.mock.calls[0][0];
+    const callback = execute.mock.calls[0][0] as (label: string) => void;
     const mockResetA = vi.fn();
     const mockResetB = vi.fn();
     const mockWindow = {
@@ -133,15 +134,16 @@ describe('restoreAllMocks Command', () => {
         get_platform_info: { mockReset: mockResetA },
         read_clipboard: { mockReset: mockResetB },
       },
-    } as any;
-    (globalThis as any).window = mockWindow;
+    };
+    const global = globalThis as unknown as Record<string, unknown>;
+    global.window = mockWindow;
     try {
       callback('');
       expect(mockResetA).toHaveBeenCalledOnce();
       expect(mockResetB).toHaveBeenCalledOnce();
       expect(Object.keys(mockWindow.__wdio_mocks__)).toEqual(['get_platform_info', 'read_clipboard']);
     } finally {
-      delete (globalThis as any).window;
+      delete global.window;
     }
   });
 
