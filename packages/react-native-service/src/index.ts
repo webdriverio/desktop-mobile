@@ -16,6 +16,7 @@ export type {
   ReactNativeCapabilities,
   ReactNativeServiceGlobalOptions,
   ReactNativeServiceOptions,
+  ReactNativeStandaloneCapability,
 } from '@wdio/native-types';
 export { default as launcher } from './launcher.js';
 export { default } from './service.js';

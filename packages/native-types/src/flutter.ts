@@ -8,6 +8,7 @@ import type {
   MockOverride,
   RequestedMultiremoteCapabilities,
   Result,
+  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -242,6 +243,11 @@ export interface FlutterCapabilities {
    */
   [key: `appium:${string}`]: unknown;
   'wdio:flutterServiceOptions'?: FlutterServiceOptions;
+}
+
+/** A capability for a standalone session. */
+export interface FlutterStandaloneCapability extends FlutterCapabilities {
+  'wdio:flutterServiceOptions'?: WithoutMockLifecycle<FlutterServiceOptions>;
 }
 
 /**

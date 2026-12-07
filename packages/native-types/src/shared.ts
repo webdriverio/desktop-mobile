@@ -260,6 +260,16 @@ export interface BaseServiceGlobalOptions extends LogCaptureConfig, MockLifecycl
   devServer?: DevServer;
 }
 
+type MockLifecycleOption = 'clearMocks' | 'resetMocks' | 'restoreMocks';
+
+/** Service options that visibly turn a mock option on, which only a testrunner session applies. */
+export type WithMockLifecycle<TOptions> = {
+  [K in MockLifecycleOption]: TOptions & Record<K, true | string>;
+}[MockLifecycleOption];
+
+/** Service options for a standalone session, which runs no tests, so no mock option can be on. */
+export type WithoutMockLifecycle<TOptions> = TOptions & Partial<Record<MockLifecycleOption, false>>;
+
 /**
  * How a standalone `startWdioSession()` session connects. The service options go on the capability instead. The
  * testrunner reads these from its own config.

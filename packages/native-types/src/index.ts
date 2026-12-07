@@ -83,6 +83,7 @@ export type {
   FlutterServiceCapabilitiesType,
   FlutterServiceGlobalOptions,
   FlutterServiceOptions,
+  FlutterStandaloneCapability,
   WdioFlutterConfig,
 } from './flutter.js';
 // Package.json types
@@ -105,6 +106,7 @@ export type {
   ReactNativeServiceCapabilitiesType,
   ReactNativeServiceGlobalOptions,
   ReactNativeServiceOptions,
+  ReactNativeStandaloneCapability,
   WdioReactNativeConfig,
 } from './react-native.js';
 // Shared types
@@ -131,6 +133,8 @@ export type {
   ServiceApiTarget,
   ServiceMockContext,
   StandaloneSessionOptions,
+  WithMockLifecycle,
+  WithoutMockLifecycle,
 } from './shared.js';
 
 // Tauri types

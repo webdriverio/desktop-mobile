@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { join } from 'node:path';
 import { getLogWriter } from '@wdio/native-core';
-import type { StandaloneSessionOptions } from '@wdio/native-types';
+import type { StandaloneSessionOptions, WithMockLifecycle } from '@wdio/native-types';
 import {
   boundedOnComplete,
   createLogger,
@@ -199,12 +199,14 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
  * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
  * `devServer` and `tauriDriverPort` only take effect in the service's own options.
  */
-export function createTauriCapabilities(options: TauriServiceGlobalOptions): TauriStandaloneCapability {
+export function createTauriCapabilities(options: WithMockLifecycle<TauriServiceGlobalOptions>): TauriCapabilities;
+export function createTauriCapabilities(options: TauriServiceGlobalOptions): TauriStandaloneCapability;
+export function createTauriCapabilities(options: TauriServiceGlobalOptions): TauriCapabilities {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Tauri standalone sessions');
   }
 
-  const capability: TauriStandaloneCapability = {
+  const capability: TauriCapabilities = {
     browserName: 'tauri',
     'wdio:tauriServiceOptions': {
       ...options,

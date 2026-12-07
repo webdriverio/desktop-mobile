@@ -184,7 +184,7 @@ startWdioSession(
 | `capability`     | `ElectronStandaloneCapability` | One capability, typically built with [`createElectronCapabilities()`](#createelectroncapabilities). It holds every service option in `wdio:electronServiceOptions`, including service-level options such as `rootDir`. |
 | `sessionOptions` | `StandaloneSessionOptions`     | Optional. How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.                                                                                                  |
 
-`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. TypeScript also rejects a `createElectronCapabilities()` result built with one of them set to `true` inline. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:**
 

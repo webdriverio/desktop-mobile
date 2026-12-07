@@ -6,15 +6,16 @@
 
 import type { AppiumServerConnection } from '@wdio/native-mobile-core';
 import { createMobileSession } from '@wdio/native-mobile-core';
+import type { FlutterServiceOptions, WithMockLifecycle } from '@wdio/native-types';
 
 import { CUSTOM_CAPABILITY_NAME, SERVICE_NAME } from './constants.js';
 import FlutterLaunchService from './launcher.js';
 import FlutterWorkerService from './service.js';
-import type { FlutterCapabilities, FlutterServiceGlobalOptions } from './types.js';
+import type { FlutterCapabilities, FlutterServiceGlobalOptions, FlutterStandaloneCapability } from './types.js';
 
 export type { AppiumServerConnection };
 
-const session = createMobileSession<FlutterServiceGlobalOptions, FlutterCapabilities>({
+const session = createMobileSession<FlutterServiceGlobalOptions, FlutterStandaloneCapability>({
   LauncherClass: FlutterLaunchService,
   WorkerClass: FlutterWorkerService,
   capabilityKey: CUSTOM_CAPABILITY_NAME,
@@ -37,7 +38,15 @@ export const cleanup = session.cleanup;
 /** Build a minimal FlutterCapabilities object for standalone use. */
 export function createFlutterCapabilities(
   platformName: 'Android' | 'iOS',
-  serviceOptions?: FlutterCapabilities['wdio:flutterServiceOptions'],
+  serviceOptions: WithMockLifecycle<FlutterServiceOptions>,
+): FlutterCapabilities;
+export function createFlutterCapabilities(
+  platformName: 'Android' | 'iOS',
+  serviceOptions?: FlutterServiceOptions,
+): FlutterStandaloneCapability;
+export function createFlutterCapabilities(
+  platformName: 'Android' | 'iOS',
+  serviceOptions?: FlutterServiceOptions,
 ): FlutterCapabilities {
   return {
     platformName,

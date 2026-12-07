@@ -443,7 +443,7 @@ Initialize the Dioxus service in standalone mode. Use this when you want to mana
 - `capability` (`DioxusStandaloneCapability`) - One capability, which holds every service option in `'wdio:dioxusServiceOptions'`, including service-level options such as `devServer` and `dioxusDriverPort`. Build it with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions).
 - `sessionOptions?` (`StandaloneSessionOptions`) - How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.
 
-`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. TypeScript also rejects a `createDioxusCapabilities()` result built with one of them set to `true` inline. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 

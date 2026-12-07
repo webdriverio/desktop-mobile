@@ -12,5 +12,6 @@ export type {
   FlutterServiceCapabilitiesType,
   FlutterServiceGlobalOptions,
   FlutterServiceOptions,
+  FlutterStandaloneCapability,
   WdioFlutterConfig,
 } from '@wdio/native-types';

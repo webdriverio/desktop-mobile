@@ -20,6 +20,7 @@ import type {
   RequestedMultiremoteCapabilities,
   ServiceApiTarget,
   ServiceMockContext,
+  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -537,7 +538,7 @@ export type ElectronStandaloneServiceOptions = ElectronServiceOptions & Electron
  */
 export interface ElectronStandaloneCapability extends WebdriverIO.Capabilities {
   browserName: 'electron';
-  'wdio:electronServiceOptions'?: ElectronStandaloneServiceOptions;
+  'wdio:electronServiceOptions'?: WithoutMockLifecycle<ElectronStandaloneServiceOptions>;
 }
 
 export type WdioElectronConfig = Omit<Options.Testrunner, 'capabilities'> & {

@@ -4,6 +4,7 @@ import type {
   ElectronStandaloneCapability,
   ElectronStandaloneServiceOptions,
   StandaloneSessionOptions,
+  WithMockLifecycle,
 } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -141,12 +142,16 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
  * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
  * `devServer` and `rootDir` only take effect in the service's own options.
  */
-export function createElectronCapabilities(options: ElectronStandaloneServiceOptions): ElectronStandaloneCapability {
+export function createElectronCapabilities(
+  options: WithMockLifecycle<ElectronStandaloneServiceOptions>,
+): WebdriverIO.Capabilities;
+export function createElectronCapabilities(options: ElectronStandaloneServiceOptions): ElectronStandaloneCapability;
+export function createElectronCapabilities(options: ElectronStandaloneServiceOptions): WebdriverIO.Capabilities {
   if (!options.appBinaryPath && !options.appEntryPoint) {
     throw new Error('Either appBinaryPath or appEntryPoint must be provided');
   }
 
-  const capability: ElectronStandaloneCapability = {
+  const capability: WebdriverIO.Capabilities = {
     browserName: 'electron',
     'wdio:electronServiceOptions': { ...options },
   };

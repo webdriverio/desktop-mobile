@@ -542,7 +542,7 @@ Initialize the Tauri service in standalone mode. Use this when you want to manag
 - `capability` (`TauriStandaloneCapability`) - One capability, which holds every service option in `'wdio:tauriServiceOptions'`, including service-level options such as `devServer` and `tauriDriverPort`. Build it with [`createTauriCapabilities()`](#createtauricapabilitiesoptions).
 - `sessionOptions?` (`StandaloneSessionOptions`) - How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.
 
-`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. TypeScript also rejects a `createTauriCapabilities()` result built with one of them set to `true` inline. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 
