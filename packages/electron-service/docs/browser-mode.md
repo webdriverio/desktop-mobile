@@ -163,7 +163,7 @@ await mockGetUser.mockResolvedValue({ id: 0, name: 'Default' });
 
 ### Restoring a Mock
 
-In browser mode there's no real handler to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the channel stays mocked.
+`mockRestore()` removes the channel from `window.__wdio_mocks__`, so the renderer's next call to it throws "unmocked channel". With `restoreMocks: true`, mock every channel the app calls again in each test.
 
 ```ts
 await mockGetUser.mockRestore();
@@ -243,11 +243,11 @@ describe('User panel', () => {
 
 ### Clearing vs Resetting
 
-| Method          | Effect                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged.       |
-| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).               |
-| `mockRestore()` | Same as `mockReset()` in browser mode: there's no real API to restore, so the channel stays mocked. |
+| Method          | Effect                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged. |
+| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).         |
+| `mockRestore()` | Removes the mock entirely from `window.__wdio_mocks__`.                                       |
 
 ## Navigation
 
@@ -294,7 +294,7 @@ The service patches `ipcRenderer` once the page has loaded, after `browser.url()
 - It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
-For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockRestore` instead:
+For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockReset` instead:
 
 ```ts
 const mock = await browser.electron.mock('get-user-data');
@@ -305,8 +305,7 @@ await $('button#load-user').click();
 await mock.update();
 expect(mock).toHaveBeenCalledTimes(1);
 
-// Restore the original implementation
-await mock.mockRestore();
+await mock.mockReset();
 ```
 
 ## Multiremote
