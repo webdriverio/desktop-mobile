@@ -134,6 +134,7 @@ describe('session', () => {
       const caps = createTauriCapabilities({ appBinaryPath: '/path/to/app' });
 
       expect(caps).toStrictEqual({
+        browserName: 'tauri',
         'tauri:options': {
           application: '/path/to/app',
         },
@@ -162,7 +163,8 @@ describe('session', () => {
         clearMocks: true,
       });
 
-      expect(caps).toEqual({
+      expect(caps).toStrictEqual({
+        browserName: 'tauri',
         'wdio:tauriServiceOptions': {
           mode: 'browser',
           devServerUrl: 'http://localhost:1420',
@@ -185,6 +187,18 @@ describe('session', () => {
         devServerUrl: 'http://localhost:1420',
         appBinaryPath: '/app',
       });
+    });
+
+    it("should not share the caller's appArgs or env with the capability", () => {
+      const options = { appBinaryPath: '/app', appArgs: ['--a'], env: { A: '1' } };
+      const caps = createTauriCapabilities(options);
+
+      options.appArgs.push('--b');
+      options.env.A = '2';
+
+      expect(caps['wdio:tauriServiceOptions']?.appArgs).toStrictEqual(['--a']);
+      expect(caps['wdio:tauriServiceOptions']?.env).toStrictEqual({ A: '1' });
+      expect(caps['tauri:options']?.args).toStrictEqual(['--a']);
     });
 
     it('should set custom appArgs', () => {
@@ -263,6 +277,7 @@ describe('session', () => {
       });
 
       expect(caps).toEqual({
+        browserName: 'tauri',
         'tauri:options': {
           application: '/my/app',
           args: ['--dev'],

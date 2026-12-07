@@ -148,7 +148,11 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   }
 }
 
-type DioxusGlobalOnlyOption = 'dioxusDriverPort' | 'autoInstallDioxusDriver' | 'autoDownloadEdgeDriver';
+type DioxusGlobalOnlyOption =
+  | 'dioxusDriverPath'
+  | 'dioxusDriverPort'
+  | 'autoInstallDioxusDriver'
+  | 'autoDownloadEdgeDriver';
 
 /**
  * Build a DioxusCapabilities object for standalone use.
@@ -164,7 +168,11 @@ export function createDioxusCapabilities(
 
   const capability: DioxusCapabilities = {
     browserName: 'dioxus',
-    'wdio:dioxusServiceOptions': { ...options },
+    'wdio:dioxusServiceOptions': {
+      ...options,
+      ...(options.appArgs !== undefined && { appArgs: [...options.appArgs] }),
+      ...(options.env !== undefined && { env: { ...options.env } }),
+    },
   };
 
   if (options.mode !== 'browser' && options.appBinaryPath) {

@@ -475,7 +475,7 @@ Build a capability for `startWdioSession`.
 
 **Parameters:**
 
-- `options` (`DioxusServiceOptions`) - Service options to store in `'wdio:dioxusServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'dioxus:options'.application` (with `appArgs` mapped to `'dioxus:options'.args` when provided). Set `mode` and `appBinaryPath` here, not only in `startWdioSession()`'s global options, which this function doesn't see. `dioxusDriverPort`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver` are global options, so pass them to `startWdioSession()` instead.
+- `options` (`DioxusServiceOptions`) - Service options to store in `'wdio:dioxusServiceOptions'`. `appBinaryPath` is required unless `mode: 'browser'`, and is mapped to `'dioxus:options'.application` (with `appArgs` mapped to `'dioxus:options'.args` when provided). Set `mode` and `appBinaryPath` here, not only in `startWdioSession()`'s global options, which this function doesn't see.
 
 **Returns:** `DioxusCapabilities`
 

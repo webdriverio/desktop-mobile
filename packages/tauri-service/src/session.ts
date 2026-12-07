@@ -198,7 +198,12 @@ export function createTauriCapabilities(options: TauriServiceOptions): TauriCapa
   }
 
   const capability: TauriCapabilities = {
-    'wdio:tauriServiceOptions': { ...options },
+    browserName: 'tauri',
+    'wdio:tauriServiceOptions': {
+      ...options,
+      ...(options.appArgs !== undefined && { appArgs: [...options.appArgs] }),
+      ...(options.env !== undefined && { env: { ...options.env } }),
+    },
   };
 
   if (options.mode !== 'browser' && options.appBinaryPath) {

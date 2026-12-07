@@ -95,7 +95,7 @@ describe('session', () => {
         clearMocks: true,
       });
 
-      expect(caps).toEqual({
+      expect(caps).toStrictEqual({
         browserName: 'dioxus',
         'wdio:dioxusServiceOptions': {
           mode: 'browser',
@@ -119,6 +119,18 @@ describe('session', () => {
         devServerUrl: 'http://localhost:8080',
         appBinaryPath: '/app/dioxus-app',
       });
+    });
+
+    it("should not share the caller's appArgs or env with the capability", () => {
+      const options = { appBinaryPath: '/app/dioxus-app', appArgs: ['--a'], env: { A: '1' } };
+      const caps = createDioxusCapabilities(options);
+
+      options.appArgs.push('--b');
+      options.env.A = '2';
+
+      expect(caps['wdio:dioxusServiceOptions']?.appArgs).toStrictEqual(['--a']);
+      expect(caps['wdio:dioxusServiceOptions']?.env).toStrictEqual({ A: '1' });
+      expect(caps['dioxus:options']?.args).toStrictEqual(['--a']);
     });
 
     it('should forward all DioxusServiceOptions fields when provided', () => {
