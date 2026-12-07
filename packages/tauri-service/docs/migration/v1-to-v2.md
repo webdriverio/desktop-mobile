@@ -230,6 +230,10 @@ expect(mock).toHaveBeenCalledWith({ name: 'Ada' }, null);
 expect(mock).toHaveBeenCalledWith({ name: 'Ada' });
 ```
 
+#### Browser-mode `mockRestore()` keeps the command mocked
+
+In browser mode, `mockRestore()` and `restoreAllMocks()` now work like `mockReset()`: they clear the mock's calls and implementation, and the command stays mocked, so the app's next `invoke()` resolves with `undefined` instead of throwing "unmocked command". `isMockFunction(command)` stays `true` after a restore. Update tests that expected a restored command to throw or to be unmocked. See [Restoring a Mock](../browser-mode.md#restoring-a-mock).
+
 #### `withImplementation()`
 
 The temporary implementation stays in place until the [`withImplementation()`](../api-reference.md#withimplementationimplfn-callbackfn) callback completes, including any promise it returns. The callback takes only `{ core: { invoke } }`, as an `execute()` script does, and `browser.tauri.execute()` and `withImplementation()` are typed as resolving with its awaited result. Remove extra callback parameters, and casts that worked around the old nested `Promise` type.
@@ -340,6 +344,24 @@ The app's capabilities need `wdio:allow-emit-deep-link`, which `wdio:default` in
 With the `external` provider, and CrabNebula on Windows and Linux, `triggerDeeplink()` now throws when two multiremote instances run the same app, rather than letting the OS start another copy. Use the `embedded` provider, or test deeplinks without multiremote. See [Multiremote](../deeplink-testing.md#multiremote).
 
 ### Standalone mode
+
+#### `createTauriCapabilities()` takes the service options
+
+[`createTauriCapabilities()`](../api-reference.md#createtauricapabilitiesoptions) now takes one object of service options, with `appBinaryPath` in it, instead of the app path and a few options. Any service option can go in it. It throws when `appBinaryPath` is missing outside browser mode, and in browser mode it leaves out `tauri:options`.
+
+**Before (v1):**
+
+```ts
+const capabilities = createTauriCapabilities('./path/to/app', { appArgs: ['--debug'] });
+```
+
+**After (v2):**
+
+```ts
+const capabilities = createTauriCapabilities({ appBinaryPath: './path/to/app', appArgs: ['--debug'] });
+```
+
+#### Sessions
 
 - Sessions now use WebdriverIO's request timeout and retry defaults instead of setting the timeout to four times `startTimeout` and retrying 10 times. To preserve the old timeout, pass `connectionRetryTimeout` in the second argument, set to four times the capability's previous `startTimeout`.
 - [`cleanupWdioSession()`](../api-reference.md#cleanupwdiosessionbrowser) now deletes the session itself. Use it instead of calling `browser.deleteSession()` separately.

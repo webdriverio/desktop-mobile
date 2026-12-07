@@ -137,6 +137,14 @@ Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMoc
 
 Recorded calls now preserve `undefined` arguments, including nested ones, instead of converting them to `null`. Update assertions such as `expect(mock).toHaveBeenCalledWith(null)` to use `undefined`. `invoke('cmd')` with no arguments records `[undefined]`.
 
+#### Browser-mode `mockRestore()` keeps the command mocked
+
+In browser mode, `mockRestore()` and `restoreAllMocks()` now work like `mockReset()`: they clear the mock's calls and implementation, and the command stays mocked, so the app's next `invoke()` resolves with `undefined` instead of throwing "unmocked command". `isMockFunction(command)` stays `true` after a restore. Update tests that expected a restored command to throw or to be unmocked. See [Restoring a Mock](../browser-mode.md#restoring-a-mock).
+
+#### Calling `mock()` again returns the same mock
+
+`browser.dioxus.mock(command)` on a command that's already mocked now returns that mock, reset, where it made a new one. A handle from an earlier `mock()` call stays the live mock, so `clearMocks`, `resetMocks` and `restoreMocks` keep reaching it.
+
 #### `withImplementation()`
 
 `mock.withImplementation(implFn, callbackFn)` now runs the callback in the app's webview and passes it `dx`. In v1, the callback ran in the test process and the temporary implementation never reached the app. Use `dx` instead of `browser`, and do test-side work before or after the callback.
@@ -256,6 +264,24 @@ services: [['@wdio/dioxus-service', { devServer: 'pnpm dev', devServerUrl: 'http
 See [Auto-managing the dev server](../browser-mode.md#auto-managing-the-dev-server).
 
 ### Standalone mode
+
+#### `createDioxusCapabilities()` takes the service options
+
+[`createDioxusCapabilities()`](../api-reference.md#createdioxuscapabilitiesoptions) now takes one object of service options, with `appBinaryPath` in it, instead of the app path and a few options. Any service option can go in it except the driver options that only apply globally. It throws when `appBinaryPath` is missing outside browser mode, and in browser mode it leaves out `dioxus:options`. It no longer sets `args: []` when you pass no `appArgs`, so a global `appArgs` now reaches the app.
+
+**Before (v1):**
+
+```ts
+const capabilities = createDioxusCapabilities('./target/debug/my_app', { appArgs: ['--test'] });
+```
+
+**After (v2):**
+
+```ts
+const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] });
+```
+
+#### Sessions
 
 - Native sessions now use WebdriverIO's request timeout and retry defaults instead of setting the timeout to four times `startTimeout` and retrying 10 times. To preserve the old timeout, pass `connectionRetryTimeout` in the second argument, set to four times the capability's previous `startTimeout`.
 - `cleanupWdioSession()` now deletes the session itself. Use it instead of calling `browser.deleteSession()` separately.
