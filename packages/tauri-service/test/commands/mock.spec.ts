@@ -90,6 +90,18 @@ describe('mock Command', () => {
     expect(mockStore.getMock(browserModeBrowser, 'tauri.get_platform_info')).toBe(mockedCommand);
   });
 
+  it('should reject and keep the existing mock when resetting it fails', async () => {
+    mockedCommand.mockReset = vi.fn().mockRejectedValue(new Error('invalid session id'));
+    mockStore.setMock(browserWithTauri, mockedCommand);
+
+    await expect(mock.call({ browser: browserWithTauri }, 'get_platform_info')).rejects.toMatchObject({
+      message: 'invalid session id',
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(mockStore.getMock(browserWithTauri, 'tauri.get_platform_info')).toBe(mockedCommand);
+  });
+
   it('should make a fresh mock when the existing mock is dropped as its window has closed', async () => {
     mockedCommand.mockReset = vi.fn(async () => mockStore.deleteMock(browserWithTauri, 'tauri.get_platform_info'));
     mockStore.setMock(browserWithTauri, mockedCommand);
@@ -258,6 +270,20 @@ describe('mock Command', () => {
       expect(fakes.browserB.execute).toHaveBeenCalledTimes(2);
       expect((fakes.browserB.execute as Mock).mock.calls[1][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
       expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
+      expect(createMock).not.toHaveBeenCalled();
+    });
+
+    it('should name the multiremote instance whose browser-mode mock could not be registered again', async () => {
+      (fakes.root as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
+      (fakes.browserA.execute as Mock).mockResolvedValueOnce(true);
+      (fakes.browserB.execute as Mock).mockRejectedValueOnce(new Error('page is loading'));
+      mockStore.setMock(fakes.root as unknown as WebdriverIO.Browser, mockedCommand);
+
+      await expect(mock.call({ browser: fakes.root }, 'get_platform_info')).rejects.toMatchObject({
+        message: 'mock failed on browserB: page is loading',
+      });
+
+      expect(mockedCommand.mockReset).not.toHaveBeenCalled();
       expect(createMock).not.toHaveBeenCalled();
     });
 

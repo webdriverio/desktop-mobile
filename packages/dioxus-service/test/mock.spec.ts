@@ -374,20 +374,32 @@ describe('mock', () => {
     expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
   });
 
-  it('should return the existing mock, re-registered in the page and reset', async () => {
+  it('should return the existing mock, reset, without registering it again', async () => {
     const win = makeWebview();
     const browser = makeWebviewBrowser(win);
     const first = await mock('greet', browser);
     await first.mockReturnValue('mocked');
     (first as unknown as (...a: unknown[]) => unknown)('arg');
-    delete (win.__wdio_mocks__ as Record<string, unknown>).greet;
+    const inner = (win.__wdio_mocks__ as Record<string, (...a: unknown[]) => unknown>).greet;
 
     const second = await mock('greet', browser);
 
     expect(second).toBe(first);
     expect(second.mock.calls).toHaveLength(0);
-    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', first]]);
-    const inner = (win.__wdio_mocks__ as Record<string, (...a: unknown[]) => unknown>).greet;
+    expect((win.__wdio_mocks__ as Record<string, unknown>).greet).toBe(inner);
     expect(inner()).toBeUndefined();
+  });
+
+  it('should register the existing mock again when a navigation wiped it from the page', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    delete (win.__wdio_mocks__ as Record<string, unknown>).greet;
+
+    const second = await mock('greet', browser);
+
+    expect(second).toBe(first);
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', first]]);
+    expect(typeof (win.__wdio_mocks__ as Record<string, unknown>).greet).toBe('function');
   });
 });

@@ -70,14 +70,18 @@ async function ensureBrowserModeMockRegistered(
   const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
 
   if (isMultiremote(browserContext) && Array.isArray(browserContext.instances) && browserContext.instances.length > 0) {
-    const instances = browserContext.instances.map((name) => requireInstance(browserContext, name));
-    await Promise.all(
-      instances.map(async (instance) => {
+    const { failures } = await settleOnEach(
+      browserContext.instances.map((name) => ({ name })),
+      async ({ name }) => {
+        const instance = requireInstance(browserContext, name);
         if (!isMockLive(await instance.execute(checkScript))) {
           await instance.execute(registerScript);
         }
-      }),
+      },
     );
+    if (failures.length > 0) {
+      throw instanceFailuresError('mock', failures);
+    }
     return;
   }
 
@@ -93,21 +97,22 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
   }
 
   const mockId = `tauri.${command}`;
-  if (isBrowserMode(browserContext) && mockStore.getMocks(browserContext).some(([id]) => id === mockId)) {
-    await ensureBrowserModeMockRegistered(browserContext, command);
+  const findMock = () => mockStore.getMocks(browserContext).find(([id]) => id === mockId)?.[1];
+  const existing = findMock();
+  if (existing) {
+    if (isBrowserMode(browserContext)) {
+      await ensureBrowserModeMockRegistered(browserContext, command);
+    }
+    await existing.mockReset();
+    // A mock whose window has closed drops itself from the store when reset, so it gets a fresh one
+    if (findMock() === existing) {
+      return existing;
+    }
   }
 
-  try {
-    const existing = mockStore.getMock(browserContext, mockId);
-    await existing.mockReset();
-    // If the mock's window has closed, mockReset drops it from the store, so this throws and the catch
-    // makes a fresh mock.
-    return mockStore.getMock(browserContext, mockId);
-  } catch (_e) {
-    const newMock = await createMock(command, browserContext);
-    mockStore.setMock(browserContext, newMock);
-    return newMock;
-  }
+  const newMock = await createMock(command, browserContext);
+  mockStore.setMock(browserContext, newMock);
+  return newMock;
 }
 
 type BulkCommand = 'clearAllMocks' | 'resetAllMocks' | 'restoreAllMocks';

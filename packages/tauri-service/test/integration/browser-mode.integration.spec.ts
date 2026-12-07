@@ -260,8 +260,6 @@ describe('browser mode — page-side mockRestore() behaviour', () => {
     expect(mock).toHaveBeenCalledTimes(0);
     expect(tauriApi.isMockFunction('greet')).toBe(true);
 
-    // Command must remain callable without throwing unmocked-command error,
-    // and both the queued once-only response ('once-2') and default ('default-greeting') must be cleared.
     await expect(invoke('greet', { name: 'after' })).resolves.toBeUndefined();
     await mock.update();
     expect(mock).toHaveBeenCalledTimes(1);

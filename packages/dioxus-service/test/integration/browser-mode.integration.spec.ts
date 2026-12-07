@@ -238,8 +238,6 @@ describe('browser mode — mock lifecycle', () => {
     await mock.mockRestore();
     expect(mock).toHaveBeenCalledTimes(0);
 
-    // Command must remain callable without throwing unmocked-command error,
-    // and both the queued once-only response ('once-2') and default ('default-content') must be cleared.
     await expect(invoke('read_file', { path: '/after' })).resolves.toBeUndefined();
     await mock.update();
     expect(mock).toHaveBeenCalledTimes(1);
@@ -247,7 +245,8 @@ describe('browser mode — mock lifecycle', () => {
   });
 
   it('should recover a mock after navigation by calling mock() again', async () => {
-    await dioxusApi().mock('read_file');
+    const original = await dioxusApi().mock('read_file');
+    (original as unknown as (...a: unknown[]) => unknown)({ path: '/before' });
 
     // A navigation wipes window.__wdio_mocks__; calling mock() re-registers it in the page.
     await browser.url(`${DEV_SERVER}/page2`);
@@ -255,8 +254,10 @@ describe('browser mode — mock lifecycle', () => {
     browser.execute.mockClear();
     const recovered = await dioxusApi().mock('read_file');
 
+    expect(recovered).toBe(original);
+    expect(recovered.mock.calls).toHaveLength(0);
     expect(browser.execute.mock.calls.filter((c) => isRegistrationScript(c[0], 'read_file'))).toHaveLength(1);
-    expect(mockStore.getAllMocks()).toEqual([['dioxus.read_file', recovered]]);
+    expect(mockStore.getAllMocks()).toEqual([['dioxus.read_file', original]]);
   });
 });
 
