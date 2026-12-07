@@ -1,6 +1,6 @@
 # Migration Guide: v1 → v2
 
-What changes when you upgrade from v1 to v2, and what to do about it.  Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome via chromedriver.
+What changes when you upgrade from v1 to v2, and what to do about it. Most of the behaviour changes are in the embedded driver, and bring it closer to Chrome via chromedriver.
 
 ## What's New in v2
 
@@ -10,7 +10,7 @@ For the full list of changes, see the [v2.0.0 release notes](../release-notes/v2
 
 v2 runs on WebdriverIO v10 as well as v9. Moving to v10 is optional. If you do, follow WebdriverIO's [v9 → v10 migration guide](https://webdriver.io/docs/v10-migration) for the changes in your own tests, such as strict `$`, the removed `multiremotebrowser` global and `executeAsync`, and Mocha 12.
 
-On Linux, the v10 testrunner starts a display server itself (Weston if it's installed and Xvfb otherwise), so no `xvfb-run` wrapper is needed.  If you are using WebdriverIO v9, keep wrapping your test runs with `xvfb-run`. See [Linux Without a Display](../quick-start.md#linux-without-a-display).
+On Linux, the v10 testrunner starts a display server itself (Weston if it's installed and Xvfb otherwise), so no `xvfb-run` wrapper is needed. If you are using WebdriverIO v9, keep wrapping your test runs with `xvfb-run`. See [Linux Without a Display](../quick-start.md#linux-without-a-display).
 
 ## Breaking Changes
 
@@ -52,8 +52,7 @@ wdio-dioxus = "1"
 wdio-dioxus = "2"
 ```
 
-`wdio-dioxus` brings the bridge and the embedded driver, so apps that depend on it need no other entry. If your app depends on `wdio-dioxus-embedded-driver` or `wdio-dioxus-bridge` directly, replace them with `wdio-dioxus = "2"`. Then run `cargo update` so the lockfile holds no 1.x copy.
-
+`wdio-dioxus` brings the bridge and the embedded driver, so apps that depend on it need no other entry. If your app depends on `wdio-dioxus-embedded-driver` or `wdio-dioxus-bridge` directly, replace them with `wdio-dioxus = "2"` and change `wdio_dioxus_embedded_driver::install(config)` or `wdio_dioxus_bridge::install(config)` to `wdio_dioxus::install(config)`. Then run `cargo update` so the lockfile holds no 1.x copy.
 
 #### Apps with their own window callback
 
@@ -79,16 +78,14 @@ config = config.with_on_window(|window, dom| {
 
 See [Apps With Their Own Window Callback](../app-setup.md#apps-with-their-own-window-callback).
 
-
 ### Configuration and options
 
 #### Removed options
 
 `commandTimeout` has been removed from the service options. To bound each WebDriver request, set WebdriverIO's `connectionRetryTimeout`.
 
-`rootDir` has been removed from the service and standalone session options. To specify the app binary, set appBinaryPath or a capability’s `'dioxus:options'.application`.
+`rootDir` has been removed from the service and standalone session options. To specify the app binary, set `appBinaryPath` or a capability’s `'dioxus:options'.application`.
 `'dioxus:options'.webviewOptions` has also been removed and has no WebdriverIO replacement. To set the native app’s initial window size, use Dioxus’s `Config::with_window` with `WindowBuilder::with_inner_size` in the app.
-
 
 #### `'dioxus:options'.args` is now passed to the app
 
