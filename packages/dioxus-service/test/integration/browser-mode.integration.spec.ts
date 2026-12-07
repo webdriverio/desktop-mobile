@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
 import DioxusWorkerService from '../../src/service.js';
 import type { DioxusServiceOptions } from '../../src/types.js';
+import { runInWebview } from '../fakeWebview.js';
 import { createFakeBrowser, createFakeMultiremoteBrowser, type FakeBrowser } from './helpers.js';
 
 vi.mock('@wdio/native-utils', async (importOriginal) => ({
@@ -212,13 +213,10 @@ describe('browser mode — mock lifecycle', () => {
   it('should keep the page mock callable and clear default and once-only responses after mockRestore()', async () => {
     const pageWindow: Record<string, unknown> = {};
     const liveBrowser = createFakeBrowser();
-    liveBrowser.execute.mockImplementation(async (script: unknown) => {
-      if (typeof script === 'string') {
-         
-        return await new Function('window', script)(pageWindow);
-      }
-      return undefined;
-    });
+    const runInPage = runInWebview(pageWindow);
+    liveBrowser.execute.mockImplementation(async (script: unknown) =>
+      typeof script === 'string' ? runInPage(script) : undefined,
+    );
     const liveService = new DioxusWorkerService(
       {},
       { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },

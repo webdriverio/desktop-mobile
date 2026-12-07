@@ -389,10 +389,7 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
   };
 
   mock.mockRestore = async () => {
-    // There is no real Tauri command to restore in browser mode — the IPC interceptor
-    // is synthetic. Unregistering the command would make future invoke() calls throw
-    // "unmocked Tauri command in browser mode", breaking restoreMocks: true across tests.
-    // Behave like mockReset: clear history and implementation while keeping the command registered.
+    // Browser mode has no real command to restore, and unregistering would make the app's next invoke() throw
     await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
     resetOuter();
     return mock;

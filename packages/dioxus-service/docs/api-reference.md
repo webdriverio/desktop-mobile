@@ -92,7 +92,7 @@ Check whether a command is mocked, or whether a value is a Dioxus mock.
 
 **Returns:** `boolean`
 
-- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister commands. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister commands, except in browser mode, where the command stays mocked. In multiremote, an instance checks its own mocks, and the root checks every instance's.
 - With any other value, `true` if it's a Dioxus mock. This form is a TypeScript type guard: the type narrows to `DioxusMockInstance`.
 
 **Example:**
@@ -153,7 +153,7 @@ Reset all mocks to their initial state (clears implementations and call history)
 
 ### `browser.dioxus.restoreAllMocks(commandPrefix?)`
 
-Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Remove all mocks and restore original command implementations. In browser mode, they're reset and stay registered instead. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
@@ -364,7 +364,7 @@ Reset the mock to its initial state (clears both implementation and call history
 
 ### `mockRestore()`
 
-Remove this mock and restore the original command implementation.
+Remove this mock and restore the original command implementation. In browser mode there's no original to restore, so it works like `mockReset()` and the command stays mocked.
 
 **Returns:** `Promise<DioxusMock>`
 

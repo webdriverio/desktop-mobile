@@ -163,10 +163,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
 
   mock.mockRestore = async () => {
     if (isBrowserMode(browserToUse)) {
-      // There is no real Dioxus command to restore in browser mode — the IPC interceptor
-      // is synthetic. Unregistering the command would make future invoke() calls throw
-      // "unmocked Dioxus command in browser mode", breaking restoreMocks: true across tests.
-      // Behave like mockReset: clear history and implementation while keeping the command registered.
+      // Browser mode has no real command to restore, and unregistering would make the app's next invoke() throw
       await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
       resetOuter();
       return mock;

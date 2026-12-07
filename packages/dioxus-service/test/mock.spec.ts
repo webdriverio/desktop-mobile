@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execute, markAsEmbedded } from '../src/commands/execute.js';
+import { mock } from '../src/commands/mock.js';
 import { createMock } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import { createFakeMultiremote } from './commands/multiremoteFakes.js';
@@ -133,6 +134,21 @@ describe('createMock', () => {
     expect(script).not.toContain('delete window.__wdio_mocks__');
     expect(m.mock.calls).toHaveLength(0);
     expect(m.getMockName()).toBe('dioxus.greet');
+    expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
+  });
+
+  it('should keep the outer calls and the store entry when mockRestore fails in browser mode', async () => {
+    const browser = {
+      execute: vi.fn().mockResolvedValue(undefined),
+      __wdioBrowserMode__: true,
+    } as unknown as WebdriverIO.Browser;
+    const m = await createMock('greet', browser);
+    (m as unknown as (...a: unknown[]) => unknown)('arg');
+    vi.mocked(browser.execute).mockRejectedValueOnce(new Error('invalid session id'));
+
+    await expect(m.mockRestore()).rejects.toMatchObject({ message: 'invalid session id' });
+
+    expect(m.mock.calls).toHaveLength(1);
     expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
   });
 
@@ -337,5 +353,41 @@ describe('createMock', () => {
         ),
       ).rejects.toMatchObject({ message: 'greet is not mocked in this window' });
     });
+  });
+});
+
+describe('mock', () => {
+  beforeEach(() => {
+    mockStore.clear();
+  });
+
+  afterEach(() => {
+    mockStore.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('should create a mock when the command has none', async () => {
+    const browser = makeBrowser();
+
+    const m = await mock('greet', browser);
+
+    expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
+  });
+
+  it('should return the existing mock, re-registered in the page and reset', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    await first.mockReturnValue('mocked');
+    (first as unknown as (...a: unknown[]) => unknown)('arg');
+    delete (win.__wdio_mocks__ as Record<string, unknown>).greet;
+
+    const second = await mock('greet', browser);
+
+    expect(second).toBe(first);
+    expect(second.mock.calls).toHaveLength(0);
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', first]]);
+    const inner = (win.__wdio_mocks__ as Record<string, (...a: unknown[]) => unknown>).greet;
+    expect(inner()).toBeUndefined();
   });
 });

@@ -92,15 +92,17 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
     throw new Error('mock requires a valid browser context');
   }
 
+  const mockId = `tauri.${command}`;
+  if (isBrowserMode(browserContext) && mockStore.getMocks(browserContext).some(([id]) => id === mockId)) {
+    await ensureBrowserModeMockRegistered(browserContext, command);
+  }
+
   try {
-    const existing = mockStore.getMock(browserContext, `tauri.${command}`);
-    if (isBrowserMode(browserContext)) {
-      await ensureBrowserModeMockRegistered(browserContext, command);
-    }
+    const existing = mockStore.getMock(browserContext, mockId);
     await existing.mockReset();
     // If the mock's window has closed, mockReset drops it from the store, so this throws and the catch
     // makes a fresh mock.
-    return mockStore.getMock(browserContext, `tauri.${command}`);
+    return mockStore.getMock(browserContext, mockId);
   } catch (_e) {
     const newMock = await createMock(command, browserContext);
     mockStore.setMock(browserContext, newMock);

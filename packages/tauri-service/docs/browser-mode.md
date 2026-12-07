@@ -295,10 +295,10 @@ describe('File panel', () => {
 
 ### Clearing vs Resetting
 
-| Method          | Effect                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged. |
-| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).         |
+| Method          | Effect                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `mockClear()`   | Clears `.mock.calls`, `.mock.results`, `.mock.invocationCallOrder`. Implementation unchanged.           |
+| `mockReset()`   | Clears history **and** removes the implementation (returns `undefined` on next call).                   |
 | `mockRestore()` | Same as `mockReset()` in browser mode: there's no real command to restore, so the command stays mocked. |
 
 Use `mockClear()` in `beforeEach` when you want a clean call history but want to keep the implementation set up in `beforeAll`.
@@ -365,7 +365,7 @@ await $('button#load-file').click();
 await mock.update();
 expect(mock).toHaveBeenCalledTimes(1);
 
-// Restore the original implementation
+// Clear the temporary implementation; the command stays mocked
 await mock.mockRestore();
 ```
 

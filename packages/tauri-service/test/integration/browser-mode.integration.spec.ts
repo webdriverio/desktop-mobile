@@ -222,7 +222,6 @@ describe('browser mode — page-side mockRestore() behaviour', () => {
     const liveBrowser = createFakeBrowser();
     liveBrowser.execute.mockImplementation(async (script: unknown, ...args: unknown[]) => {
       if (typeof script === 'string') {
-         
         return await new Function('window', script)(pageWindow);
       }
       if (typeof script === 'function') {

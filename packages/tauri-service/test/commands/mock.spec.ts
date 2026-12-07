@@ -72,6 +72,24 @@ describe('mock Command', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
+  it('should reject and keep the existing browser-mode mock when re-registering it fails', async () => {
+    const execute = vi.fn().mockRejectedValueOnce(new Error('page is loading'));
+    const browserModeBrowser = {
+      isMultiremote: false,
+      __wdioBrowserMode__: true,
+      execute,
+      tauri: { execute: vi.fn() },
+    } as unknown as WebdriverIO.Browser;
+    mockStore.setMock(browserModeBrowser, mockedCommand);
+
+    await expect(mock.call({ browser: browserModeBrowser }, 'get_platform_info')).rejects.toMatchObject({
+      message: 'page is loading',
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(mockStore.getMock(browserModeBrowser, 'tauri.get_platform_info')).toBe(mockedCommand);
+  });
+
   it('should make a fresh mock when the existing mock is dropped as its window has closed', async () => {
     mockedCommand.mockReset = vi.fn(async () => mockStore.deleteMock(browserWithTauri, 'tauri.get_platform_info'));
     mockStore.setMock(browserWithTauri, mockedCommand);
