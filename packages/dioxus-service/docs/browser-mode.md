@@ -153,7 +153,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. That keeps `restoreMocks: true` working across tests without subsequent calls throwing "unmocked command".
+In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. So with `restoreMocks: true`, the app's calls in later tests don't throw "unmocked command".
 
 ```ts
 await mockReadFile.mockRestore();
@@ -188,7 +188,7 @@ describe('File panel', () => {
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Existing mock handles remain valid as JS objects, but their browser-side entries are gone. Call `browser.dioxus.mock(command)` again after navigation to re-register the browser-side entry.
+`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Your mock objects still work in the test, but the page no longer has them. Call `browser.dioxus.mock(command)` again: it returns the same mock, reset, so set its implementation again.
 
 ## Limitations
 

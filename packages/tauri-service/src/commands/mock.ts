@@ -104,7 +104,7 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
       await ensureBrowserModeMockRegistered(browserContext, command);
     }
     await existing.mockReset();
-    // A mock whose window has closed drops itself from the store when reset, so it gets a fresh one
+    // A mock whose window has closed drops itself from the store when reset, so make a fresh one
     if (findMock() === existing) {
       return existing;
     }

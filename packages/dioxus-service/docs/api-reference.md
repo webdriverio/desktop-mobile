@@ -59,7 +59,7 @@ const href = await browser.dioxus.execute('window.location.href');
 
 ### `browser.dioxus.mock(command)`
 
-Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior.
+Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior. Calling it again for a mocked command returns the same mock, reset.
 
 **Parameters:**
 
@@ -153,7 +153,7 @@ Reset all mocks to their initial state (clears implementations and call history)
 
 ### `browser.dioxus.restoreAllMocks(commandPrefix?)`
 
-Remove all mocks and restore original command implementations. In browser mode, they're reset and stay registered instead. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Remove all mocks and restore original command implementations. In browser mode, it resets them instead, and the commands stay mocked. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 

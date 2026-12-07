@@ -102,7 +102,7 @@ await browser.tauri.emitEvent('focus-window', undefined, 'main');
 
 ### `browser.tauri.mock(command)`
 
-Mock a specific Tauri backend command. Returns a TauriMock object for configuring the mock behavior.
+Mock a specific Tauri backend command. Returns a TauriMock object for configuring the mock behavior. Calling it again for a mocked command returns the same mock, reset.
 
 **Parameters:**
 
@@ -214,7 +214,7 @@ Reset all mocks to their initial state (clears implementations and call history)
 
 ### `browser.tauri.restoreAllMocks(commandPrefix?)`
 
-Remove all mocks and restore original command implementations. In browser mode, they're reset and stay registered instead. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Remove all mocks and restore original command implementations. In browser mode, it resets them instead, and the commands stay mocked. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 

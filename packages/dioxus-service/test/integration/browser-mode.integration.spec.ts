@@ -248,7 +248,7 @@ describe('browser mode — mock lifecycle', () => {
     const original = await dioxusApi().mock('read_file');
     (original as unknown as (...a: unknown[]) => unknown)({ path: '/before' });
 
-    // A navigation wipes window.__wdio_mocks__; calling mock() re-registers it in the page.
+    // A navigation wipes window.__wdio_mocks__
     await browser.url(`${DEV_SERVER}/page2`);
 
     browser.execute.mockClear();

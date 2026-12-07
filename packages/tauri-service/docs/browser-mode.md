@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. That keeps `restoreMocks: true` working across tests without subsequent calls throwing "unmocked command".
+In browser mode there's no real command to restore, so `mockRestore()` works like `mockReset()`: it clears the mock's calls and implementation, and the command stays mocked. So with `restoreMocks: true`, the app's calls in later tests don't throw "unmocked command".
 
 ```ts
 await mockReadFile.mockRestore();
@@ -305,18 +305,18 @@ Use `mockClear()` in `beforeEach` when you want a clean call history but want to
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — call `browser.tauri.mock(command)` again after navigation to re-register and reset the mock in the page.
+`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Your mock objects still work in the test, but the page no longer has them. Call `browser.tauri.mock(command)` again: it returns the same mock, reset, so set its implementation again.
 
 ```ts
 it('re-registers mocks after navigation', async () => {
-  let mockGetConfig = await browser.tauri.mock('get_config');
+  const mockGetConfig = await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
   // Navigate to another route — wipes window.__wdio_mocks__
   await browser.url('http://localhost:1420/settings');
 
   // Re-registers the mock in the page; it comes back reset
-  mockGetConfig = await browser.tauri.mock('get_config');
+  await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
   await $('button#load-config').click();
@@ -354,7 +354,7 @@ Make such calls from a user action that your test triggers after creating the mo
 - It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page context.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
-For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockRestore` instead:
+For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockReset` instead:
 
 ```ts
 const mock = await browser.tauri.mock('read_file');
@@ -365,8 +365,7 @@ await $('button#load-file').click();
 await mock.update();
 expect(mock).toHaveBeenCalledTimes(1);
 
-// Clear the temporary implementation; the command stays mocked
-await mock.mockRestore();
+await mock.mockReset();
 ```
 
 ## Multiremote

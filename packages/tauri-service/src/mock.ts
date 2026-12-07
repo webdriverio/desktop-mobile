@@ -369,7 +369,8 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     return mock;
   };
 
-  const resetOuter = () => {
+  mock.mockReset = async () => {
+    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
     const currentName = outerMock.getMockName();
     const asyncMockClearFn = mock.mockClear;
     (mock as unknown as { mockClear: () => void }).mockClear = outerMockClear;
@@ -380,20 +381,11 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
       mock.mockClear = asyncMockClearFn;
     }
     outerMock.mockName(currentName);
-  };
-
-  mock.mockReset = async () => {
-    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
-    resetOuter();
     return mock;
   };
 
-  mock.mockRestore = async () => {
-    // Browser mode has no real command to restore, and unregistering would make the app's next invoke() throw
-    await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
-    resetOuter();
-    return mock;
-  };
+  // Browser mode has no real command to restore, and unregistering would make the app's next invoke() throw
+  mock.mockRestore = () => mock.mockReset();
 
   mock.mockReturnThis = async () => {
     await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReturnThis'));
