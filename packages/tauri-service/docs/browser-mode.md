@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` removes the command from `window.__wdio_mocks__`, so the app's next call to it throws "unmocked command". With `restoreMocks: true`, mock every command the app calls again in each test.
+`mockRestore()` unregisters the command, so the app's next call to it throws an "unmocked … command" error. With `restoreMocks: true`, each test must mock every command the app calls.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -305,7 +305,7 @@ Use `mockClear()` in `beforeEach` when you want a clean call history but want to
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object) and patches `window.__TAURI_INTERNALS__.invoke` again. Your mock objects still work in the test, but the page no longer has them. Call `browser.tauri.mock(command)` again: it returns the same mock, reset, so set its implementation again.
+`browser.url()` re-runs the IPC injection script after each navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `browser.tauri.mock(command)` again, which registers the mock in the page and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ```ts
 it('re-registers mocks after navigation', async () => {
@@ -315,7 +315,7 @@ it('re-registers mocks after navigation', async () => {
   // Navigate to another route — wipes window.__wdio_mocks__
   await browser.url('http://localhost:1420/settings');
 
-  // Re-registers the mock in the page; it comes back reset
+  // Registers the mock in the page again; it comes back reset
   await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
@@ -413,7 +413,7 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 ### `"unmocked Tauri command"` after navigation
 
-Navigating empties the page's mocks. Call `browser.tauri.mock(command)` again to re-register the mock in the page, and set its implementation again; see [Navigation](#navigation).
+Navigating empties the page's mocks. Call `browser.tauri.mock(command)` again to register the mock in the page, and set its implementation again; see [Navigation](#navigation).
 
 ### Commands the app calls while loading aren't mocked
 

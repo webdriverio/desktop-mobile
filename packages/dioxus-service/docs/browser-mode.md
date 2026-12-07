@@ -153,7 +153,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` removes the command from `window.__wdio_mocks__`, so the app's next call to it throws "unmocked command". With `restoreMocks: true`, mock every command the app calls again in each test.
+`mockRestore()` unregisters the command, so the app's next call to it throws an "unmocked … command" error. With `restoreMocks: true`, each test must mock every command the app calls.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -188,7 +188,7 @@ describe('File panel', () => {
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Your mock objects still work in the test, but the page no longer has them. Call `browser.dioxus.mock(command)` again: it returns the same mock, reset, so set its implementation again.
+`browser.url()` re-runs the IPC injection script after each navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `browser.dioxus.mock(command)` again, which registers the mock in the page and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ## Limitations
 
@@ -238,13 +238,13 @@ await mock2.mockResolvedValue('content from app2');
 
 ## Troubleshooting
 
-### `"unmocked Dioxus command in browser mode: <command>"`
+### `"unmocked Dioxus command and no bridge invoke installed: <command>"`
 
 Your renderer called `invoke(command)` before a mock was registered. Call `browser.dioxus.mock(command)` before the code path that triggers the command.
 
-### `"unmocked Dioxus command in browser mode"` error after navigation
+### `"unmocked Dioxus command"` after navigation
 
-The browser-side entry was wiped by navigation. Call `browser.dioxus.mock(command)` again to re-register it, and set its implementation again.
+Navigating empties the page's mocks. Call `browser.dioxus.mock(command)` again to register the mock in the page, and set its implementation again; see [Navigation](#navigation).
 
 ### "Dev server not reachable at …"
 

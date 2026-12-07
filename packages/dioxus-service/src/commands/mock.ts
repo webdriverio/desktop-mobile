@@ -21,7 +21,7 @@ async function registerIfMissing(browser: WebdriverIO.Browser, command: string):
   }
 }
 
-// A navigation wipes the page's mocks, so put back one that's missing
+// A navigation wipes the page's mocks, so put a missing one back
 async function ensureMockRegistered(browser: WebdriverIO.Browser, command: string): Promise<void> {
   if (!isMultiremote(browser)) {
     return registerIfMissing(browser, command);
