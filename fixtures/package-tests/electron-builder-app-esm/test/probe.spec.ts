@@ -1,4 +1,4 @@
-import { browser } from '@wdio/electron-service';
+import { browser } from '@wdio/globals';
 
 // A booted session is itself proof the probe worked: a failed probe leaves the fork browserVersion
 // ('1000.0.0-probe', see wdio.probe.conf.ts), which has no Chromedriver to download, so the session

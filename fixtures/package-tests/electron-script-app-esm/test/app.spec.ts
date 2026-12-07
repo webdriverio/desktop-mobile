@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 import semver from 'semver';
 
 describe('Script App Example', () => {

@@ -99,6 +99,27 @@ Release notes can be enhanced with LLM (Ollama). If `OLLAMA_API_KEY` is not set 
 
 The model comes from the `OLLAMA_MODEL` repository variable: `releasekit.config.json` reads it as `{env:OLLAMA_MODEL}`. releasekit needs it only when it writes release notes, so the steps that do pass the variable, and a local run that writes notes needs it exported. The release preview skips release notes, so it runs without it.
 
+## Fork PRs That Change Tauri
+
+The macOS CrabNebula E2E suite needs `CN_API_KEY`, which GitHub withholds from forks. On a fork PR that changes Tauri, `crabnebula-verify.yml` posts a required `CrabNebula / macOS` status, which blocks the merge until a maintainer verifies the PR.
+
+Verifying runs the fork's code with the key, so review the diff first. `fork-risk-scan.yml` scans every fork PR without running its code. Its `Fork Risk Scan` status gives only the number of findings; the findings themselves are in the Security tab. Look for:
+
+- dependencies from outside the registries
+- unexpected `preinstall` or `postinstall` scripts, or a `.pnpmfile.cjs`
+- new `build.rs` files or `[build-dependencies]`
+- changes to `.github/`
+- code that reads environment variables and sends them over the network
+
+Then add one label:
+
+- **`crabnebula:run`**, the usual choice. `crabnebula-mirror.yml` squashes the reviewed head onto `main` in a new internal branch, keeping `main`'s `.github/`, and `crabnebula-mirror-run.yml` runs the macOS CrabNebula suite there with `CN_API_KEY` as its only secret, reports the result as `CrabNebula / macOS` and deletes the branch. A PR that changes only workflows gives the run nothing to test, so the status asks for `crabnebula:verified` instead.
+- **`crabnebula:verified`**, your word that the PR passes, for example after running the suite locally with the key.
+
+Don't verify by opening an internal PR from the fork's code. That run gets every secret, including `TURBO_TOKEN` and `DEPLOY_KEY`, not just `CN_API_KEY`.
+
+A new push removes both labels, so verify again after any change. If `CN_API_KEY` leaks, rotate it.
+
 ## Other Workflows
 
 - **`ci.yml`** - Build, test, lint

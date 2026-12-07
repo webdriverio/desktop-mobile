@@ -56,7 +56,6 @@ switch (testType) {
 
 type DioxusCapability = {
   browserName?: 'dioxus';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'dioxus:options': {
     application: string;
     args?: string[];
@@ -95,7 +94,6 @@ if (testType === 'multiremote') {
     browserA: {
       capabilities: {
         browserName: 'dioxus',
-        'wdio:enforceWebDriverClassic': true,
         'dioxus:options': {
           application: appBinaryPath,
           args: ['--browser=A'],
@@ -114,7 +112,6 @@ if (testType === 'multiremote') {
     browserB: {
       capabilities: {
         browserName: 'dioxus',
-        'wdio:enforceWebDriverClassic': true,
         'dioxus:options': {
           application: appBinaryPath,
         },
@@ -135,7 +132,6 @@ if (testType === 'multiremote') {
   capabilities = [
     {
       browserName: 'dioxus',
-      'wdio:enforceWebDriverClassic': true,
       'dioxus:options': {
         application: appBinaryPath,
         args: ['foo', 'bar=baz'],

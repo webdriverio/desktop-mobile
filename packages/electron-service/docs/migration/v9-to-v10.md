@@ -92,4 +92,4 @@ After updating, verify your migration:
 2. **Check your wdio.conf.ts** - Should use `'electron'` or `'@wdio/electron-service'` in services
 3. **Run your tests** - Everything should work as before
 
-If you encounter issues, check the [Common Issues](../common-issues.md) documentation.
+If you encounter issues, check [Troubleshooting](../troubleshooting.md).

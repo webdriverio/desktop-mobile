@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 
 describe('Electron browser-mode E2E', () => {
   it('should intercept ipcRenderer.invoke via browser.electron.mock', async () => {

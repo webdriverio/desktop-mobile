@@ -26,10 +26,12 @@
     "noEmit": true,
     "types": [
       "node",
+      "@wdio/electron-service",
       "@wdio/globals/types",
       "mocha"
     ],
     "typeRoots": [
+      "./node_modules",
       "./node_modules/@types"
     ]
   },

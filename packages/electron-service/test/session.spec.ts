@@ -322,17 +322,17 @@ describe('Session Management', () => {
       expect(caps['goog:chromeOptions']).toBeUndefined();
     });
 
-    it('should include appArgs in both chromeOptions and serviceOptions', () => {
+    it('should store appArgs only in serviceOptions to avoid duplication during launcher preparation', () => {
       const caps = createElectronCapabilities({
         appBinaryPath: '/path/to/app',
-        appArgs: ['--flag', '--other'],
+        appArgs: ['--input', 'a.txt', '--output', 'a.txt'],
       });
 
       expect(caps['goog:chromeOptions']).toStrictEqual({
         binary: '/path/to/app',
-        args: ['--flag', '--other'],
+        args: [],
       });
-      expect(caps['wdio:electronServiceOptions']?.appArgs).toStrictEqual(['--flag', '--other']);
+      expect(caps['wdio:electronServiceOptions']?.appArgs).toStrictEqual(['--input', 'a.txt', '--output', 'a.txt']);
     });
 
     it('should pass through all service options', () => {

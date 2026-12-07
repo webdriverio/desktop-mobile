@@ -2,7 +2,7 @@ name: Fork Risk Scan
 
 # Static supply-chain risk scan on every fork PR — its findings inform the maintainer review. Runs NO
 # PR code: the scanner is the trusted base-branch copy and reads the fork's files via the GitHub API.
-# Findings go to the private Security tab, not a public status, so a prober learns nothing. See CONTRIBUTING.md.
+# Findings go to the private Security tab, not a public status, so a prober learns nothing. See .github/workflows/README.md.
 
 on:
   pull_request_target:

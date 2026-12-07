@@ -24,6 +24,22 @@ describe('execute command', () => {
     expect(result).toBe('result');
   });
 
+  it('should call string function sources with dx and the positional args', async () => {
+    const run = async (script: string, ...args: unknown[]): Promise<unknown> => {
+      const browser = browserStub();
+      await execute(browser, script, ...args);
+      const [wrapped, ...forwarded] = vi.mocked(browser.execute).mock.calls[0] as [string, ...unknown[]];
+      expect(forwarded).toEqual([]);
+      const dx = { invoke: (_cmd: string, n: number) => n + 1 };
+      return new Function('window', wrapped)({ __WDIO_DIOXUS__: dx });
+    };
+
+    expect(await run('(dx, n) => dx.invoke("echo", n)', 41)).toBe(42);
+    expect(await run('dx => dx.invoke("echo", 41)')).toBe(42);
+    expect(await run('// note\nfunction (dx, n) { return dx.invoke("echo", n); }', 41)).toBe(42);
+    expect(await run('async (dx) => dx.invoke("echo", 41) // done')).toBe(42);
+  });
+
   it('should wrap a function script with the dx-injection scaffold', async () => {
     const browser = browserStub('value');
 
