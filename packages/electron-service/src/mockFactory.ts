@@ -62,7 +62,7 @@ export async function restoreElectronFunctionality(
         >;
         const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
         const originalFn = originalApi?.[apiName]?.[funcName];
-        const spy = electronApi[funcName];
+        const spy = electronApi?.[funcName];
 
         // The app may hold its own reference to the spy, so point that at the original too.
         spy?.mockRestore?.();
@@ -317,21 +317,37 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     return mock;
   };
 
+  let isRemoved = false;
   mock.mockRestore = async () => {
+    // A newer mock of the same API may be installed by now.
+    if (isRemoved) {
+      return mock;
+    }
+    // Internal commands don't throw, so the scripts return their errors.
+    let result: string | undefined;
     if (accessor.kind === 'api') {
-      await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
+      result = await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
     } else if (accessor.kind === 'prototype') {
-      await browserToUse.electron.execute<void, [string, string, ExecuteOpts]>(
+      result = await browserToUse.electron.execute<string | undefined, [string, string, ExecuteOpts]>(
         (electron, className, methodName) => {
-          const cls = electron[className as keyof typeof electron] as unknown as {
-            prototype: Record<string, () => unknown>;
-          };
-          const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
-          const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
-          if (originalFn !== undefined) {
-            cls.prototype[methodName] = originalFn;
-          } else {
-            delete cls.prototype[methodName];
+          try {
+            const cls = electron[className as keyof typeof electron] as unknown as
+              | { prototype: Record<string, () => unknown> }
+              | undefined;
+            // A class that doesn't exist has nothing to restore.
+            if (!cls) {
+              return undefined;
+            }
+            const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
+            const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
+            if (originalFn !== undefined) {
+              cls.prototype[methodName] = originalFn;
+            } else {
+              delete cls.prototype[methodName];
+            }
+            return undefined;
+          } catch (e) {
+            return `ERROR: ${String(e)}`;
           }
         },
         accessor.className,
@@ -352,8 +368,12 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         { internal: true },
       );
     }
+    if (result?.startsWith('ERROR: ')) {
+      throw new Error(`Failed to restore ${storeKey}: ${result.slice('ERROR: '.length)}`);
+    }
     outerMockClear();
     mockStore.deleteMock(browserToUse, storeKey);
+    isRemoved = true;
     return mock;
   };
 

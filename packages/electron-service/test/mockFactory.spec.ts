@@ -32,6 +32,14 @@ beforeEach(() => {
 });
 
 describe('restoreElectronFunctionality()', () => {
+  it('should find nothing to restore when the API does not exist', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn({}, ...args));
+
+    const result = await restoreElectronFunctionality('NonExistentAPI', 'someMethod', globalThis.browser);
+
+    expect(result).toBe('NO_RESTORE_AVAILABLE');
+  });
+
   it('should call mockRestore on the function when available', async () => {
     const mockRestoreFn = vi.fn();
     mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => {
@@ -234,6 +242,41 @@ describe('buildMockMethods() with prototype accessor', () => {
     await mock.mockRestore();
 
     expect(Object.hasOwn(trayPrototype, 'setTitle')).toBe(false);
+  });
+
+  it('should restore without error when the class does not exist', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn({}, ...args));
+
+    await expect(mock.mockRestore()).resolves.toBe(mock);
+  });
+
+  it('should report a failed mockRestore and keep the mock in the store', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+    const prototype = Object.freeze({ setTitle: () => 'current' });
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+      fn({ Tray: { prototype } }, ...args),
+    );
+
+    await expect(mock.mockRestore()).rejects.toMatchObject({
+      message: expect.stringContaining('Failed to restore electron.Tray.setTitle: TypeError'),
+    });
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('should leave the app and the store alone when mockRestore is called again', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+      fn({ Tray: { prototype: {} } }, ...args),
+    );
+    await mock.mockRestore();
+    mockExecute.mockClear();
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+    // An earlier spy on the same method may still be recording.
+    deleteMock.mockClear();
+
+    await mock.mockRestore();
+
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
   });
 });
 
