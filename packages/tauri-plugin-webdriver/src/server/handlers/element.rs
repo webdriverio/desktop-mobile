@@ -10,9 +10,23 @@ use uuid::Uuid;
 
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
-use crate::webdriver::element::{numbered_js_ref_prefix, ELEMENT_KEY};
+use crate::webdriver::element::{numbered_js_ref_prefix, ElementRef, ELEMENT_KEY};
 use crate::webdriver::locator::LocatorStrategy;
 use crate::webdriver::SessionManager;
+
+/// Registers a single matched element or shadow root reference in the session's store after the
+/// lookup succeeds and returns its `WebDriver` reference object.
+pub(crate) async fn store_found_element(
+  sessions: &RwLock<SessionManager>,
+  session_id: &str,
+  element_ref: ElementRef,
+  key: &str,
+) -> Result<Value, WebDriverErrorResponse> {
+  let mut sessions = sessions.write().await;
+  let session = sessions.get_mut(session_id)?;
+  let element_id = session.elements.insert_ref(element_ref).id;
+  Ok(json!({ key: element_id }))
+}
 
 /// Returns a new element-ID prefix for one Find Elements request, and the prefix its script
 /// stores the matches under.
@@ -59,8 +73,8 @@ pub async fn find<R: Runtime + 'static>(
   Path(session_id): Path<String>,
   Json(request): Json<FindElementRequest>,
 ) -> WebDriverResult {
-  let mut sessions = state.sessions.write().await;
-  let session = sessions.get_mut(&session_id)?;
+  let sessions = state.sessions.read().await;
+  let session = sessions.get(&session_id)?;
 
   let strategy = LocatorStrategy::from_string(&request.using).ok_or_else(|| {
     WebDriverErrorResponse::invalid_argument(&format!(
@@ -69,26 +83,22 @@ pub async fn find<R: Runtime + 'static>(
     ))
   })?;
 
-  // Store element reference and get ID
-  let element_ref = session.elements.store();
-  let js_var = element_ref.js_ref.clone();
-  let element_id = element_ref.id.clone();
   let current_window = session.current_window.clone();
   let timeouts = session.timeouts.clone();
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
+  let element_ref = ElementRef::new();
   let strategy_js = strategy.to_selector_js(&request.value);
 
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.find_element(&strategy_js, &js_var).await?;
+  let found = executor.find_element(&strategy_js, &element_ref.js_ref).await?;
   if !found {
     return Err(WebDriverErrorResponse::no_such_element());
   }
 
-  Ok(WebDriverResponse::success(json!({
-      "element-6066-11e4-a52e-4f735466cecf": element_id
-  })))
+  let element = store_found_element(&state.sessions, &session_id, element_ref, ELEMENT_KEY).await?;
+  Ok(WebDriverResponse::success(element))
 }
 
 /// POST `/session/{session_id}/elements` - Find multiple elements
@@ -328,27 +338,23 @@ pub async fn get_active<R: Runtime + 'static>(
   State(state): State<Arc<AppState<R>>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let mut sessions = state.sessions.write().await;
-  let session = sessions.get_mut(&session_id)?;
+  let sessions = state.sessions.read().await;
+  let session = sessions.get(&session_id)?;
 
-  // Store element reference for the active element
-  let element_ref = session.elements.store();
-  let js_var = element_ref.js_ref.clone();
-  let element_id = element_ref.id.clone();
   let current_window = session.current_window.clone();
   let timeouts = session.timeouts.clone();
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
+  let element_ref = ElementRef::new();
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.get_active_element(&js_var).await?;
+  let found = executor.get_active_element(&element_ref.js_ref).await?;
   if !found {
     return Err(WebDriverErrorResponse::no_such_element());
   }
 
-  Ok(WebDriverResponse::success(json!({
-      "element-6066-11e4-a52e-4f735466cecf": element_id
-  })))
+  let element = store_found_element(&state.sessions, &session_id, element_ref, ELEMENT_KEY).await?;
+  Ok(WebDriverResponse::success(element))
 }
 
 /// POST `/session/{session_id}/element/{element_id}/element` - Find element from element
@@ -357,8 +363,8 @@ pub async fn find_from_element<R: Runtime + 'static>(
   Path((session_id, parent_element_id)): Path<(String, String)>,
   Json(request): Json<FindElementRequest>,
 ) -> WebDriverResult {
-  let mut sessions = state.sessions.write().await;
-  let session = sessions.get_mut(&session_id)?;
+  let sessions = state.sessions.read().await;
+  let session = sessions.get(&session_id)?;
 
   let parent_element =
     session.elements.get(&parent_element_id).ok_or_else(WebDriverErrorResponse::no_such_element)?;
@@ -371,27 +377,24 @@ pub async fn find_from_element<R: Runtime + 'static>(
     ))
   })?;
 
-  // Store element reference and get ID
-  let element_ref = session.elements.store();
-  let js_var = element_ref.js_ref.clone();
-  let element_id = element_ref.id.clone();
   let current_window = session.current_window.clone();
   let timeouts = session.timeouts.clone();
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
+  let element_ref = ElementRef::new();
   // Use the locator method that generates expressions expecting `parent` to be defined
   let strategy_js = strategy.to_selector_js_single_from_element(&request.value);
 
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.find_element_from_element(&parent_js_var, &strategy_js, &js_var).await?;
+  let found =
+    executor.find_element_from_element(&parent_js_var, &strategy_js, &element_ref.js_ref).await?;
   if !found {
     return Err(WebDriverErrorResponse::no_such_element());
   }
 
-  Ok(WebDriverResponse::success(json!({
-      "element-6066-11e4-a52e-4f735466cecf": element_id
-  })))
+  let element = store_found_element(&state.sessions, &session_id, element_ref, ELEMENT_KEY).await?;
+  Ok(WebDriverResponse::success(element))
 }
 
 /// POST `/session/{session_id}/element/{element_id}/elements` - Find elements from element
@@ -602,6 +605,57 @@ mod tests {
     let sessions = RwLock::new(SessionManager::new());
 
     let error = store_found_elements(&sessions, "gone", "p", 1).await.unwrap_err();
+
+    assert_eq!(error.error, "invalid session id");
+  }
+
+  #[tokio::test]
+  async fn stores_a_single_found_element_only_after_lookup_succeeds() {
+    use crate::webdriver::element::SHADOW_KEY;
+
+    let sessions = RwLock::new(SessionManager::new());
+    let session_id = sessions.write().await.create("main".to_string()).id.clone();
+
+    // Unmatched lookups allocate a candidate ElementRef but never register it.
+    let missed = ElementRef::new();
+    assert!(sessions.read().await.get(&session_id).unwrap().elements.is_empty());
+    assert!(sessions.read().await.get(&session_id).unwrap().elements.get(&missed.id).is_none());
+
+    // Matched element lookup registers under ELEMENT_KEY.
+    let matched_el = ElementRef::new();
+    let expected_el_id = matched_el.id.clone();
+    let expected_el_js = matched_el.js_ref.clone();
+    let el_value =
+      store_found_element(&sessions, &session_id, matched_el, ELEMENT_KEY).await.unwrap();
+    assert_eq!(el_value, json!({ ELEMENT_KEY: expected_el_id }));
+
+    // Matched shadow root lookup registers under SHADOW_KEY.
+    let matched_shadow = ElementRef::new();
+    let expected_shadow_id = matched_shadow.id.clone();
+    let expected_shadow_js = matched_shadow.js_ref.clone();
+    let shadow_value =
+      store_found_element(&sessions, &session_id, matched_shadow, SHADOW_KEY).await.unwrap();
+    assert_eq!(shadow_value, json!({ SHADOW_KEY: expected_shadow_id }));
+
+    let guard = sessions.read().await;
+    let store = &guard.get(&session_id).unwrap().elements;
+    assert_eq!(store.len(), 2);
+    assert_eq!(
+      store.get(&expected_el_id).map(|e| e.js_ref.as_str()),
+      Some(expected_el_js.as_str())
+    );
+    assert_eq!(
+      store.get(&expected_shadow_id).map(|e| e.js_ref.as_str()),
+      Some(expected_shadow_js.as_str())
+    );
+  }
+
+  #[tokio::test]
+  async fn fails_to_store_a_single_match_when_the_session_has_ended() {
+    let sessions = RwLock::new(SessionManager::new());
+
+    let error =
+      store_found_element(&sessions, "gone", ElementRef::new(), ELEMENT_KEY).await.unwrap_err();
 
     assert_eq!(error.error, "invalid session id");
   }
