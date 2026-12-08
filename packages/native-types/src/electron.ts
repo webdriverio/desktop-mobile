@@ -95,10 +95,14 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
    * Overloaded:
    * - With a string target, checks whether an API function (e.g. `'app.getName'`), a class
    *   (e.g. `'Tray'`), or an IPC channel in browser mode is currently mocked.
-   * - With any other value, acts as a TypeScript type guard narrowing to {@link ElectronMockInstance}.
+   * - With a non-string object/function value, acts as a TypeScript type guard narrowing to
+   *   {@link ElectronMockInstance}.
+   * - With `unknown` (which may hold a string target at runtime), returns `boolean` without
+   *   unsoundly narrowing strings to {@link ElectronMockInstance}.
    */
   isMockFunction(target: string): boolean;
-  isMockFunction(fn: unknown): fn is ElectronMockInstance;
+  isMockFunction(fn: object): fn is ElectronMockInstance;
+  isMockFunction(fn: unknown): boolean;
   /**
    * Trigger a deeplink to the Electron application for testing protocol handlers.
    *
