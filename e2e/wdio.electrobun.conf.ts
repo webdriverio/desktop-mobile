@@ -119,9 +119,8 @@ const electrobunServiceOptions: ElectrobunServiceOptions = {
 const baseCapability: ElectrobunCapability = {
   // 'electrobun' is a placeholder the launcher rewrites to the real browserName per platform.
   browserName: 'electrobun',
-  // macOS/CEF pins the driver to the bundled Chromium major (bump alongside the CEF pin);
-  // Windows/Linux force classic WebDriver. Why, per platform: launcher.ts.
-  ...(process.platform === 'darwin' ? { browserVersion: '156' } : { 'wdio:enforceWebDriverClassic': true }),
+  // macOS/CEF pins the driver to the bundled Chromium major (bump alongside the CEF pin).
+  ...(process.platform === 'darwin' ? { browserVersion: '156' } : {}),
   'wdio:electrobunServiceOptions': electrobunServiceOptions,
 };
 

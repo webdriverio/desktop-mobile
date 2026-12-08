@@ -159,6 +159,11 @@ export default class DioxusLaunchService extends BaseLauncher {
 
     log.info(`Dioxus service onPrepare — provider: ${provider}, platform: ${process.platform}`);
 
+    for (const cap of capsList) {
+      // Enforce classic WebDriver in native mode while respecting an explicit user setting.
+      (cap as Record<string, unknown>)['wdio:enforceWebDriverClassic'] ??= true;
+    }
+
     // Initialise the LogWriter before spawning the embedded driver so the
     // startup-phase log lines (subprocess boot + pollWebDriverStatus) are
     // captured to the file rather than swallowed by the WDIO logger fallback.

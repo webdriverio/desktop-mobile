@@ -160,13 +160,13 @@ jobs:
       CRATES: |
         packages/tauri-plugin
         packages/tauri-plugin-webdriver
-      # Both crates require `tauri ^2.10.0`. The tauri crates break across minors despite their caret
-      # ranges, so every family crate is pinned to the release that shipped with tauri 2.10.0
-      # (`crates/*/Cargo.toml` at tag tauri-v2.10.0). tauri-runtime-wry goes before tauri-runtime,
-      # because the locked tauri-runtime-wry requires its own tauri-runtime.
-      FLOOR: >-
-        tauri=2.10.0 tauri-runtime-wry=2.10.0 tauri-runtime=2.10.0
-        tauri-macros=2.5.3 tauri-codegen=2.5.3 tauri-plugin=2.5.3
+      # Each crate is pinned to the floor it declares. The tauri crates break across minors despite their caret
+      # ranges, so every family crate is pinned to the release that shipped with the floor's tauri
+      # (`crates/*/Cargo.toml` at tag tauri-v<floor>). tauri-runtime-wry goes before tauri-runtime, because the
+      # locked tauri-runtime-wry requires its own tauri-runtime.
+      FLOORS: |
+        packages/tauri-plugin: tauri=2.10.0 tauri-runtime-wry=2.10.0 tauri-runtime=2.10.0 tauri-macros=2.5.3 tauri-codegen=2.5.3 tauri-plugin=2.5.3
+        packages/tauri-plugin-webdriver: tauri=2.13.0 tauri-runtime-wry=2.13.0 tauri-runtime=2.13.0 tauri-macros=2.8.0 tauri-codegen=2.8.0 tauri-plugin=2.8.0
     steps:
       - name: 👷 Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,7 +215,8 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
           status=0
           for crate in $CRATES; do
-            for pin in $FLOOR; do
+            pins=$(grep "^$crate:" <<<"$FLOORS" | cut -d: -f2-)
+            for pin in $pins; do
               if ! cargo update --manifest-path "$crate/Cargo.toml" -p "${pin%%=*}" --precise "${pin#*=}"; then
                 echo "::error file=$crate/Cargo.toml::cannot pin ${pin%%=*} to ${pin#*=} for $crate"
                 status=1

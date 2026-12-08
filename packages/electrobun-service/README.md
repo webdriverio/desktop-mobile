@@ -31,8 +31,6 @@ export const config = {
       // macOS: the Chromium major of the CEF your Electrobun version bundles, which Chromedriver has to match.
       // Leave it out on Windows, where the launcher matches msedgedriver to the WebView2 runtime.
       browserVersion: '156',
-      // Windows: set this until the launcher does (#1171).
-      // 'wdio:enforceWebDriverClassic': true,
       'wdio:electrobunServiceOptions': {
         // macOS: the .app bundle. Windows and Linux: the build's bin/launcher.exe or bin/launcher.
         appBinaryPath: '/path/to/build/<env>/MyApp.app',
@@ -92,7 +90,7 @@ sudo apt-get install webkitgtk-webdriver xvfb     # Ubuntu 26.04+, Debian 13+
 
 ### `browser.electrobun.execute(script, ...args)`
 
-Runs a function or a string of code in the app's webview and resolves with its result. A function receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. On the multiremote root, it runs in every instance and resolves with one result per instance.
+Runs a function or a string of code in the app's webview and resolves with its result. A function, or a string holding a function's source, receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression; it doesn't get `args` ([#1185](https://github.com/webdriverio/desktop-mobile/issues/1185)). On the multiremote root, it runs in every instance and resolves with one result per instance.
 
 DOM nodes and lists in the result:
 
@@ -158,7 +156,7 @@ Set options on the service, or per capability in `wdio:electrobunServiceOptions`
 | `resetMocks`                 | `boolean`                                           | `false`    | Resets every mock before each test. `resetMocksPrefix` limits it to the mocks under a target path.                                                                                                                       |
 | `restoreMocks`               | `boolean`                                           | `false`    | Restores every mock before each test. `restoreMocksPrefix` limits it to the mocks under a target path.                                                                                                                   |
 
-In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`.
+In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`. Give each instance its own capabilities object, such as `{ ...appCaps }`. The service writes each instance's debugging port into its capabilities, so instances that share an object would all connect to the same app, and it stops the run if they do.
 
 ## Platform Support by Feature
 

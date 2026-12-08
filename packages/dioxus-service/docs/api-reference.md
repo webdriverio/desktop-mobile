@@ -12,7 +12,7 @@ Run JavaScript in the app's webview, with access to the app's Rust commands thro
 
 **Parameters:**
 
-- `script` (Function | string) - JavaScript code to execute. If a function, receives a `DioxusAPIs` object (`dx`) as the first parameter
+- `script` (Function | string) - JavaScript code to execute. A function, or a string holding a function's source, gets a `DioxusAPIs` object (`dx`) and then `args`. Any other string runs as it would in `browser.execute()`, with `args` in `arguments`
 - `...args` (any[]) - Additional arguments passed to the script
 
 **Returns:** `Promise<ReturnValue>`
@@ -469,19 +469,20 @@ End a standalone session. Use it instead of `browser.deleteSession()`: it runs t
 
 **Returns:** `Promise<void>`
 
-### `createDioxusCapabilities(appBinaryPath, options?)`
+### `createDioxusCapabilities(options)`
 
-Build a capability for `startWdioSession`.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `appBinaryPath` (string) - Path to the app's debug binary
-- `options?` - `appArgs`, `driverProvider`, `embeddedPort`, `captureBackendLogs` and `captureFrontendLogs`
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`. Leave out `dioxusDriverPath`, `dioxusDriverPort`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver`, which only apply globally.
 
 **Returns:** `DioxusCapabilities`
 
 ```typescript
-const browser = await startWdioSession(createDioxusCapabilities('./target/debug/my_app', { appArgs: ['--test'] }));
+const browser = await startWdioSession(
+  createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] }),
+);
 ```
 
 ---

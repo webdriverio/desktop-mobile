@@ -42,11 +42,22 @@ describe('crate-drift workflow', () => {
 });
 
 describe('crate-drift tauri floor', () => {
-  const floorJob: { env: { CRATES: string; FLOOR: string } } = workflow.jobs['floor-deps'];
-  const floor = Object.fromEntries(
-    floorJob.env.FLOOR.trim()
-      .split(/\s+/)
-      .map((pin) => pin.split('=')),
+  const floorJob: { env: { CRATES: string; FLOORS: string } } = workflow.jobs['floor-deps'];
+  const floors: Record<string, Record<string, string>> = Object.fromEntries(
+    floorJob.env.FLOORS.trim()
+      .split('\n')
+      .map((line) => {
+        const [crate, pins] = line.split(': ');
+        return [
+          crate,
+          Object.fromEntries(
+            pins
+              .trim()
+              .split(/\s+/)
+              .map((pin) => pin.split('=')),
+          ),
+        ];
+      }),
   );
   const tauriCrates = publishedCrates.filter((dir) => dir.startsWith('packages/tauri-plugin'));
 
@@ -66,11 +77,15 @@ describe('crate-drift tauri floor', () => {
     expect(cratesOf({ crates: floorJob.env.CRATES })).toEqual(tauriCrates);
   });
 
+  it('should pin only crates it builds', () => {
+    expect(Object.keys(floors).sort()).toEqual(tauriCrates);
+  });
+
   it.each(tauriCrates)('should pin tauri to the floor %s requires', (dir) => {
-    expect(floor.tauri).toBe(floorOf(manifest(dir).dependencies?.tauri));
+    expect(floors[dir]?.tauri).toBe(floorOf(manifest(dir).dependencies?.tauri));
   });
 
   it.each(tauriCrates)('should pin the tauri-plugin build dependency to the floor %s requires', (dir) => {
-    expect(floor['tauri-plugin']).toBe(floorOf(manifest(dir)['build-dependencies']?.['tauri-plugin']));
+    expect(floors[dir]?.['tauri-plugin']).toBe(floorOf(manifest(dir)['build-dependencies']?.['tauri-plugin']));
   });
 });

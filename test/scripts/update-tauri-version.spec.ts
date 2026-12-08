@@ -3,8 +3,11 @@ import {
   type CrateVersion,
   parseTauriMajor,
   type Registry,
+  requirementFloor,
+  resolveFloorPins,
   resolveTauriVersions,
   rewriteTauriConfSchema,
+  setCrateDriftFloors,
   stableCrateVersions,
   stableNpmVersions,
 } from '../../scripts/update-tauri-version.ts';
@@ -105,5 +108,70 @@ describe('rewriteTauriConfSchema', () => {
 
   it('should return undefined when the config has no Tauri $schema URL', () => {
     expect(rewriteTauriConfSchema('{\n  "version": "0.1.0"\n}\n', 3)).toBeUndefined();
+  });
+});
+
+describe('requirementFloor', () => {
+  it.each([
+    ['2.13.0', '2.13.0'],
+    ['^2.13', '2.13.0'],
+    ['2', '2.0.0'],
+    ['~2.8.0', '2.8.0'],
+    ['= 2.8.1', '2.8.1'],
+    [{ version: '2.5.3' }, '2.5.3'],
+    [undefined, undefined],
+  ])('should read the floor of %j as %s', (requirement, floor) => {
+    expect(requirementFloor(requirement)).toBe(floor);
+  });
+
+  it.each(['>=2.10', '>=2.10, <3', '*', '2.0.0-rc.1'])('should throw for %j', (requirement) => {
+    expect(() => requirementFloor(requirement)).toThrow(`Can't read a floor from the requirement "${requirement}"`);
+  });
+});
+
+describe('resolveFloorPins', () => {
+  const dependencies: Record<string, { crate_id: string; req: string; kind: string }[]> = {
+    'tauri@2.13.0': [
+      { crate_id: 'tauri-runtime-wry', req: '~2.13.0', kind: 'normal' },
+      { crate_id: 'tauri-runtime', req: '~2.13.0', kind: 'normal' },
+      { crate_id: 'tauri-macros', req: '~2.8.0', kind: 'normal' },
+      { crate_id: 'tauri-build', req: '^2.8.0', kind: 'build' },
+    ],
+    'tauri-macros@2.8.0': [{ crate_id: 'tauri-codegen', req: '~2.8.0', kind: 'normal' }],
+  };
+  const registry = { crateDependencies: (name: string, version: string) => dependencies[`${name}@${version}`] ?? [] };
+
+  it("should pin the tauri family to what shipped with the floor's tauri", () => {
+    expect(resolveFloorPins(registry, '2.13.0', '2.8.0')).toBe(
+      'tauri=2.13.0 tauri-runtime-wry=2.13.0 tauri-runtime=2.13.0 tauri-macros=2.8.0 tauri-codegen=2.8.0 tauri-plugin=2.8.0',
+    );
+  });
+
+  it('should throw when a release lacks a dependency the pins need', () => {
+    expect(() => resolveFloorPins(registry, '2.10.0', '2.5.3')).toThrow('tauri@2.10.0 has no normal dependency');
+  });
+});
+
+describe('setCrateDriftFloors', () => {
+  const workflow = [
+    '      FLOORS: |',
+    '        packages/tauri-plugin: tauri=2.10.0 tauri-plugin=2.5.3',
+    '        packages/tauri-plugin-webdriver: tauri=2.10.0 tauri-plugin=2.5.3',
+    '    steps: []',
+    '',
+  ].join('\n');
+
+  it("should rewrite only the named crate's pins", () => {
+    expect(
+      setCrateDriftFloors(workflow, { 'packages/tauri-plugin-webdriver': 'tauri=2.13.0 tauri-plugin=2.8.0' }),
+    ).toBe(
+      workflow.replace('webdriver: tauri=2.10.0 tauri-plugin=2.5.3', 'webdriver: tauri=2.13.0 tauri-plugin=2.8.0'),
+    );
+  });
+
+  it('should throw for a crate the workflow does not pin', () => {
+    expect(() => setCrateDriftFloors(workflow, { 'packages/tauri-plugin-other': 'tauri=2.13.0' })).toThrow(
+      'no FLOORS line',
+    );
   });
 });

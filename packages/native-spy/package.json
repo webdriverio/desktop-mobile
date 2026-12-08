@@ -1,6 +1,6 @@
 {
   "name": "@wdio/native-spy",
-  "version": "2.0.0-next.0",
+  "version": "2.0.0-next.1",
   "description": "Minimal mock function implementation for WebdriverIO Native Desktop Services",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/native-spy",
   "license": "MIT",
@@ -54,7 +54,7 @@
     "provenance": true
   },
   "devDependencies": {
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "@wdio/bundler": "workspace:*",
     "shx": "^0.4.0",

@@ -574,14 +574,13 @@ Clean up a Tauri session started with `startWdioSession`: it runs the service's 
 
 ---
 
-### `createTauriCapabilities(appBinaryPath, options?)`
+### `createTauriCapabilities(options)`
 
-Create Tauri-specific capabilities for use in WebdriverIO config.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `appBinaryPath` (string) - Path to the Tauri app binary
-- `options?` - Optional `appArgs`, `logLevel`, `startTimeout`, `driverProvider` and `autoInstallTauriDriver`. `appArgs` goes into `tauri:options.args`.
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`.
 
 **Returns:** `TauriCapabilities`
 
@@ -590,7 +589,8 @@ Create Tauri-specific capabilities for use in WebdriverIO config.
 ```typescript
 import { createTauriCapabilities } from '@wdio/tauri-service';
 
-const capabilities = createTauriCapabilities('./path/to/app.exe', {
+const capabilities = createTauriCapabilities({
+  appBinaryPath: './path/to/app.exe',
   appArgs: ['--debug'],
 });
 ```

@@ -32,7 +32,7 @@ appium driver install --source=npm appium-flutter-driver
 
 ```ts
 // wdio.conf.ts
-import type { FlutterCapabilities } from '@wdio/native-types';
+import type { FlutterCapabilities } from '@wdio/flutter-service';
 
 export const config = {
   services: ['appium', '@wdio/flutter-service'],
