@@ -40,15 +40,18 @@ describe('restoreElectronFunctionality()', () => {
     expect(result).toBe('NO_RESTORE_AVAILABLE');
   });
 
-  it('should call mockRestore on the function when available', async () => {
+  it('should restore and remove the spy when the API had no such function', async () => {
     const mockRestoreFn = vi.fn();
+    const electronApp: Record<string, unknown> = { getName: { mockRestore: mockRestoreFn } };
     mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => {
-      return fn({ app: { getName: { mockRestore: mockRestoreFn } } }, ...args);
+      delete (globalThis as Record<string, unknown>).originalApi;
+      return fn({ app: electronApp }, ...args);
     });
 
     const result = await restoreElectronFunctionality('app', 'getName', globalThis.browser);
 
     expect(mockRestoreFn).toHaveBeenCalledTimes(1);
+    expect(electronApp).not.toHaveProperty('getName');
     expect(result).toBe('SUCCESS_MOCK_RESTORE');
   });
 

@@ -70,8 +70,12 @@ export async function restoreElectronFunctionality(
           electronApi[funcName] = originalFn;
           return 'SUCCESS';
         }
-
-        return spy?.mockRestore ? 'SUCCESS_MOCK_RESTORE' : 'NO_RESTORE_AVAILABLE';
+        if (!spy?.mockRestore) {
+          return 'NO_RESTORE_AVAILABLE';
+        }
+        // The API had no such function, so a later mock would take the spy for the original.
+        delete electronApi[funcName];
+        return 'SUCCESS_MOCK_RESTORE';
       } catch (e) {
         return `ERROR: ${String(e)}`;
       }
