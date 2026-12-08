@@ -190,6 +190,8 @@ import type { ReactNativeServiceGlobalOptions, ReactNativeServiceOptions } from 
 import type { ElementBase, Fn } from './shared.js';
 import type { TauriServiceGlobalOptions, TauriServiceOptions } from './tauri.js';
 
+type MockCleanupOption = 'clearMocks' | 'resetMocks' | 'restoreMocks';
+
 declare global {
   interface Window {
     wdioElectron: WdioElectronWindowObj;
@@ -220,13 +222,18 @@ declare global {
       'wdio:reactNativeServiceOptions'?: ReactNativeServiceOptions;
       'wdio:flutterServiceOptions'?: FlutterServiceOptions;
     }
+    // Electron's cleanup options also take a prefix; the other services' take only a boolean.
     interface ServiceOption
-      extends ElectronServiceGlobalOptions,
-        TauriServiceGlobalOptions,
-        DioxusServiceGlobalOptions,
-        ElectrobunServiceGlobalOptions,
-        ReactNativeServiceGlobalOptions,
-        FlutterServiceGlobalOptions {}
+      extends Omit<ElectronServiceGlobalOptions, MockCleanupOption>,
+        Omit<TauriServiceGlobalOptions, MockCleanupOption>,
+        Omit<DioxusServiceGlobalOptions, MockCleanupOption>,
+        Omit<ElectrobunServiceGlobalOptions, MockCleanupOption>,
+        Omit<ReactNativeServiceGlobalOptions, MockCleanupOption>,
+        Omit<FlutterServiceGlobalOptions, MockCleanupOption> {
+      clearMocks?: boolean | string;
+      resetMocks?: boolean | string;
+      restoreMocks?: boolean | string;
+    }
   }
 
   var __name: (func: Fn) => Fn;
