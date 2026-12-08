@@ -73,7 +73,7 @@ export async function restoreElectronFunctionality(
         if (!spy?.mockRestore) {
           return 'NO_RESTORE_AVAILABLE';
         }
-        // The API had no such function, so a later mock would take the spy for the original.
+        // The API had no such function. Left in place, the spy would become the next mock's original.
         delete electronApi[funcName];
         return 'SUCCESS_MOCK_RESTORE';
       } catch (e) {

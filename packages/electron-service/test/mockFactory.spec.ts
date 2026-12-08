@@ -59,7 +59,7 @@ describe('restoreElectronFunctionality()', () => {
     expect(result).toBe('SUCCESS_MOCK_RESTORE');
   });
 
-  it('should assign the original function from originalApi back', async () => {
+  it('should put the original from originalApi back', async () => {
     const originalFn = () => 'original';
     const electronApp: Record<string, unknown> = { getName: () => 'current' };
     const electron = { app: electronApp };
