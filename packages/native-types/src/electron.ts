@@ -90,8 +90,14 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
    */
   restoreAllMocks: (apiName?: string) => Promise<void>;
   /**
-   * Checks that a given parameter is an Electron mock function. If you are using TypeScript, it will also narrow down its type.
+   * Checks whether a target path is mocked, or whether a value is an Electron mock function.
+   *
+   * Overloaded:
+   * - With a string target, checks whether an API function (e.g. `'app.getName'`), a class
+   *   (e.g. `'Tray'`), or an IPC channel in browser mode is currently mocked.
+   * - With any other value, acts as a TypeScript type guard narrowing to {@link ElectronMockInstance}.
    */
+  isMockFunction(target: string): boolean;
   isMockFunction(fn: unknown): fn is ElectronMockInstance;
   /**
    * Trigger a deeplink to the Electron application for testing protocol handlers.

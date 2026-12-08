@@ -1,6 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import type { AbstractFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
+import mockStore from './mockStore.js';
 
 const log = createLogger('electron-service', 'mock');
 
@@ -354,6 +355,7 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
       );
     }
     outerMockClear();
+    mockStore.deleteMock(browserToUse, outerMock.getMockName());
     return mock;
   };
 

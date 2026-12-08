@@ -108,6 +108,7 @@ describe('createClassMock()', () => {
 
     expect(mockExecute).toHaveBeenCalledTimes(2);
     expect(mockExecute).toHaveBeenCalledWith(expect.any(Function), 'Tray', { internal: true });
+    expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
   });
 
   it('should restore the other methods and the constructor before reporting a failed method restore', async () => {

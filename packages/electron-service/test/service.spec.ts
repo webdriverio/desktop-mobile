@@ -68,10 +68,12 @@ vi.mock('../src/mockStore', () => {
   return {
     default: {
       getMocks: vi.fn().mockReturnValue([]),
+      getAllMocks: vi.fn().mockReturnValue([]),
       setMock: vi.fn(),
       getMock: vi.fn().mockImplementation(() => {
         throw new Error('No mock registered for key');
       }),
+      deleteMock: vi.fn(),
       clear: vi.fn(),
     },
   };
@@ -112,6 +114,7 @@ beforeEach(() => {
   // points getMocks at a failing mock would leak into the next; re-establish the
   // empty default each test (the scheduler now throws on a failed update).
   vi.mocked(mockStore.getMocks).mockReturnValue([]);
+  vi.mocked(mockStore.getAllMocks).mockReturnValue([]);
 
   vi.mocked(waitUntilWindowAvailable).mockImplementation(async () => Promise.resolve());
 });
@@ -2198,5 +2201,141 @@ describe('Electron Worker Service - afterSession()', () => {
 
     expect(restoreAllMocks).not.toHaveBeenCalled();
     expect(mockStore.clear).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Electron Worker Service - electron.isMockFunction()', () => {
+  let browser: WebdriverIO.Browser;
+
+  beforeEach(async () => {
+    browser = {
+      sessionId: 'dummyId',
+      waitUntil: vi.fn().mockImplementation(async (condition) => {
+        await condition();
+      }),
+      execute: vi.fn().mockImplementation((fn) => (typeof fn === 'function' ? fn() : undefined)),
+      url: vi.fn().mockResolvedValue(undefined),
+      getWindowHandles: vi.fn().mockResolvedValue(['dummy']),
+      switchToWindow: vi.fn(),
+      getPuppeteer: vi.fn(),
+      overwriteCommand: vi.fn(),
+      electron: {},
+    } as unknown as WebdriverIO.Browser;
+  });
+
+  it('should check API function and class mock paths in native mode', async () => {
+    instance = new ElectronWorkerService({}, {});
+    await instance.before({}, [], browser);
+
+    const apiMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const ctorMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const methodMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) =>
+      owner === browser
+        ? [
+            ['electron.app.getName', apiMock],
+            ['electron.Tray.__constructor', ctorMock],
+            ['electron.Tray.setTitle', methodMock],
+          ]
+        : [],
+    );
+
+    expect(browser.electron.isMockFunction('app.getName')).toBe(true);
+    expect(browser.electron.isMockFunction('Tray')).toBe(true);
+    expect(browser.electron.isMockFunction('Tray.setTitle')).toBe(true);
+    expect(browser.electron.isMockFunction('app')).toBe(false);
+    expect(browser.electron.isMockFunction('app.getVersion')).toBe(false);
+    expect(browser.electron.isMockFunction('BrowserWindow')).toBe(false);
+    expect(commands.isMockFunction).not.toHaveBeenCalled();
+  });
+
+  it('should delegate non-string values to base isMockFunction in native mode', async () => {
+    instance = new ElectronWorkerService({}, {});
+    await instance.before({}, [], browser);
+
+    const candidate = () => {};
+    vi.mocked(commands.isMockFunction).mockReturnValueOnce(true);
+
+    expect(browser.electron.isMockFunction(candidate)).toBe(true);
+    expect(commands.isMockFunction).toHaveBeenCalledWith(candidate);
+  });
+
+  it('should check IPC channel paths and delegate values in browser mode', async () => {
+    instance = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+    await instance.before({}, [], browser);
+
+    const channelMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) =>
+      owner === browser ? [['electron.get-user', channelMock]] : [],
+    );
+
+    expect(browser.electron.isMockFunction('get-user')).toBe(true);
+    expect(browser.electron.isMockFunction('other-channel')).toBe(false);
+
+    vi.mocked(commands.isMockFunction).mockReturnValueOnce(true);
+    expect(browser.electron.isMockFunction(channelMock)).toBe(true);
+    expect(commands.isMockFunction).toHaveBeenCalledWith(channelMock);
+  });
+
+  it('should scope string checks to each instance and aggregate on the root in multiremote', async () => {
+    const createInstance = (sessionId: string) =>
+      ({
+        sessionId,
+        isMultiremote: false,
+        waitUntil: vi.fn().mockImplementation(async (condition) => {
+          await condition();
+        }),
+        execute: vi.fn().mockImplementation((fn) => (typeof fn === 'function' ? fn() : undefined)),
+        getWindowHandles: vi.fn().mockResolvedValue(['dummy']),
+        switchToWindow: vi.fn(),
+        getPuppeteer: vi.fn(),
+        overwriteCommand: vi.fn(),
+        electron: {},
+      }) as unknown as WebdriverIO.Browser;
+
+    const browserA = createInstance('session-a');
+    const browserB = createInstance('session-b');
+    const root = {
+      isMultiremote: true,
+      instances: ['browserA', 'browserB'],
+      getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+      execute: vi.fn(),
+      overwriteCommand: vi.fn(),
+      electron: {},
+    } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+    instance = new ElectronWorkerService({}, {});
+    await instance.before(
+      {
+        browserA: { capabilities: { 'wdio:electronServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:electronServiceOptions': {} } },
+      } as unknown as WebdriverIO.Capabilities,
+      [],
+      root,
+    );
+
+    const mockA = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockB = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+      if (owner === browserA) {
+        return [['electron.app.getName', mockA]];
+      }
+      if (owner === browserB) {
+        return [['electron.Tray.__constructor', mockB]];
+      }
+      return [];
+    });
+    vi.mocked(mockStore.getAllMocks).mockReturnValue([
+      ['electron.app.getName', mockA],
+      ['electron.Tray.__constructor', mockB],
+    ]);
+
+    expect(browserA.electron.isMockFunction('app.getName')).toBe(true);
+    expect(browserA.electron.isMockFunction('Tray')).toBe(false);
+    expect(browserB.electron.isMockFunction('app.getName')).toBe(false);
+    expect(browserB.electron.isMockFunction('Tray')).toBe(true);
+    expect(root.electron.isMockFunction('app.getName')).toBe(true);
+    expect(root.electron.isMockFunction('Tray')).toBe(true);
+    expect(root.electron.isMockFunction('dialog.showOpenDialog')).toBe(false);
   });
 });

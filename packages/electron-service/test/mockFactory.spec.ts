@@ -2,6 +2,7 @@ import type { ElectronFunctionMock } from '@wdio/native-types';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { buildMockMethods, restoreElectronFunctionality } from '../src/mockFactory.js';
+import mockStore from '../src/mockStore.js';
 
 let mockFn: Mock;
 let mockExecute: Mock;
@@ -21,6 +22,7 @@ vi.doMock('@wdio/native-spy', () => ({
 }));
 
 beforeEach(() => {
+  mockStore.clear();
   mockFn = vi.fn();
   mockExecute = vi.fn();
   globalThis.browser = {
@@ -116,10 +118,12 @@ describe('buildMockMethods() when the app call fails', () => {
   it.each(['mockClear', 'mockReset', 'mockRestore'] as const)(
     'should leave the outer mock alone when %s fails',
     async (op) => {
+      mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock);
       await expect(mock[op]()).rejects.toMatchObject({ message: 'WebSocket is not connected' });
 
       expect(outerMock.mockClear).not.toHaveBeenCalled();
       expect(outerMock.mockReset).not.toHaveBeenCalled();
+      expect(mockStore.getMocks(globalThis.browser)).toHaveLength(1);
       expect(mockExecute).toHaveBeenCalledOnce();
     },
   );
@@ -212,6 +216,17 @@ describe('buildMockMethods() with prototype accessor', () => {
     await mock.mockRestore();
 
     expect(trayPrototype.setTitle).toBe(originalFn);
+  });
+
+  it('should remove the mock from mockStore on mockRestore', async () => {
+    mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.Tray.setTitle' } as ElectronFunctionMock);
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+      fn({ Tray: { prototype: {} } }, ...args),
+    );
+
+    await mock.mockRestore();
+
+    expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
   });
 
   it('should delete the prototype method if __protoOriginals has no entry on mockRestore', async () => {
