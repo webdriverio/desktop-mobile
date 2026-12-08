@@ -217,9 +217,9 @@ Calls `mockRestore()` before each test to remove the matching mocks and restore 
 Type: `boolean | string`
 Default: `false`
 
-For all three options, `false` disables the operation. `true` and `''` apply it to every mock. Any other string matches the beginning of the native API name or IPC channel, just like the corresponding bulk command. For example, `clearMocks: 'dialog.'` clears native `dialog` method mocks, and `resetMocks: 'files:'` resets browser-mode channels such as `files:open`.
+`true` or `''` applies the option to every mock, and `false` turns it off. Any other string is a prefix, matched as in `clearAllMocks(prefix)`: `clearMocks: 'dialog.'` clears the native `dialog` method mocks, and `resetMocks: 'files:'` resets browser-mode channels such as `files:open`.
 
-**Multiremote:** set an option in `wdio:electronServiceOptions` to override it for that instance. Other instances inherit the service setting, which also applies to mocks created on the multiremote root.
+**Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks. Mocks created on the multiremote root use the service-level setting.
 
 ### `cdpBridgeTimeout`:
 

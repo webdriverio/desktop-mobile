@@ -207,7 +207,7 @@ if (envContext.isMultiremote) {
           ...(envContext.isScript ? { appEntryPoint } : { appBinaryPath }),
           appArgs: ['--foo', '--bar=baz', '--browser=B'],
           apparmorAutoInstall: 'sudo',
-          // browserA restores only app.getName mocks and browserB restores none, so a test can check each instance applies its own option.
+          // browserA restores only app.getName mocks and browserB none, so a test can check each instance uses its own option.
           restoreMocks: false,
           mainProcessLogLevel: 'info',
         },
