@@ -5,11 +5,11 @@ use axum::Json;
 use tauri::Runtime;
 
 use crate::server::handlers::element::{
-  new_found_elements_prefix, store_found_element, store_found_elements, FindElementRequest,
+  find_and_store_element, new_found_elements_prefix, store_found_elements, FindElementRequest,
 };
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
-use crate::webdriver::element::{ElementRef, ELEMENT_KEY, SHADOW_KEY};
+use crate::webdriver::element::{ELEMENT_KEY, SHADOW_KEY};
 use crate::webdriver::locator::LocatorStrategy;
 
 /// GET `/session/{session_id}/element/{element_id}/shadow` - Get shadow root
@@ -28,15 +28,15 @@ pub async fn get_shadow_root<R: Runtime + 'static>(
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
-  let shadow_ref = ElementRef::new();
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.get_element_shadow_root(&element_js_var, &shadow_ref.js_ref).await?;
-
-  if !found {
-    return Err(WebDriverErrorResponse::no_such_shadow_root());
-  }
-
-  let shadow = store_found_element(&state.sessions, &session_id, shadow_ref, SHADOW_KEY).await?;
+  let shadow = find_and_store_element(
+    &state.sessions,
+    &session_id,
+    SHADOW_KEY,
+    WebDriverErrorResponse::no_such_shadow_root,
+    |js_var| async move { executor.get_element_shadow_root(&element_js_var, &js_var).await },
+  )
+  .await?;
   Ok(WebDriverResponse::success(shadow))
 }
 
@@ -66,19 +66,20 @@ pub async fn find_element_in_shadow<R: Runtime + 'static>(
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
-  let element_ref = ElementRef::new();
   // Use the locator method that generates expressions expecting `shadow` to be defined
   let strategy_js = strategy.to_selector_js_single_from_shadow(&request.value);
 
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found =
-    executor.find_element_from_shadow(&shadow_js_var, &strategy_js, &element_ref.js_ref).await?;
-
-  if !found {
-    return Err(WebDriverErrorResponse::no_such_element());
-  }
-
-  let element = store_found_element(&state.sessions, &session_id, element_ref, ELEMENT_KEY).await?;
+  let element = find_and_store_element(
+    &state.sessions,
+    &session_id,
+    ELEMENT_KEY,
+    WebDriverErrorResponse::no_such_element,
+    |js_var| async move {
+      executor.find_element_from_shadow(&shadow_js_var, &strategy_js, &js_var).await
+    },
+  )
+  .await?;
   Ok(WebDriverResponse::success(element))
 }
 
