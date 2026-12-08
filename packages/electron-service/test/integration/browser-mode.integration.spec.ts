@@ -535,10 +535,10 @@ describe('browser mode — multiremote mocks', () => {
 
     await service.beforeTest();
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(resetScript('file:get'));
-    expect(instance('browserA').execute).not.toHaveBeenCalledWith(resetScript('user:get'));
-    expect(instance('browserB').execute).toHaveBeenCalledWith(resetScript('user:get'));
-    expect(instance('browserB').execute).not.toHaveBeenCalledWith(resetScript('file:get'));
+    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('file:get'));
+    expect(instance('browserA').execute).not.toHaveBeenCalledWith(unregistrationScript('user:get'));
+    expect(instance('browserB').execute).toHaveBeenCalledWith(unregistrationScript('user:get'));
+    expect(instance('browserB').execute).not.toHaveBeenCalledWith(unregistrationScript('file:get'));
   });
 
   it('should restore every instance before each test when the service sets restoreMocks', async () => {
