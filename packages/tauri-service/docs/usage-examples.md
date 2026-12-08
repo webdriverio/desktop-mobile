@@ -363,14 +363,13 @@ export const config = {
 Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
 
 ```typescript
-import { cleanupWdioSession, startWdioSession } from '@wdio/tauri-service';
+import { cleanupWdioSession, createTauriCapabilities, startWdioSession } from '@wdio/tauri-service';
 
-const browser = await startWdioSession({
-  browserName: 'tauri',
-  'tauri:options': {
-    application: './src-tauri/target/debug/my-app',
-  },
+const capabilities = createTauriCapabilities({
+  appBinaryPath: './src-tauri/target/debug/my-app',
 });
+
+const browser = await startWdioSession(capabilities);
 
 const heading = await browser.$('h1');
 console.log(await heading.getText());

@@ -256,14 +256,13 @@ describe('Multiremote', () => {
 Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
 
 ```typescript
-import { cleanupWdioSession, startWdioSession } from '@wdio/dioxus-service';
+import { cleanupWdioSession, createDioxusCapabilities, startWdioSession } from '@wdio/dioxus-service';
 
-const browser = await startWdioSession({
-  browserName: 'dioxus',
-  'dioxus:options': {
-    application: './target/debug/my_app',
-  },
+const capabilities = createDioxusCapabilities({
+  appBinaryPath: './target/debug/my_app',
 });
+
+const browser = await startWdioSession(capabilities);
 
 const heading = await browser.$('h1');
 console.log(await heading.getText());

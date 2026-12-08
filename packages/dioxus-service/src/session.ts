@@ -11,7 +11,7 @@ import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
 import DioxusLaunchService from './launcher.js';
 import DioxusWorkerService from './service.js';
-import type { DioxusCapabilities, DioxusDriverProvider, DioxusServiceGlobalOptions } from './types.js';
+import type { DioxusCapabilities, DioxusServiceGlobalOptions, DioxusServiceOptions } from './types.js';
 
 const log = createLogger('dioxus-service', 'session');
 
@@ -148,32 +148,39 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   }
 }
 
+type DioxusGlobalOnlyOption =
+  | 'dioxusDriverPath'
+  | 'dioxusDriverPort'
+  | 'autoInstallDioxusDriver'
+  | 'autoDownloadEdgeDriver';
+
 /**
- * Build a minimal DioxusCapabilities object for standalone use.
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
+ *
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
 export function createDioxusCapabilities(
-  appBinaryPath: string,
-  options: {
-    appArgs?: string[];
-    driverProvider?: DioxusDriverProvider;
-    embeddedPort?: number;
-    captureBackendLogs?: boolean;
-    captureFrontendLogs?: boolean;
-  } = {},
+  options: Omit<DioxusServiceOptions, DioxusGlobalOnlyOption>,
 ): DioxusCapabilities {
-  return {
+  if (options.mode !== 'browser' && !options.appBinaryPath) {
+    throw new Error('appBinaryPath is required for native-mode Dioxus standalone sessions');
+  }
+
+  const capability: DioxusCapabilities = {
     browserName: 'dioxus',
-    'dioxus:options': {
-      application: appBinaryPath,
-      args: options.appArgs ?? [],
-    },
     'wdio:dioxusServiceOptions': {
-      appBinaryPath,
-      appArgs: options.appArgs ?? [],
-      driverProvider: options.driverProvider,
-      embeddedPort: options.embeddedPort,
-      captureBackendLogs: options.captureBackendLogs,
-      captureFrontendLogs: options.captureFrontendLogs,
+      ...options,
+      ...(options.appArgs !== undefined && { appArgs: [...options.appArgs] }),
+      ...(options.env !== undefined && { env: { ...options.env } }),
     },
   };
+
+  if (options.mode !== 'browser' && options.appBinaryPath) {
+    capability['dioxus:options'] = {
+      application: options.appBinaryPath,
+      ...(options.appArgs !== undefined && { args: [...options.appArgs] }),
+    };
+  }
+
+  return capability;
 }
