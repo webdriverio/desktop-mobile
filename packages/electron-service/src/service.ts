@@ -295,9 +295,9 @@ interface ElectronInstance {
 }
 
 const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks', 'mockRestore'],
+  ['clearMocks', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
@@ -462,13 +462,18 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     if (!this.browser) {
       return;
     }
-    const targets = await getMockOwners(this.browser);
+    const targets = (await getMockOwners(this.browser)).map((target) => ({
+      target,
+      options: this.instanceOptions(target.caps),
+    }));
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, prefixOption, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.flatMap((target) => {
-        const options = this.instanceOptions(target.caps);
-        return options[option] ? [{ ...target, prefix: options[prefixOption] }] : [];
+    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
+      const enabled = targets.flatMap(({ target, options }) => {
+        const value = options[option];
+        return value === true || typeof value === 'string'
+          ? [{ ...target, prefix: typeof value === 'string' ? value : undefined }]
+          : [];
       });
       if (enabled.length === 0) {
         continue;

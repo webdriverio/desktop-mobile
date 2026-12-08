@@ -198,30 +198,28 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls .mockClear() on all mocked APIs before each test. This will clear mock history, but not reset its implementation.
+Calls `mockClear()` before each test to clear the matching mocks' call history.
 
-Type: `boolean`
+Type: `boolean | string`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls .mockReset() on all mocked APIs before each test. This will clear mock history and reset its implementation to an empty function (will return undefined).
+Calls `mockReset()` before each test to clear the matching mocks' history and reset their implementations.
 
-Type: `boolean`
+Type: `boolean | string`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls .mockRestore() on all mocked APIs before each test. This will restore the original API function, the mock will be removed.
+Calls `mockRestore()` before each test to remove the matching mocks and restore the original functions.
 
-Type: `boolean`
+Type: `boolean | string`
 Default: `false`
 
-### `clearMocksPrefix`, `resetMocksPrefix`, `restoreMocksPrefix`
+For all three options, `false` disables the operation. `true` and `''` apply it to every mock. Any other string matches the beginning of the native API name or IPC channel, just like the corresponding bulk command. For example, `clearMocks: 'dialog.'` clears native `dialog` method mocks, and `resetMocks: 'files:'` resets browser-mode channels such as `files:open`.
 
-Each optional string limits its corresponding operation to matching mocks. For example, `clearMocks: true` with `clearMocksPrefix: 'dialog.'` clears native `dialog` API mocks and leaves `app` mocks alone. In browser mode, use the IPC channel prefix, such as `'files:'` for `'files:open'`. Omit the prefix to apply the enabled operation to all mocks.
-
-**Multiremote:** each instance applies the mock options and prefixes from its own `wdio:electronServiceOptions`. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** set an option in `wdio:electronServiceOptions` to override it for that instance. Other instances inherit the service setting, which also applies to mocks created on the multiremote root.
 
 ### `cdpBridgeTimeout`:
 

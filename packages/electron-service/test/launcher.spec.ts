@@ -194,6 +194,17 @@ afterEach(() => {
 
 describe('Electron Launch Service', () => {
   describe('onPrepare()', () => {
+    it('should reject a removed prefix before preparing an Electron capability', async () => {
+      const legacy = { restoreMocks: true, restoreMocksPrefix: 'dialog.' };
+      const message = 'restoreMocksPrefix was removed; set restoreMocks: "dialog." instead';
+      expect(() => new ElectronLaunchService(legacy, {}, {})).toThrow(message);
+      const service = new ElectronLaunchService({}, {}, {});
+      await expect(
+        service.onPrepare({}, [{ browserName: 'electron', 'wdio:electronServiceOptions': legacy }]),
+      ).rejects.toThrow(message);
+      expect(getBinaryPath).not.toHaveBeenCalled();
+    });
+
     beforeEach(() => {
       instance = new LaunchService(
         options,

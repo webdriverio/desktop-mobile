@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { NormalizedPackageJson, WdioElectronConfig } from '@wdio/native-types';
+import type { ElectronServiceOptions, NormalizedPackageJson, WdioElectronConfig } from '@wdio/native-types';
 
 import { createEnvironmentContext } from './config/envSchema.js';
 import { fileExists, safeJsonParse } from './lib/utils.js';
@@ -163,7 +163,7 @@ type ElectronCapability = {
     appBinaryPath?: string;
     appArgs: string[];
     apparmorAutoInstall?: boolean | 'sudo';
-    restoreMocks?: boolean;
+    restoreMocks?: ElectronServiceOptions['restoreMocks'];
     captureMainProcessLogs?: boolean;
     captureRendererLogs?: boolean;
     mainProcessLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
@@ -195,7 +195,7 @@ if (envContext.isMultiremote) {
           ...(envContext.isScript ? { appEntryPoint } : { appBinaryPath }),
           appArgs: ['--foo', '--bar=baz', '--browser=A'],
           apparmorAutoInstall: 'sudo',
-          restoreMocks: true,
+          restoreMocks: 'app.getName',
           mainProcessLogLevel: 'info',
         },
       },

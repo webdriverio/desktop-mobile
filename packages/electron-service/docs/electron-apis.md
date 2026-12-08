@@ -191,7 +191,7 @@ export const config = {
     [
       'electron',
       {
-        clearMocks: true, // Calls mockClear() before each test
+        clearMocks: 'dialog.', // Clears the call history of native dialog methods before each test
         resetMocks: false, // Calls mockReset() before each test
         restoreMocks: false, // Calls mockRestore() before each test
       },
@@ -199,6 +199,8 @@ export const config = {
   ],
 };
 ```
+
+String options use the same prefix as `clearAllMocks(prefix)`, `resetAllMocks(prefix)` and `restoreAllMocks(prefix)`. For example, `'dialog.'` matches `dialog.showOpenDialog` in native mode and `'files:'` matches `files:open` in browser mode. Pass `true` or `''` to include every mock.
 
 ### Mocking in Multiremote
 

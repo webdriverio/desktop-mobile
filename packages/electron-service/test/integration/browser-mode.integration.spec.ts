@@ -493,10 +493,7 @@ describe('browser mode — multiremote mocks', () => {
   });
 
   it('should apply the instance or service prefix to its own IPC channels before each test', async () => {
-    const service = await setUp(
-      { restoreMocks: true, restoreMocksPrefix: 'user:' },
-      { browserA: { restoreMocksPrefix: 'file:' }, browserB: {} },
-    );
+    const service = await setUp({ restoreMocks: 'user:' }, { browserA: { restoreMocks: 'file:' }, browserB: {} });
     for (const name of ['browserA', 'browserB']) {
       await electronOf(name).mock('user:get');
       await electronOf(name).mock('file:get');

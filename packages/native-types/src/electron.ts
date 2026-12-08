@@ -147,6 +147,10 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   emitEvent: (channel: string, ...args: unknown[]) => Promise<void>;
 }
 
+type ElectronCleanupOption = 'clearMocks' | 'resetMocks' | 'restoreMocks';
+type ElectronBaseOptions<T> = Omit<T, ElectronCleanupOption | `${ElectronCleanupOption}Prefix`> &
+  Partial<Record<ElectronCleanupOption, boolean | string>>;
+
 /**
  * Fields from BaseServiceOptions that are not consumed by the Electron service.
  * Captured here so the Omit list stays in sync with the documented surface.
@@ -162,7 +166,8 @@ type ElectronUnsupportedBaseOptions =
  * The options for the Electron Service.
  * Extends base service options with Electron-specific configuration.
  */
-export interface ElectronServiceOptions extends Omit<BaseServiceOptions, ElectronUnsupportedBaseOptions> {
+export interface ElectronServiceOptions
+  extends Omit<ElectronBaseOptions<BaseServiceOptions>, ElectronUnsupportedBaseOptions> {
   /**
    * The path to the electron entry point of the app for testing.
    */
@@ -224,7 +229,7 @@ export interface ElectronServiceOptions extends Omit<BaseServiceOptions, Electro
  */
 export interface ElectronServiceGlobalOptions
   extends Omit<
-    BaseServiceGlobalOptions,
+    ElectronBaseOptions<BaseServiceGlobalOptions>,
     'captureBackendLogs' | 'captureFrontendLogs' | 'backendLogLevel' | 'frontendLogLevel'
   > {
   /**
