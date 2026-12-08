@@ -338,7 +338,6 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
             const cls = electron[className as keyof typeof electron] as unknown as
               | { prototype: Record<string, () => unknown> }
               | undefined;
-            // A class that doesn't exist has nothing to restore.
             if (!cls) {
               return undefined;
             }
@@ -372,8 +371,10 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         { internal: true },
       );
     }
-    if (result?.startsWith('ERROR: ')) {
-      throw new Error(`Failed to restore ${storeKey}: ${result.slice('ERROR: '.length)}`);
+    // On the multiremote root, each instance returns its own result.
+    const error = [result].flat().find((r) => typeof r === 'string' && r.startsWith('ERROR: '));
+    if (error) {
+      throw new Error(`Failed to restore ${storeKey}: ${error.slice('ERROR: '.length)}`);
     }
     outerMockClear();
     mockStore.deleteMock(browserToUse, storeKey);
