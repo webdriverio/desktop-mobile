@@ -669,7 +669,7 @@ describe('createElectronBrowserModeMock()', () => {
 
     expect(mock.mock.calls).toStrictEqual([['alice']]);
     expect(mock.getMockName()).toBe('electron.get-user');
-    // Registration, update and the failed op: nothing else may call the page.
+    // One call each for registration, update and the failed op.
     expect(mockBrowser.execute).toHaveBeenCalledTimes(3);
   });
 
