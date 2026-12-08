@@ -659,22 +659,19 @@ describe('createElectronBrowserModeMock()', () => {
     expect(mockBrowser.execute).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['mockClear', 'mockReset', 'mockRestore'] as const)(
-    'should keep the outer calls when %s fails in the page',
-    async (op) => {
-      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
-      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
-      await mock.update();
-      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+  it.each(['mockClear', 'mockReset'] as const)('should keep the outer calls when %s fails in the page', async (op) => {
+    const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+    mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+    await mock.update();
+    mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
 
-      await expect(mock[op]()).rejects.toMatchObject({ message: 'page closed' });
+    await expect(mock[op]()).rejects.toMatchObject({ message: 'page closed' });
 
-      expect(mock.mock.calls).toStrictEqual([['alice']]);
-      expect(mock.getMockName()).toBe('electron.get-user');
-      // Registration, update and the failed op: nothing else may call the page.
-      expect(mockBrowser.execute).toHaveBeenCalledTimes(3);
-    },
-  );
+    expect(mock.mock.calls).toStrictEqual([['alice']]);
+    expect(mock.getMockName()).toBe('electron.get-user');
+    // One call each for registration, update and the failed op.
+    expect(mockBrowser.execute).toHaveBeenCalledTimes(3);
+  });
 
   describe('update()', () => {
     it('should populate mock.calls from browser-side call data', async () => {
@@ -820,14 +817,28 @@ describe('createElectronBrowserModeMock()', () => {
   });
 
   describe('mockRestore()', () => {
-    it('should keep the mock in the store — channel must remain registered for restoreMocks: true to be safe across tests', async () => {
+    it('should unregister the channel in the page and remove the mock from the store', async () => {
       const browser = mockBrowser as unknown as WebdriverIO.Browser;
       const mock = await createElectronBrowserModeMock('my-channel', browser);
       mockStore.setMock(browser, mock);
+      mockBrowser.execute.mockClear();
 
       await mock.mockRestore();
 
-      expect(mockStore.getMock(browser, 'electron.my-channel')).toBe(mock);
+      expect(mockBrowser.execute).toHaveBeenCalledOnce();
+      expect(mockBrowser.execute.mock.calls[0][0]).toContain('delete window.__wdio_mocks__["my-channel"]');
+      expect(mockStore.getMocks(browser)).toEqual([]);
+    });
+
+    it('should still remove the mock from the store when the page call fails', async () => {
+      const browser = mockBrowser as unknown as WebdriverIO.Browser;
+      const mock = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, mock);
+      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+
+      expect(mockStore.getMocks(browser)).toEqual([]);
     });
 
     it('should clear the outer mock call history on restore', async () => {
