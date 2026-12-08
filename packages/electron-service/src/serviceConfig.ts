@@ -97,18 +97,6 @@ export abstract class ServiceConfig {
     return this.#cdpOptions;
   }
 
-  protected get clearMocks() {
-    return this.#globalOptions.clearMocks ?? false;
-  }
-
-  protected get resetMocks() {
-    return this.#globalOptions.resetMocks ?? false;
-  }
-
-  protected get restoreMocks() {
-    return this.#globalOptions.restoreMocks ?? false;
-  }
-
   /**
    * Get the user data directory path extracted from capabilities.
    * This is used for Windows deeplink testing to ensure the deeplink

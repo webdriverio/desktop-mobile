@@ -4,15 +4,6 @@ import { SevereServiceError } from 'webdriverio';
 import { ServiceConfig } from '../src/serviceConfig.js';
 
 class MockServiceConfig extends ServiceConfig {
-  get clearMocks() {
-    return super.clearMocks;
-  }
-  get resetMocks() {
-    return super.resetMocks;
-  }
-  get restoreMocks() {
-    return super.restoreMocks;
-  }
   get cdpOptions() {
     return super.cdpOptions;
   }
@@ -41,15 +32,6 @@ describe('ServiceConfig', () => {
         expect(() => config.instanceOptions({ 'wdio:electronServiceOptions': legacy })).toThrow(error);
       },
     );
-
-    it.each([
-      ['clearMocks', false],
-      ['resetMocks', false],
-      ['restoreMocks', false],
-    ] as const)('should set the default value - %s', (option, expected) => {
-      const config = new MockServiceConfig({}, {});
-      expect(config[option]).toBe(expected);
-    });
 
     it.each([
       ['cdpBridgeTimeout', 'timeout', 10],
