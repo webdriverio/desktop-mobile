@@ -75,7 +75,7 @@ describe('restoreElectronFunctionality()', () => {
     expect(result).toBe('SUCCESS');
   });
 
-  it('should return the in-app error rather than reject, so a mock of a missing API still restores', async () => {
+  it('should return an in-app error for mockRestore to report', async () => {
     const electron = {
       get app(): never {
         throw new Error('app is gone');

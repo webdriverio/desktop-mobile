@@ -321,10 +321,10 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     return mock;
   };
 
-  let isRemoved = false;
+  let ownsApi = true;
   mock.mockRestore = async () => {
-    // A newer mock of the same API may be installed by now.
-    if (isRemoved) {
+    // Restoring goes by API path, so only the mock that owns the API may do it.
+    if (!ownsApi) {
       return mock;
     }
     // Internal commands don't throw, so the scripts return their errors.
@@ -378,7 +378,7 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     }
     outerMockClear();
     mockStore.deleteMock(browserToUse, storeKey);
-    isRemoved = true;
+    ownsApi = false;
     return mock;
   };
 
