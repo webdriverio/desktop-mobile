@@ -51,6 +51,10 @@ export type BrowserPreloadOnceVersionSnapshot = WeakMap<object, Map<string, numb
 
 interface PreloadSession {
   sessionToken: string;
+  /** Monotonic per-session epoch counter so unregistering and recreating a mock never reuses a prior epoch. */
+  nextOnceEpoch: number;
+  /** Monotonic per-session version counter so concurrent `*Once` queue updates across lifecycles never collide. */
+  nextOnceQueueVersion: number;
   mocks: Map<string, TrackedPreloadMockEntry>;
   mocksPreloadId?: string;
   /** Preload IDs whose removal failed so subsequent syncs retry removing them instead of leaking them. */
@@ -63,8 +67,8 @@ interface PreloadSession {
 let sessionTokenSeq = 0;
 const sessions = new WeakMap<object, PreloadSession>();
 
-function makeOnceStorageKey(sessionToken: string, name: string): string {
-  return `__wdio_once__:${sessionToken}:${name}`;
+function makeOnceStorageKey(sessionToken: string, name: string, epoch: number): string {
+  return `__wdio_once__:${sessionToken}:${name}:${epoch}`;
 }
 
 function buildOnceHookAttachSnippet(mockName: string, storageKey: string, epoch: number): string {
@@ -72,11 +76,15 @@ function buildOnceHookAttachSnippet(mockName: string, storageKey: string, epoch:
   const nameJson = JSON.stringify(mockName);
   const epochPrefixJson = JSON.stringify(`${epoch}:`);
   return [
+    `var _epochs = window.__wdio_once_epochs__ || (window.__wdio_once_epochs__ = Object.create(null));`,
+    `var _curEpoch = _epochs[${nameJson}] || 0;`,
     `var _m = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}];`,
-    `if (_m && typeof _m.__wdioSetOnceConsumedHook === 'function') {`,
+    `var _attached = false;`,
+    `if (_curEpoch <= ${epoch} && _m && typeof _m.__wdioSetOnceConsumedHook === 'function') {`,
+    `  _epochs[${nameJson}] = ${epoch};`,
     `  _m.__wdioSetOnceConsumedHook(function() {`,
     `    try {`,
-    `      if (!window.sessionStorage) { return; }`,
+    `      if (!window.sessionStorage || (window.__wdio_once_epochs__ && window.__wdio_once_epochs__[${nameJson}] > ${epoch})) { return; }`,
     `      var _cur = window.sessionStorage.getItem(${keyJson});`,
     `      var _cnt = 0;`,
     `      if (_cur && _cur.indexOf(${epochPrefixJson}) === 0) {`,
@@ -86,6 +94,7 @@ function buildOnceHookAttachSnippet(mockName: string, storageKey: string, epoch:
     `      window.sessionStorage.setItem(${keyJson}, ${epochPrefixJson} + (_cnt + 1));`,
     `    } catch (_e) {}`,
     `  });`,
+    `  _attached = true;`,
     `}`,
   ].join('\n');
 }
@@ -146,6 +155,8 @@ export async function registerBrowserIpcPreload(
     await browser.scriptAddPreloadScript({ functionDeclaration: `() => {\n${injectionScript}\n}` });
     sessions.set(browser, {
       sessionToken: `${Date.now().toString(36)}_${++sessionTokenSeq}`,
+      nextOnceEpoch: 0,
+      nextOnceQueueVersion: 0,
       mocks: new Map(),
       stalePreloadIds: new Set(),
       syncChain: Promise.resolve(),
@@ -351,13 +362,12 @@ export async function syncBrowserPreloadMockRegister(
   }
   await Promise.all(
     targets.map(({ browser: targetBrowser, session }) => {
-      const prev = session.mocks.get(name);
-      const nextEpoch = (prev?.onceEpoch ?? 0) + 1;
-      const nextQueueVersion = (prev?.onceQueueVersion ?? 0) + 1;
+      const nextEpoch = ++session.nextOnceEpoch;
+      const nextQueueVersion = ++session.nextOnceQueueVersion;
       session.mocks.set(name, {
         registrationScript,
         mockName: name,
-        onceStorageKey: makeOnceStorageKey(session.sessionToken, name),
+        onceStorageKey: makeOnceStorageKey(session.sessionToken, name, nextEpoch),
         onceEpoch: nextEpoch,
         oncePrunedCount: 0,
         onceHookAttached: false,
@@ -398,9 +408,10 @@ export async function syncBrowserPreloadMockConfig(
       let attachHookPromise: Promise<unknown> | undefined;
       if (kind === 'once') {
         entry.onceConfigScripts.push(configScript);
-        entry.onceQueueVersion += 1;
-        if (!entry.onceHookAttached && typeof targetBrowser.execute === 'function') {
+        entry.onceQueueVersion = ++session.nextOnceQueueVersion;
+        if (typeof targetBrowser.execute === 'function') {
           const attachedEpoch = entry.onceEpoch;
+          const prunedAtInstall = entry.oncePrunedCount;
           const keyJson = JSON.stringify(entry.onceStorageKey);
           const nameJson = JSON.stringify(entry.mockName);
           const epochPrefixJson = JSON.stringify(`${attachedEpoch}:`);
@@ -408,23 +419,32 @@ export async function syncBrowserPreloadMockConfig(
           const hookSnippet = buildOnceHookAttachSnippet(entry.mockName, entry.onceStorageKey, attachedEpoch);
           const installScript =
             `return (function() {\n` +
+            `  var _epochs0 = window.__wdio_once_epochs__ || (window.__wdio_once_epochs__ = Object.create(null));\n` +
+            `  if ((_epochs0[${nameJson}] || 0) > ${attachedEpoch}) { return false; }\n` +
             `  var _ok = false;\n` +
             `  try {\n` +
             `    if (window.sessionStorage) {\n` +
             `      var _cur = window.sessionStorage.getItem(${keyJson});\n` +
-            `      if (!_cur || _cur.indexOf(${epochPrefixJson}) !== 0) {\n` +
-            `        var _m0 = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}];\n` +
-            `        var _already = 0;\n` +
-            `        if (_m0 && typeof _m0.__wdioPendingOnceCount === 'number' && _m0.__wdioPendingOnceCount < ${expectedPending}) {\n` +
-            `          _already = ${expectedPending} - _m0.__wdioPendingOnceCount;\n` +
-            `        }\n` +
-            `        window.sessionStorage.setItem(${keyJson}, ${epochPrefixJson} + _already);\n` +
+            `      var _existing = 0;\n` +
+            `      var _hasEpoch = false;\n` +
+            `      if (_cur && _cur.indexOf(${epochPrefixJson}) === 0) {\n` +
+            `        var _parsed = parseInt(_cur.slice(${epochPrefixJson}.length), 10);\n` +
+            `        if (!isNaN(_parsed) && _parsed >= 0) { _existing = _parsed; _hasEpoch = true; }\n` +
+            `      }\n` +
+            `      var _m0 = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}];\n` +
+            `      var _minConsumed = ${prunedAtInstall};\n` +
+            `      if (_m0 && typeof _m0.__wdioPendingOnceCount === 'number' && _m0.__wdioPendingOnceCount < ${expectedPending}) {\n` +
+            `        _minConsumed += ${expectedPending} - _m0.__wdioPendingOnceCount;\n` +
+            `      }\n` +
+            `      var _nextVal = _minConsumed > _existing ? _minConsumed : _existing;\n` +
+            `      if (!_hasEpoch || _nextVal !== _existing) {\n` +
+            `        window.sessionStorage.setItem(${keyJson}, ${epochPrefixJson} + _nextVal);\n` +
             `      }\n` +
             `      _ok = true;\n` +
             `    }\n` +
             `  } catch (_e) {}\n` +
             `${hookSnippet}\n` +
-            `  return _ok && !!(_m && typeof _m.__wdioSetOnceConsumedHook === 'function');\n` +
+            `  return _ok && _attached;\n` +
             `})();`;
           attachHookPromise = (targetBrowser.execute as (script: string) => Promise<unknown>)(installScript)
             .then((installed) => {
@@ -467,21 +487,24 @@ export async function syncBrowserPreloadMockReset(browser: BidiPreloadBrowser, n
       if (!entry) {
         return;
       }
-      const hadOnceHook = entry.onceHookAttached;
+      const hadOnceState = entry.onceHookAttached || entry.onceConfigScripts.length > 0 || entry.oncePrunedCount > 0;
+      const oldEpoch = entry.onceEpoch;
       const storageKey = entry.onceStorageKey;
+      const newEpoch = ++session.nextOnceEpoch;
       entry.defaultImplScript = undefined;
       entry.defaultValueScript = undefined;
       entry.onceConfigScripts = [];
-      entry.onceEpoch += 1;
+      entry.onceEpoch = newEpoch;
+      entry.onceStorageKey = makeOnceStorageKey(session.sessionToken, name, newEpoch);
       entry.oncePrunedCount = 0;
       entry.onceHookAttached = false;
-      entry.onceQueueVersion += 1;
+      entry.onceQueueVersion = ++session.nextOnceQueueVersion;
       let cleanupPromise: Promise<unknown> | undefined;
-      if (hadOnceHook && typeof targetBrowser.execute === 'function') {
+      if (hadOnceState && typeof targetBrowser.execute === 'function') {
         const keyJson = JSON.stringify(storageKey);
         const nameJson = JSON.stringify(name);
         cleanupPromise = (targetBrowser.execute as (script: string) => Promise<unknown>)(
-          `(function() { try { if (window.sessionStorage) { window.sessionStorage.removeItem(${keyJson}); } } catch (_e) {} var _m = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}]; if (_m && typeof _m.__wdioSetOnceConsumedHook === 'function') { _m.__wdioSetOnceConsumedHook(null); } })();`,
+          `(function() { try { if (window.sessionStorage) { window.sessionStorage.removeItem(${keyJson}); } } catch (_e) {} var _ep = window.__wdio_once_epochs__; if (!_ep || (_ep[${nameJson}] || 0) <= ${oldEpoch}) { var _m = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}]; if (_m && typeof _m.__wdioSetOnceConsumedHook === 'function') { _m.__wdioSetOnceConsumedHook(null); } } })();`,
         ).catch(() => {});
       }
       await Promise.all([enqueueSync(targetBrowser, session), cleanupPromise]);
@@ -499,12 +522,26 @@ export async function syncBrowserPreloadMockUnregister(browser: BidiPreloadBrows
     return;
   }
   await Promise.all(
-    targets.map(({ browser: targetBrowser, session }) => {
+    targets.map(async ({ browser: targetBrowser, session }) => {
+      const existing = session.mocks.get(name);
       const removed = session.mocks.delete(name);
       if (!removed && session.stalePreloadIds.size === 0) {
-        return Promise.resolve();
+        return;
       }
-      return enqueueSync(targetBrowser, session);
+      let cleanupPromise: Promise<unknown> | undefined;
+      if (
+        existing &&
+        (existing.onceHookAttached || existing.onceConfigScripts.length > 0 || existing.oncePrunedCount > 0) &&
+        typeof targetBrowser.execute === 'function'
+      ) {
+        const keyJson = JSON.stringify(existing.onceStorageKey);
+        const nameJson = JSON.stringify(name);
+        const oldEpoch = existing.onceEpoch;
+        cleanupPromise = (targetBrowser.execute as (script: string) => Promise<unknown>)(
+          `(function() { try { if (window.sessionStorage) { window.sessionStorage.removeItem(${keyJson}); } } catch (_e) {} var _ep = window.__wdio_once_epochs__; if (!_ep || (_ep[${nameJson}] || 0) <= ${oldEpoch}) { var _m = window.__wdio_mocks__ && window.__wdio_mocks__[${nameJson}]; if (_m && typeof _m.__wdioSetOnceConsumedHook === 'function') { _m.__wdioSetOnceConsumedHook(null); } } })();`,
+        ).catch(() => {});
+      }
+      await Promise.all([enqueueSync(targetBrowser, session), cleanupPromise]);
     }),
   );
 }

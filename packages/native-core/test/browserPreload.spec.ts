@@ -641,7 +641,9 @@ describe('browserPreload', () => {
 
       // Snapshot before re-registering must not prune a newly registered mock's *Once entry.
       const staleSnapshot = snapshotBrowserPreloadOnceVersions(browser);
+      realm.runInWindow(`(${regScript})();`);
       await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${once1})();`);
       await syncBrowserPreloadMockConfig(browser, 'cmd', once1, 'once');
       const callsAfterReReg = browser.scriptAddPreloadScript.mock.calls.length;
       await syncBrowserPreloadMockPruneOnce(browser, { cmd: 0 }, staleSnapshot);
@@ -653,6 +655,176 @@ describe('browserPreload', () => {
       realm.runInWindow(`(${basePreload})();`);
       realm.runInWindow(`(${mocksPreload})();`);
       expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('a');
+    });
+
+    it('preserves new *Once responses when a mock is unregistered and recreated even if stale sessionStorage remains', async () => {
+      const storage = createFakeStorage();
+      let realm = createWindowRealm(storage);
+      const browser = makeFakeBrowser({ isBidi: true });
+      browser.execute.mockImplementation(async (script: string) => realm.runInWindow(script));
+
+      const baseInjection = `(function() {\n${WDIO_MOCK_SETUP_SCRIPT}\n})();`;
+      await registerBrowserIpcPreload(browser, baseInjection);
+      realm.runInWindow(baseInjection);
+
+      const regScript = `() => { window.__wdio_mocks__['cmd'] = window.__wdio_spy__.fn().mockName('cmd'); }`;
+      const defaultScript = `() => { window.__wdio_mocks__['cmd'].mockReturnValue('default'); }`;
+      const once1 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('first-lifecycle'); }`;
+      const once2 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('second-lifecycle'); }`;
+
+      realm.runInWindow(`(${regScript})();`);
+      await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${defaultScript})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', defaultScript, 'value');
+      realm.runInWindow(`(${once1})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once1, 'once');
+
+      // Consume the one-time response in lifecycle 1 (persists epoch counter in sessionStorage).
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('first-lifecycle');
+
+      // Unregister while execute() fails so the stale sessionStorage entry stays intact.
+      browser.execute.mockRejectedValueOnce(new Error('page navigating during restore'));
+      await syncBrowserPreloadMockUnregister(browser, 'cmd');
+
+      // Recreate the same mock name and configure a new one-time response.
+      browser.execute.mockImplementation(async (script: string) => realm.runInWindow(script));
+      realm.runInWindow(`(${regScript})();`);
+      await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${defaultScript})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', defaultScript, 'value');
+      realm.runInWindow(`(${once2})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once2, 'once');
+
+      // Navigate to a fresh page: the new lifecycle must get a fresh epoch and replay 'second-lifecycle'.
+      realm = createWindowRealm(storage);
+      const [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('second-lifecycle');
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
+
+      // A subsequent page-initiated navigation must not replay the now-consumed 'second-lifecycle'.
+      realm = createWindowRealm(storage);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
+    });
+
+    it('re-attaches the consumption hook when a new *Once response is configured on a later page after prior *Once entries were pruned', async () => {
+      const storage = createFakeStorage();
+      let realm = createWindowRealm(storage);
+      const browser = makeFakeBrowser({ isBidi: true });
+      browser.execute.mockImplementation(async (script: string) => realm.runInWindow(script));
+
+      const baseInjection = `(function() {\n${WDIO_MOCK_SETUP_SCRIPT}\n})();`;
+      await registerBrowserIpcPreload(browser, baseInjection);
+      realm.runInWindow(baseInjection);
+
+      const regScript = `() => { window.__wdio_mocks__['cmd'] = window.__wdio_spy__.fn().mockName('cmd'); }`;
+      const defaultScript = `() => { window.__wdio_mocks__['cmd'].mockReturnValue('default'); }`;
+      const once1 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('page1-once'); }`;
+      const once2 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('page2-once'); }`;
+
+      // Page 1: configure and consume once1, then navigate via browser.url() (prunes onceConfigScripts to []).
+      realm.runInWindow(`(${regScript})();`);
+      await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${defaultScript})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', defaultScript, 'value');
+      realm.runInWindow(`(${once1})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once1, 'once');
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('page1-once');
+
+      await prepareBrowserPreloadForNavigation(browser);
+      realm = createWindowRealm(storage);
+      let [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+
+      // Page 2: configure and consume once2, then navigate via an in-page link (no prepareBrowserPreloadForNavigation).
+      realm.runInWindow(`(${once2})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once2, 'once');
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('page2-once');
+
+      // Page 3: once2 must NOT replay after in-page navigation.
+      realm = createWindowRealm(storage);
+      [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
+    });
+
+    it('tracks additional *Once responses after an unpruned in-page navigation and ignores stale out-of-order cleanup/install scripts', async () => {
+      const storage = createFakeStorage();
+      let realm = createWindowRealm(storage);
+      const browser = makeFakeBrowser({ isBidi: true });
+      const deferredScripts: Array<{ script: string; resolve: () => void }> = [];
+
+      const baseInjection = `(function() {\n${WDIO_MOCK_SETUP_SCRIPT}\n})();`;
+      await registerBrowserIpcPreload(browser, baseInjection);
+      realm.runInWindow(baseInjection);
+
+      const regScript = `() => { window.__wdio_mocks__['cmd'] = window.__wdio_spy__.fn().mockName('cmd'); }`;
+      const defaultScript = `() => { window.__wdio_mocks__['cmd'].mockReturnValue('default'); }`;
+      const once1 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('p1-once'); }`;
+      const once2 = `() => { window.__wdio_mocks__['cmd'].mockReturnValueOnce('p2-once'); }`;
+
+      browser.execute.mockImplementation(async (script: string) => realm.runInWindow(script));
+
+      // Scenario 2c: consume once1 on page 1 -> unpruned in-page navigation to page 2 -> add & consume once2 -> navigate to page 3.
+      realm.runInWindow(`(${regScript})();`);
+      await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${defaultScript})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', defaultScript, 'value');
+      realm.runInWindow(`(${once1})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once1, 'once');
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('p1-once');
+
+      // In-page navigation (no prepareBrowserPreloadForNavigation / no Node-side prune).
+      realm = createWindowRealm(storage);
+      let [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+
+      realm.runInWindow(`(${once2})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once2, 'once');
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('p2-once');
+
+      realm = createWindowRealm(storage);
+      [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
+
+      // Out-of-order cleanup from an older lifecycle must not clobber a recreated mock's epoch or hook.
+      browser.execute.mockImplementationOnce(
+        (script: string) =>
+          new Promise<void>((resolve) => {
+            deferredScripts.push({ script, resolve });
+          }),
+      );
+      const delayedUnregister = syncBrowserPreloadMockUnregister(browser, 'cmd');
+
+      // Recreate and configure a new *Once while old unregister cleanup is still in flight.
+      realm.runInWindow(`(${regScript})();`);
+      await syncBrowserPreloadMockRegister(browser, 'cmd', regScript);
+      realm.runInWindow(`(${defaultScript})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', defaultScript, 'value');
+      realm.runInWindow(`(${once2})();`);
+      await syncBrowserPreloadMockConfig(browser, 'cmd', once2, 'once');
+
+      // Now let the stale unregister cleanup script execute late against the active page.
+      expect(deferredScripts).toHaveLength(1);
+      realm.runInWindow(deferredScripts[0].script);
+      deferredScripts[0].resolve();
+      await delayedUnregister;
+
+      // Consume the new lifecycle's once2; hook must still be intact so page navigation does not replay it.
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('p2-once');
+      realm = createWindowRealm(storage);
+      [basePreload, mocksPreload] = getLatestPreloadBodies(browser);
+      realm.runInWindow(`(${basePreload})();`);
+      realm.runInWindow(`(${mocksPreload})();`);
+      expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
     });
   });
 
