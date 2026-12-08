@@ -295,7 +295,7 @@ export async function createElectronBrowserModeMock(
   const storeKey = `electron.${channel}`;
   let ownsChannel = true;
   mock.mockRestore = async () => {
-    // Unregistering goes by channel name, so only the mock that owns the channel may do it.
+    // Channels are registered by name, so only the mock that owns the channel may unregister it.
     const mockReplaced = mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
     if (!ownsChannel || mockReplaced) {
       return mock;
