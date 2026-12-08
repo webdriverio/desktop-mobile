@@ -226,7 +226,8 @@ declare global {
     interface ServiceOption
       extends Omit<ElectronServiceGlobalOptions, MockCleanupOption>,
         Omit<TauriServiceGlobalOptions, MockCleanupOption>,
-        Omit<DioxusServiceGlobalOptions, MockCleanupOption>,
+        // Tauri's driverProvider already includes every Dioxus provider.
+        Omit<DioxusServiceGlobalOptions, MockCleanupOption | 'driverProvider'>,
         Omit<ElectrobunServiceGlobalOptions, MockCleanupOption>,
         Omit<ReactNativeServiceGlobalOptions, MockCleanupOption>,
         Omit<FlutterServiceGlobalOptions, MockCleanupOption> {

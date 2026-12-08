@@ -30,7 +30,7 @@
     "clean": "shx rm -rf dist coverage .turbo",
     "build": "node ../../scripts/build-package.ts",
     "dev": "node ../../scripts/build-package.ts --watch",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p test/tsconfig.json"
   },
   "dependencies": {
     "@wdio/native-spy": "workspace:*"
