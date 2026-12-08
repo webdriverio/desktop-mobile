@@ -11,7 +11,6 @@ import type {
   PerInstance,
   ServiceApiTarget,
   ServiceMockContext,
-  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -205,7 +204,7 @@ export type DioxusStandaloneServiceOptions = DioxusServiceOptions & DioxusServic
  * A capability for a standalone session, which reads every service option from it, service-level options included.
  */
 export interface DioxusStandaloneCapability extends Omit<DioxusCapabilities, 'wdio:dioxusServiceOptions'> {
-  'wdio:dioxusServiceOptions'?: WithoutMockLifecycle<DioxusStandaloneServiceOptions>;
+  'wdio:dioxusServiceOptions'?: DioxusStandaloneServiceOptions;
 }
 
 /**

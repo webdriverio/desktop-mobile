@@ -1,11 +1,9 @@
 // Standalone (`remote()`) session helpers for `@wdio/electrobun-service`.
 
 import type {
-  ElectrobunCapabilities,
   ElectrobunStandaloneCapability,
   ElectrobunStandaloneServiceOptions,
   StandaloneSessionOptions,
-  WithMockLifecycle,
 } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -135,12 +133,8 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
  * `devServer` and `remoteDebuggingPort` only take effect in the service's own options.
  */
 export function createElectrobunCapabilities(
-  options: WithMockLifecycle<ElectrobunStandaloneServiceOptions>,
-): ElectrobunCapabilities;
-export function createElectrobunCapabilities(
   options: ElectrobunStandaloneServiceOptions,
-): ElectrobunStandaloneCapability;
-export function createElectrobunCapabilities(options: ElectrobunStandaloneServiceOptions): ElectrobunCapabilities {
+): ElectrobunStandaloneCapability {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Electrobun standalone sessions');
   }

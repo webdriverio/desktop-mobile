@@ -1,4 +1,4 @@
-import type { StandaloneSessionOptions, WithMockLifecycle } from '@wdio/native-types';
+import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
   createLogger,
@@ -161,16 +161,12 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
  * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
  * `devServer` and `dioxusDriverPort` only take effect in the service's own options.
  */
-export function createDioxusCapabilities(
-  options: WithMockLifecycle<DioxusStandaloneServiceOptions>,
-): DioxusCapabilities;
-export function createDioxusCapabilities(options: DioxusStandaloneServiceOptions): DioxusStandaloneCapability;
-export function createDioxusCapabilities(options: DioxusStandaloneServiceOptions): DioxusCapabilities {
+export function createDioxusCapabilities(options: DioxusStandaloneServiceOptions): DioxusStandaloneCapability {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Dioxus standalone sessions');
   }
 
-  const capability: DioxusCapabilities = {
+  const capability: DioxusStandaloneCapability = {
     browserName: 'dioxus',
     'wdio:dioxusServiceOptions': {
       ...options,

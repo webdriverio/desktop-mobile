@@ -5,10 +5,6 @@
 
 import type { ReactNativeServiceOptions as BaseReactNativeServiceOptions } from '@wdio/native-types';
 
-export type {
-  ReactNativeCapabilities,
-  ReactNativeServiceGlobalOptions,
-  ReactNativeStandaloneCapability,
-} from '@wdio/native-types';
+export type { ReactNativeCapabilities, ReactNativeServiceGlobalOptions } from '@wdio/native-types';
 
 export type ReactNativeServiceOptions = BaseReactNativeServiceOptions;

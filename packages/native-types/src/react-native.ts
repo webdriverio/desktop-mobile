@@ -9,7 +9,6 @@ import type {
   RequestedMultiremoteCapabilities,
   Result,
   ServiceMockContext,
-  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -371,11 +370,6 @@ export interface ReactNativeCapabilities {
    */
   [key: `appium:${string}`]: unknown;
   'wdio:reactNativeServiceOptions'?: ReactNativeServiceOptions;
-}
-
-/** A capability for a standalone session. */
-export interface ReactNativeStandaloneCapability extends ReactNativeCapabilities {
-  'wdio:reactNativeServiceOptions'?: WithoutMockLifecycle<ReactNativeServiceOptions>;
 }
 
 /**

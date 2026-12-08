@@ -7,20 +7,15 @@
 
 import type { AppiumServerConnection } from '@wdio/native-mobile-core';
 import { createMobileSession } from '@wdio/native-mobile-core';
-import type { ReactNativeServiceOptions, WithMockLifecycle } from '@wdio/native-types';
 
 import { CUSTOM_CAPABILITY_NAME, SERVICE_NAME } from './constants.js';
 import ReactNativeLaunchService from './launcher.js';
 import ReactNativeWorkerService from './service.js';
-import type {
-  ReactNativeCapabilities,
-  ReactNativeServiceGlobalOptions,
-  ReactNativeStandaloneCapability,
-} from './types.js';
+import type { ReactNativeCapabilities, ReactNativeServiceGlobalOptions } from './types.js';
 
 export type { AppiumServerConnection };
 
-const session = createMobileSession<ReactNativeServiceGlobalOptions, ReactNativeStandaloneCapability>({
+const session = createMobileSession<ReactNativeServiceGlobalOptions, ReactNativeCapabilities>({
   LauncherClass: ReactNativeLaunchService,
   WorkerClass: ReactNativeWorkerService,
   capabilityKey: CUSTOM_CAPABILITY_NAME,
@@ -45,15 +40,7 @@ export const cleanup = session.cleanup;
  */
 export function createReactNativeCapabilities(
   platformName: 'Android' | 'iOS',
-  serviceOptions: WithMockLifecycle<ReactNativeServiceOptions>,
-): ReactNativeCapabilities;
-export function createReactNativeCapabilities(
-  platformName: 'Android' | 'iOS',
-  serviceOptions?: ReactNativeServiceOptions,
-): ReactNativeStandaloneCapability;
-export function createReactNativeCapabilities(
-  platformName: 'Android' | 'iOS',
-  serviceOptions?: ReactNativeServiceOptions,
+  serviceOptions?: ReactNativeCapabilities['wdio:reactNativeServiceOptions'],
 ): ReactNativeCapabilities {
   return {
     platformName,

@@ -14,7 +14,6 @@ import type {
   Result,
   ServiceApiTarget,
   ServiceMockContext,
-  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -511,7 +510,7 @@ export interface TauriCapabilities extends WebdriverIO.Capabilities {
  * A capability for a standalone session, which reads every service option from it, service-level options included.
  */
 export interface TauriStandaloneCapability extends Omit<TauriCapabilities, 'wdio:tauriServiceOptions'> {
-  'wdio:tauriServiceOptions'?: WithoutMockLifecycle<TauriServiceGlobalOptions>;
+  'wdio:tauriServiceOptions'?: TauriServiceGlobalOptions;
 }
 
 // ============================================================================

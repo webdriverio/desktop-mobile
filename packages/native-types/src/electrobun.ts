@@ -9,7 +9,6 @@ import type {
   PerInstance,
   ServiceApiTarget,
   ServiceMockContext,
-  WithoutMockLifecycle,
 } from './shared.js';
 
 // ============================================================================
@@ -176,7 +175,7 @@ export type ElectrobunStandaloneServiceOptions = ElectrobunServiceOptions & Elec
  * A capability for a standalone session, which reads every service option from it, service-level options included.
  */
 export interface ElectrobunStandaloneCapability extends Omit<ElectrobunCapabilities, 'wdio:electrobunServiceOptions'> {
-  'wdio:electrobunServiceOptions'?: WithoutMockLifecycle<ElectrobunStandaloneServiceOptions>;
+  'wdio:electrobunServiceOptions'?: ElectrobunStandaloneServiceOptions;
 }
 
 /**
