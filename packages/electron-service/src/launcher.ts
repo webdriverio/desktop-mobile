@@ -49,7 +49,6 @@ import {
 } from './constants.js';
 import { diagnoseElectronEnvironment } from './diagnostics.js';
 import { resolveAppPaths } from './pathResolver.js';
-import { validateMockOptions } from './serviceConfig.js';
 import { getChromiumVersion } from './versions.js';
 
 /**
@@ -131,7 +130,6 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
   #stopDevServer?: () => Promise<void>;
 
   constructor(globalOptions: ElectronServiceGlobalOptions, _caps: unknown, config: Options.Testrunner) {
-    validateMockOptions(globalOptions);
     this.#globalOptions = globalOptions;
     this.#projectRoot = globalOptions.rootDir || config.rootDir || process.cwd();
   }
@@ -156,7 +154,6 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
     // Determine and validate run mode across all Electron capabilities
     const modes = caps.map((cap) => {
       const capOpts = ((cap as Record<string, unknown>)[CUSTOM_CAPABILITY_NAME] ?? {}) as ElectronServiceGlobalOptions;
-      validateMockOptions(capOpts);
       return capOpts.mode ?? this.#globalOptions.mode ?? 'native';
     });
     const modesError = mixedModesError(modes, 'Electron', CUSTOM_CAPABILITY_NAME);

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { SevereServiceError } from 'webdriverio';
 
 import { ServiceConfig } from '../src/serviceConfig.js';
 
@@ -20,19 +19,6 @@ class MockServiceConfig extends ServiceConfig {
 
 describe('ServiceConfig', () => {
   describe('constructor', () => {
-    it.each(['clearMocks', 'resetMocks', 'restoreMocks'] as const)(
-      'should reject the removed %sPrefix key at either scope',
-      (option) => {
-        const key = `${option}Prefix`;
-        const legacy = { [key]: 'dialog.', [option]: true };
-        const error = new SevereServiceError(`${key} was removed; set ${option}: "dialog." instead`);
-        expect(() => new MockServiceConfig(legacy, {})).toThrow(error);
-        expect(() => new MockServiceConfig({}, { 'wdio:electronServiceOptions': legacy })).toThrow(error);
-        const config = new MockServiceConfig({}, {});
-        expect(() => config.instanceOptions({ 'wdio:electronServiceOptions': legacy })).toThrow(error);
-      },
-    );
-
     it.each([
       ['cdpBridgeTimeout', 'timeout', 10],
       ['cdpBridgeWaitInterval', 'waitInterval', 20],

@@ -1,25 +1,13 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
 
 import type { ElectronServiceGlobalOptions } from '@wdio/native-types';
-import { SevereServiceError } from 'webdriverio';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
-
-export function validateMockOptions(options: ElectronServiceGlobalOptions | undefined): void {
-  for (const [key, value] of Object.entries(options ?? {})) {
-    if (key === 'clearMocksPrefix' || key === 'resetMocksPrefix' || key === 'restoreMocksPrefix') {
-      const option = key.slice(0, -'Prefix'.length);
-      const prefix = typeof value === 'string' ? JSON.stringify(value) : '"prefix"';
-      throw new SevereServiceError(`${key} was removed; set ${option}: ${prefix} instead`);
-    }
-  }
-}
 
 function mergeInstanceOptions(
   base: ElectronServiceGlobalOptions,
   caps?: WebdriverIO.Capabilities,
 ): ElectronServiceGlobalOptions {
   const options = caps?.[CUSTOM_CAPABILITY_NAME];
-  validateMockOptions(options);
   const overrides = Object.fromEntries(Object.entries(options ?? {}).filter(([, value]) => value !== undefined));
   return { ...base, ...overrides };
 }
@@ -31,7 +19,6 @@ export abstract class ServiceConfig {
   #userDataDir?: string;
 
   constructor(baseOptions: ElectronServiceGlobalOptions = {}, capabilities: WebdriverIO.Capabilities) {
-    validateMockOptions(baseOptions);
     this.#globalOptions = mergeInstanceOptions(baseOptions, capabilities);
 
     this.#cdpOptions = {
