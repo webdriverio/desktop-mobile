@@ -222,7 +222,7 @@ declare global {
       'wdio:reactNativeServiceOptions'?: ReactNativeServiceOptions;
       'wdio:flutterServiceOptions'?: FlutterServiceOptions;
     }
-    // Electron's cleanup options also take a prefix; the other services' take only a boolean.
+    // Workaround for #1205: only Electron's cleanup options take a prefix so far; drop once MockLifecycleConfig does.
     interface ServiceOption
       extends Omit<ElectronServiceGlobalOptions, MockCleanupOption>,
         Omit<TauriServiceGlobalOptions, MockCleanupOption>,
