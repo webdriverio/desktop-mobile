@@ -28,6 +28,17 @@ export function innerMockPath(accessor: MockAccessor): string[] {
   }
 }
 
+export function mockStoreId(accessor: MockAccessor): string {
+  switch (accessor.kind) {
+    case 'api':
+      return `electron.${accessor.apiName}.${accessor.funcName}`;
+    case 'prototype':
+      return `electron.${accessor.className}.${accessor.methodName}`;
+    case 'constructor':
+      return `electron.${accessor.className}.__constructor`;
+  }
+}
+
 /**
  * Shape of mock call data delivered to a mock's `__applyCalls()` by the
  * batched scheduler. Each mock variant uses what it needs and ignores the
@@ -62,13 +73,18 @@ export async function restoreElectronFunctionality(
         >;
         const fn = electronApi[funcName];
 
+        const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
+        const originalFn = originalApi?.[apiName]?.[funcName];
+
         if (fn?.mockRestore) {
           fn.mockRestore();
+          if (originalFn) {
+            const targetApi = electron[apiName as keyof typeof electron] as unknown as Record<string, () => unknown>;
+            targetApi[funcName] = originalFn;
+          }
           return 'SUCCESS_MOCK_RESTORE';
         }
 
-        const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
-        const originalFn = originalApi?.[apiName]?.[funcName];
         if (originalFn) {
           const targetApi = electron[apiName as keyof typeof electron] as unknown as Record<string, () => unknown>;
           targetApi[funcName] = originalFn;
@@ -320,8 +336,10 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockRestore = async () => {
+    let restored = true;
     if (accessor.kind === 'api') {
-      await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
+      const result = await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
+      restored = result === 'SUCCESS_MOCK_RESTORE' || result === 'SUCCESS_FALLBACK';
     } else if (accessor.kind === 'prototype') {
       await browserToUse.electron.execute<void, [string, string, ExecuteOpts]>(
         (electron, className, methodName) => {
@@ -354,8 +372,10 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         { internal: true },
       );
     }
-    outerMockClear();
-    mockStore.deleteMock(browserToUse, outerMock.getMockName());
+    if (restored) {
+      outerMockClear();
+      mockStore.deleteMock(browserToUse, mockStoreId(accessor));
+    }
     return mock;
   };
 

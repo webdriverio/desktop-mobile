@@ -33,15 +33,19 @@ beforeEach(() => {
 });
 
 describe('restoreElectronFunctionality()', () => {
-  it('should call mockRestore on the function when available', async () => {
+  it('should call mockRestore on the function when available and restore originalApi reference', async () => {
     const mockRestoreFn = vi.fn();
+    const originalFn = () => 'original';
+    const electronApp: Record<string, unknown> = { getName: { mockRestore: mockRestoreFn } };
     mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => {
-      return fn({ app: { getName: { mockRestore: mockRestoreFn } } }, ...args);
+      (globalThis as Record<string, unknown>).originalApi = { app: { getName: originalFn } };
+      return fn({ app: electronApp }, ...args);
     });
 
     const result = await restoreElectronFunctionality('app', 'getName', globalThis.browser);
 
     expect(mockRestoreFn).toHaveBeenCalledTimes(1);
+    expect(electronApp.getName).toBe(originalFn);
     expect(result).toBe('SUCCESS_MOCK_RESTORE');
   });
 
@@ -127,6 +131,33 @@ describe('buildMockMethods() when the app call fails', () => {
       expect(mockExecute).toHaveBeenCalledOnce();
     },
   );
+
+  it.each(['ERROR: Error: app is gone', 'NO_RESTORE_AVAILABLE'])(
+    'should keep the mock in mockStore when restoreElectronFunctionality returns %s',
+    async (restoreStatus) => {
+      mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock);
+      mockExecute.mockResolvedValueOnce(restoreStatus);
+
+      await mock.mockRestore();
+
+      expect(outerMock.mockClear).not.toHaveBeenCalled();
+      expect(mockStore.getMocks(globalThis.browser)).toHaveLength(1);
+    },
+  );
+
+  it('should delete by canonical accessor key even if the mock was renamed with mockName()', async () => {
+    const apiEntry = { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock;
+    const otherEntry = { getMockName: () => 'custom-name' } as ElectronFunctionMock;
+    mockStore.setMock(globalThis.browser, apiEntry);
+    mockStore.setMock(globalThis.browser, otherEntry);
+    outerMock.getMockName = vi.fn(() => 'custom-name');
+    mockExecute.mockResolvedValueOnce('SUCCESS_MOCK_RESTORE');
+
+    await mock.mockRestore();
+
+    expect(outerMock.mockClear).toHaveBeenCalledOnce();
+    expect(mockStore.getMocks(globalThis.browser)).toStrictEqual([['custom-name', otherEntry]]);
+  });
 });
 
 describe('buildMockMethods() with prototype accessor', () => {

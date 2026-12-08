@@ -2265,11 +2265,19 @@ describe('Electron Worker Service - electron.isMockFunction()', () => {
     await instance.before({}, [], browser);
 
     const channelMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const suffixChannelMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
     vi.mocked(mockStore.getMocks).mockImplementation((owner) =>
-      owner === browser ? [['electron.get-user', channelMock]] : [],
+      owner === browser
+        ? [
+            ['electron.get-user', channelMock],
+            ['electron.foo.__constructor', suffixChannelMock],
+          ]
+        : [],
     );
 
     expect(browser.electron.isMockFunction('get-user')).toBe(true);
+    expect(browser.electron.isMockFunction('foo.__constructor')).toBe(true);
+    expect(browser.electron.isMockFunction('foo')).toBe(false);
     expect(browser.electron.isMockFunction('other-channel')).toBe(false);
 
     vi.mocked(commands.isMockFunction).mockReturnValueOnce(true);

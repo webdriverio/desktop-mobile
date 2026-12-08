@@ -677,7 +677,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       restoreAllMocks: async (commandPrefix?: string) => restoreAllMocks.call({ browser }, commandPrefix),
       isMockFunction: ((targetOrFn: unknown) => {
         if (typeof targetOrFn === 'string') {
-          return isMockTargetInScope(browser, targetOrFn);
+          return isMockTargetInScope(browser, targetOrFn, false);
         }
         return isMockFunction.call(this, targetOrFn);
       }) as ElectronServiceAPI['isMockFunction'],
@@ -919,7 +919,7 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
     ),
     isMockFunction: getMethod((targetOrFn: unknown) => {
       if (typeof targetOrFn === 'string') {
-        return isMockTargetInScope(browser, targetOrFn);
+        return isMockTargetInScope(browser, targetOrFn, true);
       }
       return isMockFunction.call(this, targetOrFn);
     }),
@@ -951,8 +951,14 @@ function getMocksInScope(
   return isMultiremote(browser) ? mockStore.getAllMocks() : mockStore.getMocks(browser);
 }
 
-function isMockTargetInScope(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser, target: string): boolean {
+function isMockTargetInScope(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  target: string,
+  includeClassMocks: boolean,
+): boolean {
   const directId = `electron.${target}`;
   const classConstructorId = `electron.${target}.__constructor`;
-  return getMocksInScope(browser).some(([mockId]) => mockId === directId || mockId === classConstructorId);
+  return getMocksInScope(browser).some(
+    ([mockId]) => mockId === directId || (includeClassMocks && mockId === classConstructorId),
+  );
 }
