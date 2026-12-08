@@ -51,7 +51,7 @@ Every mock method operates on **both** inner and outer:
 - `mockReturnValue(value)` — sets on inner via execute, sets on outer
 - `mockClear()` — clears both inner and outer call history
 - `mockReset()` — resets both implementations and clears history
-- `mockRestore()` — restores original API in inner, clears outer. In browser mode there's no original API, so it unregisters the mock from the page and removes it from the store
+- `mockRestore()` — restores original API in inner, clears outer. In browser mode there's no original API, so it unregisters the mock from the page
 
 ## Auto-Update Trigger
 

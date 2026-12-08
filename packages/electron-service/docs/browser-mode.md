@@ -163,7 +163,7 @@ await mockGetUser.mockResolvedValue({ id: 0, name: 'Default' });
 
 ### Restoring a Mock
 
-`mockRestore()` removes the channel from `window.__wdio_mocks__`, so the renderer's next call to it throws "unmocked channel". With `restoreMocks: true`, mock every channel the app calls again in each test.
+`mockRestore()` unregisters the channel, so the app's next call to it throws `unmocked Electron IPC channel in browser mode: <channel>`. With `restoreMocks: true`, each test must mock every channel the app calls.
 
 ```ts
 await mockGetUser.mockRestore();
@@ -359,7 +359,7 @@ await browser.getInstance('app1').url('http://localhost:5173/admin');
 
 ### `"unmocked Electron IPC channel in browser mode: <channel>"`
 
-Your renderer called `ipcRenderer.invoke(channel)` (or `send`/`sendSync`) before a mock was registered for that channel. Call `browser.electron.mock(channel)` before the code path that triggers the IPC call.
+Your renderer called `ipcRenderer.invoke(channel)` (or `send`/`sendSync`) before a mock was registered for that channel, or after the mock was restored. Call `browser.electron.mock(channel)` before the code path that triggers the IPC call.
 
 ### `"unmocked Electron IPC channel"` after navigation
 
