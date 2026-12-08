@@ -841,6 +841,18 @@ describe('createElectronBrowserModeMock()', () => {
       expect(mockStore.getMocks(browser)).toEqual([]);
     });
 
+    it('should retry a failed unregistration, then stop once it succeeds', async () => {
+      const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockClear();
+      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      await mock.mockRestore();
+      await mock.mockRestore();
+
+      expect(mockBrowser.execute).toHaveBeenCalledTimes(2);
+    });
+
     it('should leave a newer mock of the channel alone when called again', async () => {
       const browser = mockBrowser as unknown as WebdriverIO.Browser;
       const old = await createElectronBrowserModeMock('my-channel', browser);
