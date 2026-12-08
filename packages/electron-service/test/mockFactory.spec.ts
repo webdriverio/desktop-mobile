@@ -2,6 +2,7 @@ import type { ElectronFunctionMock } from '@wdio/native-types';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { buildMockMethods, restoreElectronFunctionality } from '../src/mockFactory.js';
+import mockStore from '../src/mockStore.js';
 
 let mockFn: Mock;
 let mockExecute: Mock;
@@ -43,7 +44,7 @@ describe('restoreElectronFunctionality()', () => {
     expect(result).toBe('SUCCESS_MOCK_RESTORE');
   });
 
-  it('should restore from originalApi as a fallback', async () => {
+  it('should assign the original function from originalApi back', async () => {
     const originalFn = () => 'original';
     const electronApp: Record<string, unknown> = { getName: () => 'current' };
     const electron = { app: electronApp };
@@ -56,7 +57,7 @@ describe('restoreElectronFunctionality()', () => {
     const result = await restoreElectronFunctionality('app', 'getName', globalThis.browser);
 
     expect(electronApp.getName).toBe(originalFn);
-    expect(result).toBe('SUCCESS_FALLBACK');
+    expect(result).toBe('SUCCESS');
   });
 
   it('should return the in-app error rather than reject, so a mock of a missing API still restores', async () => {
@@ -123,6 +124,14 @@ describe('buildMockMethods() when the app call fails', () => {
       expect(mockExecute).toHaveBeenCalledOnce();
     },
   );
+
+  it('should keep the mock in the store when mockRestore fails, as the app still holds the spy', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+
+    await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'WebSocket is not connected' });
+
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('buildMockMethods() with prototype accessor', () => {

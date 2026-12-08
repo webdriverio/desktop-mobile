@@ -90,12 +90,8 @@ export async function createMock(
       const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
       const originalFn = originalApi?.[apiName]?.[funcName];
 
-      const mockFn = spy.fn(
-        function (this: unknown) {
-          return undefined;
-        },
-        { original: originalFn },
-      );
+      // With a default implementation, mockReturnThis() would be ignored.
+      const mockFn = spy.fn(undefined, { original: originalFn });
 
       electronApi[funcName as keyof typeof electronApi] = mockFn as ElectronApiFn;
     },

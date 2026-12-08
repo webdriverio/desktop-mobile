@@ -1,6 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import type { AbstractFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
+import mockStore from './mockStore.js';
 
 const log = createLogger('electron-service', 'mock');
 
@@ -57,24 +58,20 @@ export async function restoreElectronFunctionality(
       try {
         const electronApi = electron[apiName as keyof typeof electron] as unknown as Record<
           string,
-          { mockRestore?: () => void }
+          ((() => unknown) & { mockRestore?: () => void }) | undefined
         >;
-        const fn = electronApi[funcName];
-
-        if (fn?.mockRestore) {
-          fn.mockRestore();
-          return 'SUCCESS_MOCK_RESTORE';
-        }
-
         const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
         const originalFn = originalApi?.[apiName]?.[funcName];
+        const spy = electronApi[funcName];
+
+        // The app may hold its own reference to the spy, so point that at the original too.
+        spy?.mockRestore?.();
         if (originalFn) {
-          const targetApi = electron[apiName as keyof typeof electron] as unknown as Record<string, () => unknown>;
-          targetApi[funcName] = originalFn;
-          return 'SUCCESS_FALLBACK';
+          electronApi[funcName] = originalFn;
+          return 'SUCCESS';
         }
 
-        return 'NO_RESTORE_AVAILABLE';
+        return spy?.mockRestore ? 'SUCCESS_MOCK_RESTORE' : 'NO_RESTORE_AVAILABLE';
       } catch (e) {
         return `ERROR: ${String(e)}`;
       }
@@ -115,6 +112,8 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     browserToUse,
   } = opts;
   const path = innerMockPath(accessor);
+  // The store's key, read before a user can rename the mock.
+  const storeKey = outerMock.getMockName();
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
     await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
@@ -354,6 +353,7 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
       );
     }
     outerMockClear();
+    mockStore.deleteMock(browserToUse, storeKey);
     return mock;
   };
 
