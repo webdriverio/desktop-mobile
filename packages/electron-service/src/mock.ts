@@ -292,10 +292,12 @@ export async function createElectronBrowserModeMock(
     return mock;
   };
 
+  const storeKey = `electron.${channel}`;
   let isUnregistered = false;
   mock.mockRestore = async () => {
     // A newer mock of the channel may be registered by now.
-    if (isUnregistered) {
+    const isReplaced = mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
+    if (isUnregistered || isReplaced) {
       return mock;
     }
     try {
@@ -303,7 +305,7 @@ export async function createElectronBrowserModeMock(
       isUnregistered = true;
     } finally {
       outerMockClear();
-      mockStore.deleteMock(browser, `electron.${channel}`);
+      mockStore.deleteMock(browser, storeKey);
     }
     return mock;
   };
