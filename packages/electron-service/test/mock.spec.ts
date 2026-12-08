@@ -841,6 +841,20 @@ describe('createElectronBrowserModeMock()', () => {
       expect(mockStore.getMocks(browser)).toEqual([]);
     });
 
+    it('should leave a newer mock of the channel alone when called again', async () => {
+      const browser = mockBrowser as unknown as WebdriverIO.Browser;
+      const old = await createElectronBrowserModeMock('my-channel', browser);
+      await old.mockRestore();
+      const newer = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, newer);
+      mockBrowser.execute.mockClear();
+
+      await old.mockRestore();
+
+      expect(mockBrowser.execute).not.toHaveBeenCalled();
+      expect(mockStore.getMocks(browser)).toEqual([['electron.my-channel', newer]]);
+    });
+
     it('should clear the outer mock call history on restore', async () => {
       const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
       mockBrowser.execute.mockResolvedValueOnce(makeCallData([['arg']], [{ type: 'return', value: 1 }], [1]));

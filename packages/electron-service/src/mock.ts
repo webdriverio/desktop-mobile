@@ -292,9 +292,15 @@ export async function createElectronBrowserModeMock(
     return mock;
   };
 
+  let isUnregistered = false;
   mock.mockRestore = async () => {
+    // A newer mock of the channel may be registered by now.
+    if (isUnregistered) {
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browser, browserInterceptor.buildUnregistrationScript(channel));
+      isUnregistered = true;
     } finally {
       outerMockClear();
       mockStore.deleteMock(browser, `electron.${channel}`);
