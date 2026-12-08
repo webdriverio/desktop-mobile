@@ -323,7 +323,7 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
 
   let ownsApi = true;
   mock.mockRestore = async () => {
-    // Restoring goes by API path, so only the mock that owns the API may do it.
+    // Mocks are installed by API path, so only the mock that owns the API may restore it.
     if (!ownsApi) {
       return mock;
     }
