@@ -163,7 +163,7 @@ await mockGetUser.mockResolvedValue({ id: 0, name: 'Default' });
 
 ### Restoring a Mock
 
-`mockRestore()` unregisters the channel, so the app's next call to it throws `unmocked Electron IPC channel in browser mode: <channel>`. With `restoreMocks: true`, each test must mock every channel the app calls.
+`mockRestore()` unregisters the channel, so the app's next call to it throws. With `restoreMocks: true`, each test must mock every channel the app calls.
 
 ```ts
 await mockGetUser.mockRestore();
