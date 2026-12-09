@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
 import DioxusWorkerService from '../../src/service.js';
 import type { DioxusServiceOptions } from '../../src/types.js';
+import { runInWebview } from '../fakeWebview.js';
 import { createFakeBrowser, createFakeMultiremoteBrowser, type FakeBrowser } from './helpers.js';
 
 vi.mock('@wdio/native-utils', async (importOriginal) => ({
@@ -205,20 +206,50 @@ describe('browser mode — mock lifecycle', () => {
     expect(dioxusApi().isMockFunction('read_file')).toBe(false);
   });
 
-  it('should recover a mock after navigation via mockRestore() then mock()', async () => {
-    const mock = await dioxusApi().mock('read_file');
+  it("should make the app's next call to a restored command throw", async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    const runInPage = runInWebview(pageWindow);
+    liveBrowser.execute.mockImplementation(async (script: unknown) =>
+      typeof script === 'string' ? runInPage(script) : undefined,
+    );
+    const liveService = new DioxusWorkerService(
+      {},
+      { 'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: DEV_SERVER } },
+    );
+    await liveService.before({}, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const liveDioxus = (liveBrowser as unknown as { dioxus: DioxusServiceAPI }).dioxus;
+    const invoke = (pageWindow.__WDIO_DIOXUS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> }).invoke;
 
-    // A navigation wipes window.__wdio_mocks__; the browser-side entry is gone
-    // even though the JS handle is still valid. Restore drops the store entry,
-    // then mock() re-creates both sides.
-    await browser.url(`${DEV_SERVER}/page2`);
+    const mock = await liveDioxus.mock('read_file');
+    await mock.mockResolvedValue('content');
+    await expect(invoke('read_file', { path: '/before' })).resolves.toBe('content');
+
     await mock.mockRestore();
 
-    browser.execute.mockClear();
+    await expect(invoke('read_file', { path: '/after' })).rejects.toMatchObject({
+      message: expect.stringContaining('unmocked Dioxus command'),
+    });
+    expect(liveDioxus.isMockFunction('read_file')).toBe(false);
+  });
+
+  it('should recover a mock after navigation by calling mock() again', async () => {
+    const original = await dioxusApi().mock('read_file');
+    (original as unknown as (...a: unknown[]) => unknown)({ path: '/before' });
+
+    // A navigation empties the page's mocks
+    await browser.url(`${DEV_SERVER}/page2`);
+
+    browser.execute
+      .mockClear()
+      .mockResolvedValueOnce({ __wdio_value__: false })
+      .mockResolvedValueOnce({ __wdio_value__: true });
     const recovered = await dioxusApi().mock('read_file');
 
+    expect(recovered).toBe(original);
+    expect(recovered.mock.calls).toHaveLength(0);
     expect(browser.execute.mock.calls.filter((c) => isRegistrationScript(c[0], 'read_file'))).toHaveLength(1);
-    expect(mockStore.getAllMocks()).toEqual([['dioxus.read_file', recovered]]);
+    expect(mockStore.getAllMocks()).toEqual([['dioxus.read_file', original]]);
   });
 });
 
