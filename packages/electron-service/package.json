@@ -93,7 +93,7 @@
     "@wdio/types": "catalog:default",
     "@wdio/utils": "catalog:default",
     "builder-util": "^26.16.0",
-    "devtools-protocol": "^0.0.1759784",
+    "devtools-protocol": "^0.0.1763548",
     "electron": "catalog:default",
     "nock": "^15.0.7",
     "shx": "^0.4.0",
