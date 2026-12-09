@@ -742,4 +742,38 @@ describe('browser mode — BiDi preload interceptor and mock syncing (#1172)', (
       'unmocked Electron IPC channel in browser mode: get-config',
     );
   });
+
+  it('retries preload cleanup on a second mockRestore() call when the initial preload removal fails', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {});
+    await service.before({}, [], browser as unknown as WebdriverIO.Browser);
+
+    const electronApi = browser.electron as unknown as ElectronServiceAPI;
+    const mockGetConfig = await electronApi.mock('get-config');
+    await mockGetConfig.mockResolvedValue({ theme: 'dark' });
+
+    // Fail both removal attempts during the first mockRestore() after page unregistration succeeds.
+    const originalRemove = browser.scriptRemovePreloadScript.getMockImplementation();
+    browser.scriptRemovePreloadScript
+      .mockRejectedValueOnce(new Error('transient bidi remove failure 1'))
+      .mockRejectedValueOnce(new Error('transient bidi remove failure 2'));
+
+    await expect(mockGetConfig.mockRestore()).rejects.toThrow('transient bidi remove failure 2');
+
+    // Retry must finish removing the stale preload without re-running page unregistration.
+    browser.execute.mockClear();
+    if (originalRemove) {
+      browser.scriptRemovePreloadScript.mockImplementation(originalRemove);
+    }
+    await expect(mockGetConfig.mockRestore()).resolves.toBe(mockGetConfig);
+    expect(browser.execute).not.toHaveBeenCalled();
+
+    const afterRetry = runPreloadsInFreshWindow(active);
+    const ipcAfterRetry = (afterRetry.electron as { ipcRenderer: { invoke: (ch: string) => Promise<unknown> } })
+      .ipcRenderer;
+    await expect(ipcAfterRetry.invoke('get-config')).rejects.toThrow(
+      'unmocked Electron IPC channel in browser mode: get-config',
+    );
+  });
 });

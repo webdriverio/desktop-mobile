@@ -306,24 +306,27 @@ export async function createElectronBrowserModeMock(
   };
 
   const storeKey = `electron.${channel}`;
-  let ownsChannel = true;
+  let pageUnregistered = false;
+  let preloadUnregistered = false;
   mock.mockRestore = async () => {
     // Channels are registered by name, so only the mock that owns the channel may unregister it.
-    const mockReplaced = mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
-    if (!ownsChannel || mockReplaced) {
+    const isReplaced = () => mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
+    if ((pageUnregistered && preloadUnregistered) || isReplaced()) {
       return mock;
     }
     try {
-      await runInterceptorScript<void>(browser, browserInterceptor.buildUnregistrationScript(channel));
-      ownsChannel = false;
+      if (!pageUnregistered) {
+        await runInterceptorScript<void>(browser, browserInterceptor.buildUnregistrationScript(channel));
+        pageUnregistered = true;
+      }
     } finally {
       outerMockClear();
-      const replacedDuringRestore = mockStore
-        .getMocks(browser)
-        .some(([key, stored]) => key === storeKey && stored !== mock);
-      if (!replacedDuringRestore) {
+      if (!isReplaced()) {
         mockStore.deleteMock(browser, storeKey);
-        await syncBrowserPreloadMockUnregister(browser, channel);
+        if (!preloadUnregistered) {
+          await syncBrowserPreloadMockUnregister(browser, channel);
+          preloadUnregistered = true;
+        }
       }
     }
     return mock;
