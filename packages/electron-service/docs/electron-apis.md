@@ -140,15 +140,15 @@ The service provides utilities to manage multiple mocks:
 ```ts
 // Clear mock call history (keeps implementation)
 await browser.electron.clearAllMocks();
-await browser.electron.clearAllMocks('app'); // Clear only app mocks
+await browser.electron.clearAllMocks('app.'); // Clear only app mocks
 
 // Reset mocks (clears history and implementation)
 await browser.electron.resetAllMocks();
-await browser.electron.resetAllMocks('clipboard'); // Reset only clipboard mocks
+await browser.electron.resetAllMocks('clipboard.'); // Reset only clipboard mocks
 
 // Restore original implementations
 await browser.electron.restoreAllMocks();
-await browser.electron.restoreAllMocks('dialog'); // Restore only dialog mocks
+await browser.electron.restoreAllMocks('dialog.'); // Restore only dialog mocks
 ```
 
 You can also manage individual mocks:

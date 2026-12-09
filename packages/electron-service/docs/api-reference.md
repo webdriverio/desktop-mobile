@@ -587,7 +587,7 @@ expect(mockWriteText.mock.calls).toStrictEqual([]);
 
 A prefix matches the start of the mock's name after `electron.`: `<api>.<method>` for an Electron API, or the channel for a browser-mode mock. `'app'` matches every `app` method, but also any API whose name starts with `app`, so add a trailing dot to stop at the API: `'dialog.'` matches only `dialog` methods. `'app.getName'` matches that one method, and in browser mode `'files:'` matches channels such as `files:open`.
 
-To apply a prefix before each test, call the method in a hook instead of setting [`clearMocks`](./configuration.md#clearmocks):
+To apply a prefix before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks):
 
 ```ts
 beforeEach(async () => {
