@@ -68,7 +68,6 @@ vi.mock('../src/mockStore', () => {
   return {
     default: {
       getMocks: vi.fn().mockReturnValue([]),
-      getAllMocks: vi.fn().mockReturnValue([]),
       setMock: vi.fn(),
       getMock: vi.fn().mockImplementation(() => {
         throw new Error('No mock registered for key');
@@ -114,7 +113,6 @@ beforeEach(() => {
   // points getMocks at a failing mock would leak into the next; re-establish the
   // empty default each test (the scheduler now throws on a failed update).
   vi.mocked(mockStore.getMocks).mockReturnValue([]);
-  vi.mocked(mockStore.getAllMocks).mockReturnValue([]);
 
   vi.mocked(waitUntilWindowAvailable).mockImplementation(async () => Promise.resolve());
 });
@@ -2303,6 +2301,7 @@ describe('Electron Worker Service - electron.isMockFunction()', () => {
 
     const browserA = createInstance('session-a');
     const browserB = createInstance('session-b');
+    const unrelatedBrowser = createInstance('session-unrelated');
     const root = {
       isMultiremote: true,
       instances: ['browserA', 'browserB'],
@@ -2324,6 +2323,8 @@ describe('Electron Worker Service - electron.isMockFunction()', () => {
 
     const mockA = { __isElectronMock: true } as unknown as ElectronFunctionMock;
     const mockB = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockRoot = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockUnrelated = { __isElectronMock: true } as unknown as ElectronFunctionMock;
     vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
       if (owner === browserA) {
         return [['electron.app.getName', mockA]];
@@ -2331,12 +2332,14 @@ describe('Electron Worker Service - electron.isMockFunction()', () => {
       if (owner === browserB) {
         return [['electron.Tray.__constructor', mockB]];
       }
+      if (owner === root) {
+        return [['electron.clipboard.readText', mockRoot]];
+      }
+      if (owner === unrelatedBrowser) {
+        return [['electron.dialog.showOpenDialog', mockUnrelated]];
+      }
       return [];
     });
-    vi.mocked(mockStore.getAllMocks).mockReturnValue([
-      ['electron.app.getName', mockA],
-      ['electron.Tray.__constructor', mockB],
-    ]);
 
     expect(browserA.electron.isMockFunction('app.getName')).toBe(true);
     expect(browserA.electron.isMockFunction('Tray')).toBe(false);
@@ -2344,6 +2347,7 @@ describe('Electron Worker Service - electron.isMockFunction()', () => {
     expect(browserB.electron.isMockFunction('Tray')).toBe(true);
     expect(root.electron.isMockFunction('app.getName')).toBe(true);
     expect(root.electron.isMockFunction('Tray')).toBe(true);
+    expect(root.electron.isMockFunction('clipboard.readText')).toBe(true);
     expect(root.electron.isMockFunction('dialog.showOpenDialog')).toBe(false);
   });
 });

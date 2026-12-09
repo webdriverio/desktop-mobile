@@ -944,11 +944,23 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
   } as unknown as ElectronServiceAPI<Target>;
 }
 
-// A multiremote root's commands fan out to every instance, so it sees every instance's mocks
+// A multiremote root covers its own instances' mocks plus any mocks created on the root itself,
+// matching getMockOwners() without leaking mocks from unrelated services sharing the process.
 function getMocksInScope(
   browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
 ): [string, ElectronFunctionMock][] {
-  return isMultiremote(browser) ? mockStore.getAllMocks() : mockStore.getMocks(browser);
+  if (!isMultiremote(browser)) {
+    return mockStore.getMocks(browser);
+  }
+  const mocks: [string, ElectronFunctionMock][] = [];
+  for (const name of browser.instances ?? []) {
+    const instance = browser.getInstance?.(name);
+    if (instance) {
+      mocks.push(...mockStore.getMocks(instance));
+    }
+  }
+  mocks.push(...mockStore.getMocks(browser));
+  return mocks;
 }
 
 function isMockTargetInScope(

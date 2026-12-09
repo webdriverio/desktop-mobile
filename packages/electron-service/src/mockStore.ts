@@ -33,10 +33,6 @@ export class ElectronServiceMockStore {
     return Array.from(this.#mocksByOwner.get(owner)?.entries() ?? []);
   }
 
-  getAllMocks(): [string, ElectronFunctionMock][] {
-    return Array.from(this.#mocksByOwner.values()).flatMap((mocks) => Array.from(mocks.entries()));
-  }
-
   deleteMock(owner: MockOwner, mockId: string): boolean {
     const mocks = this.#mocksByOwner.get(owner);
     if (!mocks?.delete(mockId)) {

@@ -70,23 +70,6 @@ describe('ElectronServiceMockStore', () => {
     });
   });
 
-  describe('getAllMocks', () => {
-    it('should return an empty array when no mocks are stored', () => {
-      expect(store.getAllMocks()).toEqual([]);
-    });
-
-    it('should return mocks across every browser owner', () => {
-      const mockA = createMock('electron.app.getName');
-      const mockB = createMock('electron.app.getVersion');
-      store.setMock(browserA, mockA);
-      store.setMock(browserB, mockB);
-      expect(store.getAllMocks()).toStrictEqual([
-        ['electron.app.getName', mockA],
-        ['electron.app.getVersion', mockB],
-      ]);
-    });
-  });
-
   describe('deleteMock', () => {
     it('should remove a specific mock and return true', () => {
       const mock2 = createMock('electron.app.getVersion');
