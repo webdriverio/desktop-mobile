@@ -356,6 +356,32 @@ describe('mock', () => {
     expect(inner()).toBeUndefined();
   });
 
+  it('should say the page reloaded without browser.url() when a browser-mode reload dropped the spy', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    await mock('greet', browser, true);
+    delete win.__wdio_spy__;
+    delete win.__wdio_mocks__;
+
+    await expect(mock('greet', browser, true)).rejects.toMatchObject({
+      message:
+        'browser.dioxus.mock("greet"): the page reloaded without browser.url(), so mocking isn\'t set up in it. ' +
+        'Load the page with browser.url(), then call mock() again.',
+    });
+  });
+
+  it('should keep the bridge error in native mode when the spy is missing', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    await mock('greet', browser);
+    delete win.__wdio_spy__;
+    delete win.__wdio_mocks__;
+
+    await expect(mock('greet', browser)).rejects.toMatchObject({
+      message: expect.stringContaining('wdio_dioxus_bridge::install'),
+    });
+  });
+
   it('should register the multiremote root mock again only on the instance that lost it', async () => {
     const { root, browserA, browserB } = createFakeMultiremote();
     const rootBrowser = root as unknown as WebdriverIO.Browser;
@@ -376,7 +402,10 @@ describe('mock', () => {
   it('should name the multiremote instance whose mock could not be registered again, and still try the reset', async () => {
     const { root, browserA, browserB } = createFakeMultiremote();
     const rootBrowser = root as unknown as WebdriverIO.Browser;
-    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockRejectedValue(new Error('reset failed')) };
+    const existing = {
+      getMockName: () => 'dioxus.greet',
+      mockReset: vi.fn().mockRejectedValue(new Error('reset failed')),
+    };
     mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
     vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
     vi.mocked(browserB.execute).mockRejectedValueOnce(new Error('page is loading'));

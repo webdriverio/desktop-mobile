@@ -443,6 +443,7 @@ describe('browser mode — multiremote mocks', () => {
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('greet')));
     }
+    instance('browserA').execute.mockResolvedValueOnce(true);
     expect(await tauriOf('browserA').mock('greet')).toBe(mockA);
   });
 

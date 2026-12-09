@@ -7,6 +7,7 @@ import mockStore from '../mockStore.js';
 
 const log = createLogger('tauri-service', 'mock');
 const interceptor = createIpcInterceptor('tauri');
+const SPY_CHECK_SCRIPT = `return typeof window.__wdio_spy__?.fn === 'function'`;
 
 interface TauriServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
@@ -65,9 +66,17 @@ async function ensureBrowserModeMockRegistered(
   const checkScript = `return (${interceptor.buildRegistrationCheckScript(command)})()`;
   const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
   const registerIfMissing = async (browser: WebdriverIO.Browser) => {
-    if (!(await browser.execute(checkScript))) {
-      await browser.execute(registerScript);
+    if (await browser.execute(checkScript)) {
+      return;
     }
+    // Only browser.url() sets the IPC layer up again, so a reload the app made itself leaves the page without it
+    if (!(await browser.execute(SPY_CHECK_SCRIPT))) {
+      throw new Error(
+        `browser.tauri.mock("${command}"): the page reloaded without browser.url(), so mocking isn't set up in it. ` +
+          'Load the page with browser.url(), then call mock() again.',
+      );
+    }
+    await browser.execute(registerScript);
   };
 
   if (isMultiremote(browserContext)) {

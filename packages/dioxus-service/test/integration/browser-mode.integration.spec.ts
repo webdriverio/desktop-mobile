@@ -240,7 +240,10 @@ describe('browser mode — mock lifecycle', () => {
     // A navigation wipes window.__wdio_mocks__
     await browser.url(`${DEV_SERVER}/page2`);
 
-    browser.execute.mockClear();
+    browser.execute
+      .mockClear()
+      .mockResolvedValueOnce({ __wdio_value__: false })
+      .mockResolvedValueOnce({ __wdio_value__: true });
     const recovered = await dioxusApi().mock('read_file');
 
     expect(recovered).toBe(original);

@@ -65,6 +65,24 @@ describe('mock Command', () => {
     );
   });
 
+  it('should say the page reloaded without browser.url() when the browser-mode spy is gone', async () => {
+    const execute = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    const browserModeBrowser = {
+      isMultiremote: false,
+      __wdioBrowserMode__: true,
+      execute,
+      tauri: { execute: vi.fn() },
+    } as unknown as WebdriverIO.Browser;
+    mockStore.setMock(browserModeBrowser, mockedCommand);
+
+    await expect(mock.call({ browser: browserModeBrowser }, 'get_platform_info')).rejects.toMatchObject({
+      message:
+        'browser.tauri.mock("get_platform_info"): the page reloaded without browser.url(), so mocking isn\'t set up in it. ' +
+        'Load the page with browser.url(), then call mock() again.',
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('should reject with the registration error, still try the reset and keep the native mock', async () => {
     (registerNativeMockAgain as Mock).mockRejectedValueOnce(new Error('invalid session id'));
     mockedCommand.mockReset = vi.fn().mockRejectedValue(new Error('reset failed too'));
@@ -80,7 +98,7 @@ describe('mock Command', () => {
   });
 
   it('should re-register an existing browser-mode mock when navigation wiped window.__wdio_mocks__', async () => {
-    const execute = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(undefined);
+    const execute = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(undefined);
     const browserModeBrowser = {
       isMultiremote: false,
       __wdioBrowserMode__: true,
@@ -92,8 +110,8 @@ describe('mock Command', () => {
     const retrievedMock = await mock.call({ browser: browserModeBrowser }, 'get_platform_info');
 
     expect(retrievedMock).toBe(mockedCommand);
-    expect(execute).toHaveBeenCalledTimes(2);
-    expect(execute.mock.calls[1][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute.mock.calls[2][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
     expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
     expect(registerNativeMockAgain).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
@@ -270,16 +288,17 @@ describe('mock Command', () => {
 
     it('should re-register missing browser-mode mocks on each multiremote instance from the root', async () => {
       (fakes.root as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
-      (fakes.browserA.execute as Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(undefined);
-      (fakes.browserB.execute as Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(undefined);
+      for (const instance of [fakes.browserA, fakes.browserB]) {
+        (instance.execute as Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      }
       mockStore.setMock(fakes.root as unknown as WebdriverIO.Browser, mockedCommand);
 
       const retrieved = await mock.call({ browser: fakes.root }, 'get_platform_info');
 
       expect(retrieved).toBe(mockedCommand);
       for (const instance of [fakes.browserA, fakes.browserB]) {
-        expect(instance.execute).toHaveBeenCalledTimes(2);
-        expect((instance.execute as Mock).mock.calls[1][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
+        expect(instance.execute).toHaveBeenCalledTimes(3);
+        expect((instance.execute as Mock).mock.calls[2][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
       }
       expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
       expect(createMock).not.toHaveBeenCalled();
@@ -299,15 +318,15 @@ describe('mock Command', () => {
     it('should re-register only on the multiremote instance whose browser-mode mock was wiped', async () => {
       (fakes.root as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
       (fakes.browserA.execute as Mock).mockResolvedValueOnce(true);
-      (fakes.browserB.execute as Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(undefined);
+      (fakes.browserB.execute as Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       mockStore.setMock(fakes.root as unknown as WebdriverIO.Browser, mockedCommand);
 
       const retrieved = await mock.call({ browser: fakes.root }, 'get_platform_info');
 
       expect(retrieved).toBe(mockedCommand);
       expect(fakes.browserA.execute).toHaveBeenCalledTimes(1);
-      expect(fakes.browserB.execute).toHaveBeenCalledTimes(2);
-      expect((fakes.browserB.execute as Mock).mock.calls[1][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
+      expect(fakes.browserB.execute).toHaveBeenCalledTimes(3);
+      expect((fakes.browserB.execute as Mock).mock.calls[2][0]).toContain('window.__wdio_mocks__["get_platform_info"]');
       expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
       expect(createMock).not.toHaveBeenCalled();
     });
