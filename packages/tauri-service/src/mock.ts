@@ -18,7 +18,8 @@ async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: str
   return browser.execute(`return (${script})()`) as Promise<T>;
 }
 
-// A navigation empties the page's mocks. Registering again puts back a fresh in-page mock, in the mock's own window.
+// A navigation empties the page's mocks. Registering again puts back a fresh in-page mock, in the mock's window,
+// or in the session's current window when the first registration reported none.
 export async function registerNativeMockAgain(mock: TauriMock): Promise<void> {
   await nativeRegistrations.get(mock)?.();
 }

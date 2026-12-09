@@ -52,6 +52,20 @@ describe('TauriAdapter integration (synthetic window)', () => {
       win.__wdio_mocks__[name] = fn();
       expect(evalScript(check, win)).toBe(true);
     });
+
+    it('should escape the name in the scripts that register and unregister the mock', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const register = interceptor.buildRegistrationScript(name);
+      const unregister = interceptor.buildUnregistrationScript(name);
+      expect(register).not.toMatch(/[\u2028\u2029<]/);
+      expect(unregister).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(register, win);
+      expect(win.__wdio_mocks__[name].getMockName()).toBe(`tauri.${name}`);
+      evalScript(unregister, win);
+      expect(win.__wdio_mocks__[name]).toBeUndefined();
+    });
   });
 
   describe('buildRegistrationScript', () => {

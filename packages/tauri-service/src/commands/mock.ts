@@ -70,7 +70,7 @@ async function ensureBrowserModeMockRegistered(
     }
   };
 
-  if (isMultiremote(browserContext) && Array.isArray(browserContext.instances) && browserContext.instances.length > 0) {
+  if (isMultiremote(browserContext)) {
     const { failures } = await settleOnEach(
       browserContext.instances.map((name) => ({ name })),
       ({ name }) => registerIfMissing(requireInstance(browserContext, name)),

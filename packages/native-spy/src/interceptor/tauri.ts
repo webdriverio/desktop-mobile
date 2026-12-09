@@ -1,5 +1,11 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
-import { CALL_DATA_REPLACER, errorReconstructExpr, mockLookupExpr, WDIO_MOCK_SETUP_SCRIPT } from './injection.js';
+import {
+  CALL_DATA_REPLACER,
+  errorReconstructExpr,
+  mockLookupExpr,
+  scriptStringLiteral,
+  WDIO_MOCK_SETUP_SCRIPT,
+} from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
@@ -13,9 +19,9 @@ export class TauriAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Make sure @wdio/tauri-plugin is imported and initialized in your app.'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`tauri.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`tauri.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
   return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
 }`;
@@ -66,8 +72,8 @@ export class TauriAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_tauri) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -197,7 +203,7 @@ ${WDIO_MOCK_SETUP_SCRIPT}
   const tauri = _tauri ?? { core: { invoke: (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args) } };
   const mockObj = ${lookup};
   if (typeof mockObj?.withImplementation !== 'function') {
-    throw new Error(${JSON.stringify(`${mockName} is not mocked in this window`)});
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
   }
   let result;
   await mockObj.withImplementation(impl, async () => { result = await callback(tauri); });

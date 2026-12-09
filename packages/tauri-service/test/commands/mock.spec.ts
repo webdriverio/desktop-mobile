@@ -285,6 +285,17 @@ describe('mock Command', () => {
       expect(createMock).not.toHaveBeenCalled();
     });
 
+    it('should never run the browser-mode check on the root itself, whose result is one entry per instance', async () => {
+      (fakes.root as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
+      (fakes.root as unknown as { instances: string[] }).instances = [];
+      mockStore.setMock(fakes.root as unknown as WebdriverIO.Browser, mockedCommand);
+
+      await mock.call({ browser: fakes.root }, 'get_platform_info');
+
+      expect(fakes.root.execute).not.toHaveBeenCalled();
+      expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
+    });
+
     it('should re-register only on the multiremote instance whose browser-mode mock was wiped', async () => {
       (fakes.root as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
       (fakes.browserA.execute as Mock).mockResolvedValueOnce(true);

@@ -1,6 +1,19 @@
-// JSON.stringify leaves U+2028, U+2029 and `<` raw, which can break out of a script
-function scriptStringLiteral(value: string): string {
-  return JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/</g, '\\x3C');
+const unsafeJsCharMap: Record<string, string> = {
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+};
+
+// JSON.stringify leaves U+2028, U+2029 and `</` raw, which can break out of a script
+export function escapeUnsafeJsChars(str: string): string {
+  return str
+    .replace(/[<>/]/g, (ch) => unsafeJsCharMap[ch])
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function scriptStringLiteral(value: string): string {
+  return escapeUnsafeJsChars(JSON.stringify(value));
 }
 
 export function mockLookupExpr(mockName: string): string {
