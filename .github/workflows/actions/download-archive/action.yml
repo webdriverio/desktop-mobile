@@ -176,6 +176,15 @@ runs:
       if: steps.cache-restore.outputs.cache-hit == 'true' || steps.download-artifact.outputs.success == 'true'
       shell: bash
       run: |
+        # Git Bash on Windows runners doesn't always ship unzip, but the images include 7-Zip.
+        extract_zip() {
+          if command -v unzip > /dev/null 2>&1; then
+            unzip -q -o "$1" -d "$2"
+          else
+            7z x -y -bso0 -bsp0 "$1" -o"$2"
+          fi
+        }
+
         # Reusable function to copy directories safely
         copy_directory() {
           local src_dir="$1"
@@ -228,7 +237,7 @@ runs:
             echo "Found zip file at $ARCHIVE_PATH, extracting..."
             SOURCE_DIR="${RUNNER_TEMP}/artifact-extract-${{ github.run_id }}-${{ github.run_attempt }}"
             mkdir -p "$SOURCE_DIR"
-            unzip -q -o "$ARCHIVE_PATH" -d "$SOURCE_DIR"
+            extract_zip "$ARCHIVE_PATH" "$SOURCE_DIR"
             if [ $? -ne 0 ]; then
               echo "::error::Failed to extract archive from cache"
               exit 1
@@ -252,7 +261,7 @@ runs:
           NORMALIZED_PATH=$(echo "$ARCHIVE_PATH" | sed 's|\\|/|g')
           SOURCE_DIR="${RUNNER_TEMP}/artifact-extract-${{ github.run_id }}-${{ github.run_attempt }}"
           mkdir -p "$SOURCE_DIR"
-          unzip -q -o "$NORMALIZED_PATH" -d "$SOURCE_DIR"
+          extract_zip "$NORMALIZED_PATH" "$SOURCE_DIR"
 
           if [ $? -ne 0 ]; then
             echo "::error::Failed to extract archive"
