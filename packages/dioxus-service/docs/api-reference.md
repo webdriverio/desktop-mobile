@@ -59,7 +59,7 @@ const href = await browser.dioxus.execute('window.location.href');
 
 ### `browser.dioxus.mock(command)`
 
-Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior. Calling it again for a mocked command returns the same mock, reset.
+Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior. Calling it again for a mocked command returns the same mock, reset. If a reload or navigation has emptied the page's mocks, that call also puts the mock back in the page.
 
 **Parameters:**
 

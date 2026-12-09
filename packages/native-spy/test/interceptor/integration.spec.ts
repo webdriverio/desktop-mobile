@@ -27,6 +27,33 @@ function evalScript(script: string, win: SyntheticWindow): unknown {
 describe('TauriAdapter integration (synthetic window)', () => {
   const interceptor = createIpcInterceptor('tauri');
 
+  describe('buildRegistrationCheckScript', () => {
+    it('should report whether the page holds the mock', () => {
+      const win = makeSyntheticWindow();
+      const check = interceptor.buildRegistrationCheckScript('my_cmd');
+      expect(evalScript(check, win)).toBe(false);
+
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      expect(evalScript(check, win)).toBe(true);
+    });
+
+    it('should report false when the page has no mocks at all', () => {
+      const win = makeSyntheticWindow() as Partial<SyntheticWindow>;
+      delete win.__wdio_mocks__;
+      expect(evalScript(interceptor.buildRegistrationCheckScript('my_cmd'), win as SyntheticWindow)).toBe(false);
+    });
+
+    it('should escape a name that could break out of a script', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const check = interceptor.buildRegistrationCheckScript(name);
+      expect(check).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      win.__wdio_mocks__[name] = fn();
+      expect(evalScript(check, win)).toBe(true);
+    });
+  });
+
   describe('buildRegistrationScript', () => {
     it('should create a mock in __wdio_mocks__', () => {
       const win = makeSyntheticWindow();

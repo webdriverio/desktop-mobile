@@ -8,6 +8,7 @@ import mockStore from './mockStore.js';
 const log = createLogger('tauri-service', 'mock');
 const interceptor = createIpcInterceptor('tauri');
 const WINDOW_CLOSED = Symbol('window closed');
+const nativeRegistrations = new WeakMap<TauriMock, () => Promise<void>>();
 
 export function isBrowserMode(browser: WebdriverIO.Browser): boolean {
   return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
@@ -15,6 +16,11 @@ export function isBrowserMode(browser: WebdriverIO.Browser): boolean {
 
 async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: string): Promise<T> {
   return browser.execute(`return (${script})()`) as Promise<T>;
+}
+
+// A navigation empties the page's mocks. Registering again puts back a fresh in-page mock, in the mock's own window.
+export async function registerNativeMockAgain(mock: TauriMock): Promise<void> {
+  await nativeRegistrations.get(mock)?.();
 }
 
 export async function createMock(command: string, browserContext?: WebdriverIO.Browser): Promise<TauriMock> {
@@ -253,6 +259,10 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   wrapperMock.update = mock.update.bind(mock);
 
   wrapperMock.__isTauriMock = true;
+
+  nativeRegistrations.set(wrapperMock, async () => {
+    await executeUnlessWindowClosed<unknown>(interceptor.buildRegistrationScript(command));
+  });
 
   return wrapperMock;
 }

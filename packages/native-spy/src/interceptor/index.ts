@@ -1,6 +1,7 @@
 import { DioxusAdapter } from './dioxus.js';
 import { ElectronAdapter } from './electron.js';
 import type { Framework, FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
+import { buildRegistrationCheckScript } from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { serializeHandler } from './serialize.js';
@@ -22,6 +23,8 @@ export interface IpcInterceptor {
   readonly framework: Framework;
   serializeHandler(fn: (...a: unknown[]) => unknown): SerializedHandler;
   buildRegistrationScript(mockName: string): string;
+  /** Resolves to whether the page still holds the mock, which a navigation wipes. */
+  buildRegistrationCheckScript(mockName: string): string;
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once?: boolean): string;
   buildInnerInvocationScript(mockName: string, method: InnerMockMethod): string;
   buildInnerSetterScript(mockName: string, method: InnerMockSetterMethod, value: unknown): string;
@@ -58,6 +61,10 @@ class IpcInterceptorImpl implements IpcInterceptor {
 
   buildRegistrationScript(mockName: string): string {
     return this.adapter.buildRegistrationScript(mockName);
+  }
+
+  buildRegistrationCheckScript(mockName: string): string {
+    return buildRegistrationCheckScript(mockName);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once?: boolean): string {

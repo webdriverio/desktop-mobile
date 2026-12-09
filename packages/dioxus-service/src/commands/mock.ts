@@ -3,28 +3,17 @@
 import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { DioxusMock } from '@wdio/native-types';
-import { isMultiremote } from '@wdio/native-utils';
+import { createLogger, isMultiremote } from '@wdio/native-utils';
 
 import { createMock } from '../mock.js';
 import mockStore from '../mockStore.js';
 import { runInterceptorScript } from './execute.js';
 
+const log = createLogger('dioxus-service', 'mock');
 const interceptor = createIpcInterceptor('dioxus');
 
-// JSON.stringify leaves U+2028, U+2029 and `<` raw, which can break out of a script
-function toScriptLiteral(value: string): string {
-  return JSON.stringify(value)
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029')
-    .replace(/</g, '\\x3C');
-}
-
 async function registerIfMissing(browser: WebdriverIO.Browser, command: string): Promise<void> {
-  const isRegistered = await runInterceptorScript<boolean>(
-    browser,
-    `(_dx) => typeof window.__wdio_mocks__?.[${toScriptLiteral(command)}] === 'function'`,
-  );
-  if (!isRegistered) {
+  if (!(await runInterceptorScript<boolean>(browser, interceptor.buildRegistrationCheckScript(command)))) {
     await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
   }
 }
@@ -50,7 +39,17 @@ export async function mock(command: string, browserContext?: WebdriverIO.Browser
   if (!existing) {
     return createMock(command, browserContext);
   }
-  await ensureMockRegistered(owner, command);
+  try {
+    await ensureMockRegistered(owner, command);
+  } catch (error) {
+    // Instances that did register hold a fresh in-page mock, so reset the test side to match
+    try {
+      await existing.mockReset();
+    } catch (resetError) {
+      log.debug(`[${command}] Reset after a failed registration also failed:`, resetError);
+    }
+    throw error;
+  }
   await existing.mockReset();
   return existing;
 }

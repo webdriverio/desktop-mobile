@@ -373,10 +373,10 @@ describe('mock', () => {
     expect(existing.mockReset).toHaveBeenCalledOnce();
   });
 
-  it('should name the multiremote instance whose mock could not be registered again', async () => {
+  it('should name the multiremote instance whose mock could not be registered again, and still try the reset', async () => {
     const { root, browserA, browserB } = createFakeMultiremote();
     const rootBrowser = root as unknown as WebdriverIO.Browser;
-    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
+    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockRejectedValue(new Error('reset failed')) };
     mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
     vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
     vi.mocked(browserB.execute).mockRejectedValueOnce(new Error('page is loading'));
@@ -385,7 +385,7 @@ describe('mock', () => {
       message: 'mock failed on browserB: page is loading',
     });
 
-    expect(existing.mockReset).not.toHaveBeenCalled();
+    expect(existing.mockReset).toHaveBeenCalledOnce();
   });
 
   it('should find an existing mock whose command contains script-breaking characters', async () => {
