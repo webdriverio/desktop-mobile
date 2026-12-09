@@ -74,19 +74,19 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   /**
    * Clear mocked Electron API function(s).
    *
-   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param prefix clear only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
   clearAllMocks: (prefix?: string) => Promise<void>;
   /**
    * Reset mocked Electron API function(s).
    *
-   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param prefix reset only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
   resetAllMocks: (prefix?: string) => Promise<void>;
   /**
    * Restore mocked Electron API function(s).
    *
-   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param prefix restore only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
   restoreAllMocks: (prefix?: string) => Promise<void>;
   /**
