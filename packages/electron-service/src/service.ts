@@ -26,7 +26,7 @@ import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
-import { getMockOwners, runOnMockOwners } from './commands/forEachMock.js';
+import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
 import { isMockFunction } from './commands/isMockFunction.js';
 import { mock } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
@@ -462,24 +462,16 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     if (!this.browser) {
       return;
     }
-    const targets = (await getMockOwners(this.browser)).map((target) => ({
-      target,
-      options: this.instanceOptions(target.caps),
-    }));
+    const targets = await getMockOwners(this.browser);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
     for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.flatMap(({ target, options }) => {
-        const value = options[option];
-        return value === true || typeof value === 'string'
-          ? [{ ...target, prefix: typeof value === 'string' ? value : undefined }]
-          : [];
-      });
+      const enabled = targets.filter(({ caps }) => this.instanceOptions(caps)[option]);
       if (enabled.length === 0) {
         continue;
       }
       try {
-        await runOnMockOwners(commandName, enabled, op);
+        await runOnMockOwners(commandName, enabled, (owner) => runMockOp(owner, op));
       } catch (error) {
         failures.push(error);
       }
@@ -916,15 +908,15 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
   const mockContext = { browser };
 
   return {
-    clearAllMocks: getMethod((apiName?: string) => clearAllMocks.call(mockContext, apiName)),
+    clearAllMocks: getMethod((prefix?: string) => clearAllMocks.call(mockContext, prefix)),
     execute: getMethod((script: string | AbstractFn, ...args: unknown[]) =>
       execute.apply(this, [browser, cdpBridge as ElectronCdpBridge, script, ...args]),
     ),
     isMockFunction: getMethod(isMockFunction.bind(this)),
     mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName)),
     mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName)),
-    resetAllMocks: getMethod((apiName?: string) => resetAllMocks.call(mockContext, apiName)),
-    restoreAllMocks: getMethod((apiName?: string) => restoreAllMocks.call(mockContext, apiName)),
+    resetAllMocks: getMethod((prefix?: string) => resetAllMocks.call(mockContext, prefix)),
+    restoreAllMocks: getMethod((prefix?: string) => restoreAllMocks.call(mockContext, prefix)),
     triggerDeeplink: getMethod(deeplink, false), // doesn't require CDP
     emitEvent: getMethod(async (channel: string, ...args: unknown[]): Promise<void> => {
       if (isMultiremote(browser)) {

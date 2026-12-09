@@ -88,6 +88,7 @@ describe('Electron APIs using Multiremote', () => {
     await browserB.electron.restoreAllMocks();
   });
 
+  // Only browserA sets restoreMocks, so before the second test only its mock is restored.
   describe("each instance's restoreMocks", () => {
     it('should mock an API in both instances', async () => {
       const multi = multiRemoteBrowser as WebdriverIO.MultiRemoteBrowser;
@@ -96,21 +97,18 @@ describe('Electron APIs using Multiremote', () => {
 
       await (await browserA.electron.mock('app', 'getName')).mockReturnValue('mocked in A');
       await (await browserB.electron.mock('app', 'getName')).mockReturnValue('mocked in B');
-      await (await browserA.electron.mock('app', 'getVersion')).mockReturnValue('2.7.0-test');
 
       expect(await browserA.electron.execute((electron) => electron.app.getName())).toBe('mocked in A');
       expect(await browserB.electron.execute((electron) => electron.app.getName())).toBe('mocked in B');
     });
 
-    it('should restore only the matching mock on the configured instance', async () => {
+    it('should restore only the mocks of the instance that sets restoreMocks', async () => {
       const multi = multiRemoteBrowser as WebdriverIO.MultiRemoteBrowser;
       const browserA = multi.getInstance('browserA');
       const browserB = multi.getInstance('browserB');
 
       expect(await browserA.electron.execute((electron) => electron.app.getName())).toBe(getExpectedAppName());
       expect(await browserB.electron.execute((electron) => electron.app.getName())).toBe('mocked in B');
-      expect(await browserA.electron.execute((electron) => electron.app.getVersion())).toBe('2.7.0-test');
-      await browserA.electron.restoreAllMocks();
       await browserB.electron.restoreAllMocks();
     });
   });

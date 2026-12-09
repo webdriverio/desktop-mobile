@@ -198,26 +198,26 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls `mockClear()` before each test to clear the matching mocks' call history.
+Calls `mockClear()` on every mock before each test, clearing their call history.
 
-Type: `boolean | string`
+Type: `boolean`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls `mockReset()` before each test to clear the matching mocks' call history and reset their implementations.
+Calls `mockReset()` on every mock before each test, clearing their call history and resetting their implementations.
 
-Type: `boolean | string`
+Type: `boolean`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls `mockRestore()` before each test to remove the matching mocks and restore the original functions.
+Calls `mockRestore()` on every mock before each test, removing them and restoring the original functions.
 
-Type: `boolean | string`
+Type: `boolean`
 Default: `false`
 
-`true` or `''` applies the option to every mock, and `false` turns it off. Any other string is a prefix, matched as in `clearAllMocks(prefix)`: `clearMocks: 'dialog.'` clears the native `dialog` method mocks, and `resetMocks: 'files:'` resets browser-mode channels such as `files:open`.
+To limit one of these to some mocks, call `clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead. See [Prefixes](./api-reference.md#prefixes).
 
 **Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks. Mocks created on the multiremote root use the service-level setting.
 

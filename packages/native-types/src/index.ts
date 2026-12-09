@@ -190,8 +190,6 @@ import type { ReactNativeServiceGlobalOptions, ReactNativeServiceOptions } from 
 import type { ElementBase, Fn } from './shared.js';
 import type { TauriServiceGlobalOptions, TauriServiceOptions } from './tauri.js';
 
-type MockCleanupOption = 'clearMocks' | 'resetMocks' | 'restoreMocks';
-
 declare global {
   interface Window {
     wdioElectron: WdioElectronWindowObj;
@@ -222,19 +220,14 @@ declare global {
       'wdio:reactNativeServiceOptions'?: ReactNativeServiceOptions;
       'wdio:flutterServiceOptions'?: FlutterServiceOptions;
     }
-    // Workaround for #1205: only Electron's cleanup options take a prefix so far; drop once MockLifecycleConfig does.
     interface ServiceOption
-      extends Omit<ElectronServiceGlobalOptions, MockCleanupOption>,
-        Omit<TauriServiceGlobalOptions, MockCleanupOption>,
+      extends ElectronServiceGlobalOptions,
+        TauriServiceGlobalOptions,
         // Tauri's driverProvider already includes every Dioxus provider.
-        Omit<DioxusServiceGlobalOptions, MockCleanupOption | 'driverProvider'>,
-        Omit<ElectrobunServiceGlobalOptions, MockCleanupOption>,
-        Omit<ReactNativeServiceGlobalOptions, MockCleanupOption>,
-        Omit<FlutterServiceGlobalOptions, MockCleanupOption> {
-      clearMocks?: boolean | string;
-      resetMocks?: boolean | string;
-      restoreMocks?: boolean | string;
-    }
+        Omit<DioxusServiceGlobalOptions, 'driverProvider'>,
+        ElectrobunServiceGlobalOptions,
+        ReactNativeServiceGlobalOptions,
+        FlutterServiceGlobalOptions {}
   }
 
   var __name: (func: Fn) => Fn;

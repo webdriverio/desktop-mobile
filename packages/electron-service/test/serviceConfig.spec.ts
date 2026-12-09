@@ -31,6 +31,14 @@ describe('ServiceConfig', () => {
       expect(config.cdpOptions).toStrictEqual({ [internalOption]: expected });
     });
 
+    it('should keep a service option that the capability leaves undefined', () => {
+      const config = new MockServiceConfig(
+        { restoreMocks: true },
+        { 'wdio:electronServiceOptions': { restoreMocks: undefined } },
+      );
+      expect(config.globalOptions).toStrictEqual({ restoreMocks: true });
+    });
+
     it('should set and return the globalOptions', () => {
       const globalOptions = { rootDir: '/path/to/my-app' };
       const config = new MockServiceConfig(globalOptions, {});

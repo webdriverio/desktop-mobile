@@ -191,7 +191,7 @@ export const config = {
     [
       'electron',
       {
-        clearMocks: 'dialog.', // Calls mockClear() on dialog mocks before each test
+        clearMocks: true, // Calls mockClear() before each test
         resetMocks: false, // Calls mockReset() before each test
         restoreMocks: false, // Calls mockRestore() before each test
       },
@@ -200,7 +200,7 @@ export const config = {
 };
 ```
 
-A string limits the option to mocks whose name starts with it, as the prefix argument of `clearAllMocks()` does. See [`clearMocks`](./configuration.md#clearmocks).
+These apply to every mock. To limit one to some mocks, call the matching method with a [prefix](./api-reference.md#prefixes) in a `beforeEach` hook.
 
 ### Mocking in Multiremote
 

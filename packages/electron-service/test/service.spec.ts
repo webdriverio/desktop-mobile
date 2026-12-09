@@ -1028,43 +1028,6 @@ describe('Electron Worker Service', () => {
       expect(mockStore.getMocks).toHaveBeenCalledWith(browser);
     });
 
-    it.each([
-      ['clearMocks', 'mockClear'],
-      ['resetMocks', 'mockReset'],
-      ['restoreMocks', 'mockRestore'],
-    ] as const)('should limit %s to the configured API prefix', async (option, op) => {
-      instance = new ElectronWorkerService({ [option]: 'dialog.' }, {});
-      await instance.before({}, [], browser);
-      const dialog = createLifecycleMock('electron.dialog.showOpenDialog');
-      const app = createLifecycleMock('electron.app.getName');
-      vi.mocked(mockStore.getMocks).mockReturnValue(
-        [dialog, app].map((mock) => [mock.getMockName(), mock as unknown as ElectronFunctionMock]),
-      );
-
-      await instance.beforeTest();
-
-      expect(dialog[op]).toHaveBeenCalledOnce();
-      expect(app[op]).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['clearMocks', 'mockClear'],
-      ['resetMocks', 'mockReset'],
-      ['restoreMocks', 'mockRestore'],
-    ] as const)('should let an empty %s match all mocks and false skip them', async (option, op) => {
-      for (const value of ['', false] as const) {
-        instance = new ElectronWorkerService(
-          { [option]: 'dialog.' },
-          { 'wdio:electronServiceOptions': { [option]: value } },
-        );
-        await instance.before({}, [], browser);
-        const mock = createLifecycleMock('electron.app.getName');
-        storeMocks(new Map([[browser, mock]]));
-        await instance.beforeTest();
-        expect(mock[op]).toHaveBeenCalledTimes(value === '' ? 1 : 0);
-      }
-    });
-
     it('should read the options set in the capabilities', async () => {
       instance = new ElectronWorkerService({}, { 'wdio:electronServiceOptions': { restoreMocks: true } });
       await instance.before({}, [], browser);

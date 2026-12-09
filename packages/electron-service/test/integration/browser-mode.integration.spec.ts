@@ -525,22 +525,6 @@ describe('browser mode — multiremote mocks', () => {
     expect(instance('browserB').execute).not.toHaveBeenCalled();
   });
 
-  it('should apply the instance or service prefix to its own IPC channels before each test', async () => {
-    const service = await setUp({ restoreMocks: 'user:' }, { browserA: { restoreMocks: 'file:' }, browserB: {} });
-    for (const name of ['browserA', 'browserB']) {
-      await electronOf(name).mock('user:get');
-      await electronOf(name).mock('file:get');
-    }
-    clearExecuteCalls();
-
-    await service.beforeTest();
-
-    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('file:get'));
-    expect(instance('browserA').execute).not.toHaveBeenCalledWith(unregistrationScript('user:get'));
-    expect(instance('browserB').execute).toHaveBeenCalledWith(unregistrationScript('user:get'));
-    expect(instance('browserB').execute).not.toHaveBeenCalledWith(unregistrationScript('file:get'));
-  });
-
   it('should restore every instance before each test when the service sets restoreMocks', async () => {
     const service = await setUp({ restoreMocks: true });
     await electronOf('browserA').mock('get-user');

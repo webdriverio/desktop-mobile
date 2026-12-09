@@ -74,21 +74,21 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   /**
    * Clear mocked Electron API function(s).
    *
-   * @param apiName mocked api to clear
+   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
-  clearAllMocks: (apiName?: string) => Promise<void>;
+  clearAllMocks: (prefix?: string) => Promise<void>;
   /**
    * Reset mocked Electron API function(s).
    *
-   * @param apiName mocked api to reset
+   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
-  resetAllMocks: (apiName?: string) => Promise<void>;
+  resetAllMocks: (prefix?: string) => Promise<void>;
   /**
    * Restore mocked Electron API function(s).
    *
-   * @param apiName mocked api to remove
+   * @param prefix limits it to mocks whose name starts with this, such as `'dialog.'` or `'files:'`
    */
-  restoreAllMocks: (apiName?: string) => Promise<void>;
+  restoreAllMocks: (prefix?: string) => Promise<void>;
   /**
    * Checks that a given parameter is an Electron mock function. If you are using TypeScript, it will also narrow down its type.
    */
@@ -147,10 +147,6 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   emitEvent: (channel: string, ...args: unknown[]) => Promise<void>;
 }
 
-type ElectronCleanupOption = 'clearMocks' | 'resetMocks' | 'restoreMocks';
-type ElectronBaseOptions<T> = Omit<T, ElectronCleanupOption | `${ElectronCleanupOption}Prefix`> &
-  Partial<Record<ElectronCleanupOption, boolean | string>>;
-
 /**
  * Fields from BaseServiceOptions that are not consumed by the Electron service.
  * Captured here so the Omit list stays in sync with the documented surface.
@@ -160,14 +156,16 @@ type ElectronUnsupportedBaseOptions =
   | 'captureBackendLogs'
   | 'captureFrontendLogs'
   | 'backendLogLevel'
-  | 'frontendLogLevel';
+  | 'frontendLogLevel'
+  | 'clearMocksPrefix'
+  | 'resetMocksPrefix'
+  | 'restoreMocksPrefix';
 
 /**
  * The options for the Electron Service.
  * Extends base service options with Electron-specific configuration.
  */
-export interface ElectronServiceOptions
-  extends Omit<ElectronBaseOptions<BaseServiceOptions>, ElectronUnsupportedBaseOptions> {
+export interface ElectronServiceOptions extends Omit<BaseServiceOptions, ElectronUnsupportedBaseOptions> {
   /**
    * The path to the electron entry point of the app for testing.
    */
@@ -229,8 +227,14 @@ export interface ElectronServiceOptions
  */
 export interface ElectronServiceGlobalOptions
   extends Omit<
-    ElectronBaseOptions<BaseServiceGlobalOptions>,
-    'captureBackendLogs' | 'captureFrontendLogs' | 'backendLogLevel' | 'frontendLogLevel'
+    BaseServiceGlobalOptions,
+    | 'captureBackendLogs'
+    | 'captureFrontendLogs'
+    | 'backendLogLevel'
+    | 'frontendLogLevel'
+    | 'clearMocksPrefix'
+    | 'resetMocksPrefix'
+    | 'restoreMocksPrefix'
   > {
   /**
    * Where the service looks for the app's `package.json`, searching upward. It reads the Electron version and the
