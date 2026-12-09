@@ -1057,7 +1057,7 @@ expect(mockGetName).toHaveBeenCalledTimes(1);
 
 ### `mockRestore()`
 
-Restores the original implementation to the Electron API function. In browser mode there's no original, so it unregisters the channel, and the renderer's next call to it throws.
+Restores the original Electron API function and removes the mock. To mock the function again, call `browser.electron.mock()`. In browser mode there's no original, so it unregisters the channel, and the renderer's next call to it throws.
 
 **Signature:**
 
