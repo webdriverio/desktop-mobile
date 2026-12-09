@@ -205,7 +205,7 @@ Default: `false`
 
 ### `resetMocks`:
 
-Calls `mockReset()` before each test to clear the matching mocks' history and reset their implementations.
+Calls `mockReset()` before each test to clear the matching mocks' call history and reset their implementations.
 
 Type: `boolean | string`
 Default: `false`
