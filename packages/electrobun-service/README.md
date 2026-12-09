@@ -104,6 +104,8 @@ DOM nodes and lists in the result:
 
 Mocks a function in the webview's global scope, named by its dotted path, such as `'api.saveFile'`. Resolves with a Vitest-style mock: `mockReturnValue`, `mockImplementation`, `mock.calls` and the rest, as in the other services.
 
+Calling `mock(target)` again for a mocked target returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. So set the implementation in `beforeEach`, after `mock()`, not in `beforeAll`. It also puts the mock back in the page after a reload.
+
 ### `browser.electrobun.clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
 
 Clear, reset or restore every mock, or only those whose path starts with `prefix`: `'api'` covers `api.*`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.

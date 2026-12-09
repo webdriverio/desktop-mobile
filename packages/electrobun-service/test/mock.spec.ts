@@ -114,15 +114,48 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should return the existing handle (idempotent install) when re-mocking the same target', async () => {
-      const { bridge, send } = makeBridge({ api: { fetchData: () => 1 } });
+      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
 
       const first = await createMock('api.fetchData', bridge, store);
-      send.mockClear();
       const second = await createMock('api.fetchData', bridge, store);
 
       expect(second).toBe(first);
-      // Install re-runs (idempotent in-page) but no second outer mock is built.
       expect(store.getMocks()).toHaveLength(1);
+    });
+
+    it('should reset the existing mock when re-mocking the same target', async () => {
+      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const first = await createMock('api.fetchData', bridge, store);
+      await first.mockReturnValue(7);
+      const spy = (window.api as { fetchData: () => unknown }).fetchData;
+      spy();
+      await first.update();
+      expect(first.mock.calls).toHaveLength(1);
+
+      const second = await createMock('api.fetchData', bridge, store);
+
+      expect(second.mock.calls).toHaveLength(0);
+      await second.update();
+      expect(second.mock.calls).toHaveLength(0);
+      expect(spy()).toBeUndefined();
+      expect(second.getMockName()).toBe('electrobun.api.fetchData');
+    });
+
+    it('should reinstall the recorder before resetting when the page reloaded', async () => {
+      const original = (): number => 1;
+      const { bridge, window } = makeBridge({ api: { fetchData: original } });
+      const first = await createMock('api.fetchData', bridge, store);
+      await first.mockReturnValue(7);
+
+      // A reload wipes the in-page registry and restores the page's own function.
+      delete window.__WDIO_ELECTROBUN_MOCKS__;
+      (window.api as { fetchData: unknown }).fetchData = original;
+
+      const second = await createMock('api.fetchData', bridge, store);
+
+      expect(second).toBe(first);
+      expect(window.__WDIO_ELECTROBUN_MOCKS__?.['api.fetchData']).toBeDefined();
+      expect((window.api as { fetchData: () => unknown }).fetchData()).toBeUndefined();
     });
   });
 
