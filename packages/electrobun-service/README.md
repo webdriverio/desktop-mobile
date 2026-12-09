@@ -114,6 +114,8 @@ Clear, reset or restore every mock, or only those whose path starts with `prefix
 
 Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened.
 
+Every call on a mock, `mock(target)` again included, acts on the active window, not the window the mock was created in ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Set up and check a mock without switching windows in between.
+
 ### `browser.electrobun.triggerDeeplink(url)`
 
 Opens a custom-scheme URL through the OS, so the app's `open-url` handler receives it. It works only on macOS, and not reliably there; see [Platform Support by Feature](#platform-support-by-feature).

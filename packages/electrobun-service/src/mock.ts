@@ -99,8 +99,8 @@ export async function createMock(
 
   const existing = store.getMock(target);
   if (existing) {
-    // Re-installs first: a page reload wipes the in-page registry, and the
-    // install script is idempotent, so this heals the recorder without double-wrapping.
+    // A page reload wipes the in-page registry; the install script is idempotent,
+    // so re-running it heals the recorder without double-wrapping.
     await evaluateInActiveTarget<void>(bridge, buildInstallScript(target), mockContext);
     await existing.mockReset();
     return existing;

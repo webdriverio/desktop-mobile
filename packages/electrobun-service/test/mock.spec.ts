@@ -141,7 +141,7 @@ describe('createMock (Electrobun mocking)', () => {
       expect(second.getMockName()).toBe('electrobun.api.fetchData');
     });
 
-    it('should reinstall the recorder before resetting when the page reloaded', async () => {
+    it('should reinstall the recorder when re-mocking after a page reload', async () => {
       const original = (): number => 1;
       const { bridge, window } = makeBridge({ api: { fetchData: original } });
       const first = await createMock('api.fetchData', bridge, store);

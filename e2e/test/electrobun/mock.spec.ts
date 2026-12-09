@@ -67,6 +67,20 @@ describe('Electrobun Mocking', () => {
 
       expect(mockWriteValue.mock.calls).toStrictEqual([[{ a: undefined }, undefined]]);
     });
+
+    it('should reset an existing mock when mock(target) is called again', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('before reset');
+      expect(await callTarget('readValue')).toBe('before reset');
+
+      const again = await browser.electrobun.mock('readValue');
+      await again.update();
+
+      expect(again).toBe(mockReadValue);
+      expect(again).toHaveBeenCalledTimes(0);
+      expect(await callTarget('readValue')).toBeUndefined();
+    });
   });
 
   describe('mock behaviour setters', () => {
