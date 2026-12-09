@@ -108,6 +108,22 @@ describe('createClassMock()', () => {
 
     expect(mockExecute).toHaveBeenCalledTimes(2);
     expect(mockExecute).toHaveBeenCalledWith(expect.any(Function), 'Tray', { internal: true });
+  });
+
+  it('should remove its method and constructor mocks from the store on mockRestore', async () => {
+    class MockTray {
+      setImage() {}
+    }
+    mockStore.clear();
+    mockExecute.mockImplementation(makeClassExecute({ Tray: MockTray }));
+    const mockTray = await createClassMock('Tray');
+    expect(mockStore.getMocks(globalThis.browser).map(([name]) => name)).toEqual([
+      'electron.Tray.setImage',
+      'electron.Tray.__constructor',
+    ]);
+
+    await mockTray.mockRestore();
+
     expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
   });
 

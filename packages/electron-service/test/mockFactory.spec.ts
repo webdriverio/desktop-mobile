@@ -1,5 +1,5 @@
 import type { ElectronFunctionMock } from '@wdio/native-types';
-import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { buildMockMethods, restoreElectronFunctionality } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
@@ -22,7 +22,6 @@ vi.doMock('@wdio/native-spy', () => ({
 }));
 
 beforeEach(() => {
-  mockStore.clear();
   mockFn = vi.fn();
   mockExecute = vi.fn();
   globalThis.browser = {
@@ -32,24 +31,35 @@ beforeEach(() => {
   } as unknown as WebdriverIO.Browser;
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('restoreElectronFunctionality()', () => {
-  it('should call mockRestore on the function when available and restore originalApi reference', async () => {
+  it('should find nothing to restore when the API does not exist', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn({}, ...args));
+
+    const result = await restoreElectronFunctionality('NonExistentAPI', 'someMethod', globalThis.browser);
+
+    expect(result).toBe('NO_RESTORE_AVAILABLE');
+  });
+
+  it('should restore and remove the spy when the API had no such function', async () => {
     const mockRestoreFn = vi.fn();
-    const originalFn = () => 'original';
     const electronApp: Record<string, unknown> = { getName: { mockRestore: mockRestoreFn } };
     mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => {
-      (globalThis as Record<string, unknown>).originalApi = { app: { getName: originalFn } };
+      delete (globalThis as Record<string, unknown>).originalApi;
       return fn({ app: electronApp }, ...args);
     });
 
     const result = await restoreElectronFunctionality('app', 'getName', globalThis.browser);
 
     expect(mockRestoreFn).toHaveBeenCalledTimes(1);
-    expect(electronApp.getName).toBe(originalFn);
+    expect(electronApp).not.toHaveProperty('getName');
     expect(result).toBe('SUCCESS_MOCK_RESTORE');
   });
 
-  it('should restore from originalApi as a fallback', async () => {
+  it('should put the original from originalApi back', async () => {
     const originalFn = () => 'original';
     const electronApp: Record<string, unknown> = { getName: () => 'current' };
     const electron = { app: electronApp };
@@ -62,10 +72,10 @@ describe('restoreElectronFunctionality()', () => {
     const result = await restoreElectronFunctionality('app', 'getName', globalThis.browser);
 
     expect(electronApp.getName).toBe(originalFn);
-    expect(result).toBe('SUCCESS_FALLBACK');
+    expect(result).toBe('SUCCESS');
   });
 
-  it('should return the in-app error rather than reject, so a mock of a missing API still restores', async () => {
+  it('should return an in-app error for mockRestore to report', async () => {
     const electron = {
       get app(): never {
         throw new Error('app is gone');
@@ -122,41 +132,39 @@ describe('buildMockMethods() when the app call fails', () => {
   it.each(['mockClear', 'mockReset', 'mockRestore'] as const)(
     'should leave the outer mock alone when %s fails',
     async (op) => {
-      mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock);
       await expect(mock[op]()).rejects.toMatchObject({ message: 'WebSocket is not connected' });
 
       expect(outerMock.mockClear).not.toHaveBeenCalled();
       expect(outerMock.mockReset).not.toHaveBeenCalled();
-      expect(mockStore.getMocks(globalThis.browser)).toHaveLength(1);
       expect(mockExecute).toHaveBeenCalledOnce();
     },
   );
 
-  it.each(['ERROR: Error: app is gone', 'NO_RESTORE_AVAILABLE'])(
-    'should keep the mock in mockStore when restoreElectronFunctionality returns %s',
-    async (restoreStatus) => {
-      mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock);
-      mockExecute.mockResolvedValueOnce(restoreStatus);
+  it('should keep the mock in the store when mockRestore fails, as the app still holds the spy', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
 
-      await mock.mockRestore();
+    await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'WebSocket is not connected' });
 
-      expect(outerMock.mockClear).not.toHaveBeenCalled();
-      expect(mockStore.getMocks(globalThis.browser)).toHaveLength(1);
-    },
-  );
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
 
-  it('should delete by canonical accessor key even if the mock was renamed with mockName()', async () => {
-    const apiEntry = { getMockName: () => 'electron.app.getName' } as ElectronFunctionMock;
-    const otherEntry = { getMockName: () => 'custom-name' } as ElectronFunctionMock;
-    mockStore.setMock(globalThis.browser, apiEntry);
-    mockStore.setMock(globalThis.browser, otherEntry);
-    outerMock.getMockName = vi.fn(() => 'custom-name');
-    mockExecute.mockResolvedValueOnce('SUCCESS_MOCK_RESTORE');
+  it('should report a failure from any instance of a multiremote root', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+    mockExecute.mockResolvedValue(['SUCCESS', 'ERROR: Error: app is gone']);
+
+    await expect(mock.mockRestore()).rejects.toMatchObject({
+      message: 'Failed to restore electron.app.getName: Error: app is gone',
+    });
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('should remove the mock once every instance of a multiremote root has restored', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+    mockExecute.mockResolvedValue(['SUCCESS', 'SUCCESS']);
 
     await mock.mockRestore();
 
-    expect(outerMock.mockClear).toHaveBeenCalledOnce();
-    expect(mockStore.getMocks(globalThis.browser)).toStrictEqual([['custom-name', otherEntry]]);
+    expect(deleteMock).toHaveBeenCalledWith(globalThis.browser, 'electron.app.getName');
   });
 });
 
@@ -249,17 +257,6 @@ describe('buildMockMethods() with prototype accessor', () => {
     expect(trayPrototype.setTitle).toBe(originalFn);
   });
 
-  it('should remove the mock from mockStore on mockRestore', async () => {
-    mockStore.setMock(globalThis.browser, { getMockName: () => 'electron.Tray.setTitle' } as ElectronFunctionMock);
-    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
-      fn({ Tray: { prototype: {} } }, ...args),
-    );
-
-    await mock.mockRestore();
-
-    expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
-  });
-
   it('should delete the prototype method if __protoOriginals has no entry on mockRestore', async () => {
     const trayPrototype: Record<string, unknown> = { setTitle: () => 'current' };
 
@@ -271,6 +268,39 @@ describe('buildMockMethods() with prototype accessor', () => {
     await mock.mockRestore();
 
     expect(Object.hasOwn(trayPrototype, 'setTitle')).toBe(false);
+  });
+
+  it('should restore without error when the class does not exist', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn({}, ...args));
+
+    await expect(mock.mockRestore()).resolves.toBe(mock);
+  });
+
+  it('should report a failed mockRestore and keep the mock in the store', async () => {
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+    const prototype = Object.freeze({ setTitle: () => 'current' });
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+      fn({ Tray: { prototype } }, ...args),
+    );
+
+    await expect(mock.mockRestore()).rejects.toMatchObject({
+      message: expect.stringContaining('Failed to restore electron.Tray.setTitle: TypeError'),
+    });
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('should leave the app and the store alone when mockRestore is called again', async () => {
+    mockExecute.mockImplementation((fn: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+      fn({ Tray: { prototype: {} } }, ...args),
+    );
+    await mock.mockRestore();
+    mockExecute.mockClear();
+    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
+
+    await mock.mockRestore();
+
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
   });
 });
 
