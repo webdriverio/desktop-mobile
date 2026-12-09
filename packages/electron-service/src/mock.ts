@@ -3,6 +3,7 @@ import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectronApiFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger, runThenSync } from '@wdio/native-utils';
 import { buildMockMethods, type MockApplyData, type MockReadAccessor } from './mockFactory.js';
+import mockStore from './mockStore.js';
 import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
 const log = createLogger('electron-service', 'mock');
@@ -291,13 +292,21 @@ export async function createElectronBrowserModeMock(
     return mock;
   };
 
+  const storeKey = `electron.${channel}`;
+  let ownsChannel = true;
   mock.mockRestore = async () => {
-    // There is no original Electron API to restore in browser mode — the IPC interceptor
-    // is always synthetic. Deregistering the channel would make future ipcRenderer.invoke
-    // calls throw "unmocked channel", breaking restoreMocks: true across tests.
-    // Behave like mockReset: clear history and implementation but keep the channel alive.
-    await runInterceptorScript<void>(browser, browserInterceptor.buildInnerInvocationScript(channel, 'mockReset'));
-    resetOuter();
+    // Channels are registered by name, so only the mock that owns the channel may unregister it.
+    const mockReplaced = mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
+    if (!ownsChannel || mockReplaced) {
+      return mock;
+    }
+    try {
+      await runInterceptorScript<void>(browser, browserInterceptor.buildUnregistrationScript(channel));
+      ownsChannel = false;
+    } finally {
+      outerMockClear();
+      mockStore.deleteMock(browser, storeKey);
+    }
     return mock;
   };
 

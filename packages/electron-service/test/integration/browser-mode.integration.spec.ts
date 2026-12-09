@@ -402,6 +402,35 @@ describe('browser mode — navigation lifecycle', () => {
   });
 });
 
+describe('browser mode — page-side mockRestore()', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it("should make the renderer's next call to a restored channel throw", async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown) =>
+      typeof script === 'string' ? await new Function('window', script)(pageWindow) : undefined,
+    );
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+    await service.before({}, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const electronApi = (liveBrowser as unknown as { electron: ElectronServiceAPI }).electron;
+    const { invoke } = (pageWindow.electron as { ipcRenderer: { invoke: (channel: string) => Promise<unknown> } })
+      .ipcRenderer;
+
+    const mock = await electronApi.mock('get-user');
+    await mock.mockResolvedValue('user');
+    await expect(invoke('get-user')).resolves.toBe('user');
+
+    await mock.mockRestore();
+
+    await expect(invoke('get-user')).rejects.toMatchObject({
+      message: 'unmocked Electron IPC channel in browser mode: get-user',
+    });
+  });
+});
+
 describe('browser mode — multiremote mocks', () => {
   const DEV_SERVER = 'http://localhost:5173';
   const interceptor = createIpcInterceptor('electron');
@@ -433,7 +462,7 @@ describe('browser mode — multiremote mocks', () => {
       fake.execute.mockClear();
     }
   };
-  const resetScript = (channel: string) => inApp(interceptor.buildInnerInvocationScript(channel, 'mockReset'));
+  const unregistrationScript = (channel: string) => inApp(interceptor.buildUnregistrationScript(channel));
 
   beforeEach(() => mockStore.clear());
   afterEach(() => {
@@ -458,13 +487,17 @@ describe('browser mode — multiremote mocks', () => {
   it("should leave the other instance's mocks alone when one instance restores", async () => {
     await setUp();
     await electronOf('browserA').mock('get-user');
-    await electronOf('browserB').mock('get-user');
+    const mockB = await electronOf('browserB').mock('get-user');
     clearExecuteCalls();
 
     await electronOf('browserA').restoreAllMocks();
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(resetScript('get-user'));
+    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
     expect(instance('browserB').execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(instance('browserA') as unknown as WebdriverIO.Browser)).toEqual([]);
+    expect(mockStore.getMocks(instance('browserB') as unknown as WebdriverIO.Browser)).toEqual([
+      ['electron.get-user', mockB],
+    ]);
   });
 
   it("should restore every instance's mocks from the root", async () => {
@@ -476,7 +509,7 @@ describe('browser mode — multiremote mocks', () => {
     await (root.electron as unknown as ElectronServiceAPI).restoreAllMocks();
 
     for (const name of ['browserA', 'browserB']) {
-      expect(instance(name).execute).toHaveBeenCalledWith(resetScript('get-user'));
+      expect(instance(name).execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
     }
   });
 
@@ -488,7 +521,7 @@ describe('browser mode — multiremote mocks', () => {
 
     await expect(service.beforeTest()).resolves.toBeUndefined();
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(resetScript('get-user'));
+    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
     expect(instance('browserB').execute).not.toHaveBeenCalled();
   });
 
@@ -501,7 +534,7 @@ describe('browser mode — multiremote mocks', () => {
     await expect(service.beforeTest()).resolves.toBeUndefined();
 
     for (const name of ['browserA', 'browserB']) {
-      expect(instance(name).execute).toHaveBeenCalledWith(resetScript('get-user'));
+      expect(instance(name).execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
     }
   });
 
@@ -530,6 +563,11 @@ describe('browser mode — multiremote mocks', () => {
     expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('only-b')).toBe(true);
     expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('unmocked')).toBe(false);
     expect(electronOf('browserA').isMockFunction(mockA)).toBe(true);
+
+    await mockA.mockRestore();
+    expect(electronOf('browserA').isMockFunction('get-user')).toBe(false);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('get-user')).toBe(false);
+    expect(electronOf('browserB').isMockFunction('only-b')).toBe(true);
   });
 });
 

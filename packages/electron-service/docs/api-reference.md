@@ -686,7 +686,7 @@ browser.electron.isMockFunction(fn: unknown): boolean
 
 `boolean`
 
-- With a string target, `true` while a mock for that API function, class, or browser-mode IPC channel is registered. In native mode, `mockRestore()` and `restoreAllMocks()` unregister it; in browser mode, restored channels stay registered. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With a string target, `true` while a mock for that API function, class, or browser-mode IPC channel is registered; `mockRestore()` and `restoreAllMocks()` unregister it in both native and browser mode. In multiremote, an instance checks its own mocks, and the root checks every instance's.
 - With a non-string object/function value, `true` if the value is an Electron mock function, narrowing its TypeScript type to `ElectronMockInstance`.
 - With `unknown` (which may hold a string target at runtime), returns `boolean` without narrowing to `ElectronMockInstance`.
 
@@ -1075,7 +1075,7 @@ expect(mockGetName).toHaveBeenCalledTimes(1);
 
 ### `mockRestore()`
 
-Restores the original implementation to the Electron API function.
+Restores the original implementation to the Electron API function. In browser mode there's no original, so it unregisters the channel, and the renderer's next call to it throws.
 
 **Signature:**
 
