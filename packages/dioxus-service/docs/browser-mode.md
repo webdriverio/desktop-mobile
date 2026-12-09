@@ -153,7 +153,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` unregisters the command, so the app's next call to it throws an "unmocked … command" error. With `restoreMocks: true`, each test must mock every command the app calls.
+`mockRestore()` removes the mock from the page, so the app's next call to the command throws. With `restoreMocks: true`, each test must mock every command the app calls.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -188,7 +188,7 @@ describe('File panel', () => {
 
 ## Navigation
 
-`browser.url()` re-runs the IPC injection script after each navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `browser.dioxus.mock(command)` again, which registers the mock in the page and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
+Navigating with `browser.url()` empties the page's mocks. Your mock objects stay valid but do nothing in the page until you call `browser.dioxus.mock(command)` again, which puts the mock back and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ## Limitations
 
@@ -244,7 +244,7 @@ Your renderer called `invoke(command)` before a mock was registered. Call `brows
 
 ### `"unmocked Dioxus command"` after navigation
 
-Navigating empties the page's mocks. Call `browser.dioxus.mock(command)` again to register the mock in the page, and set its implementation again; see [Navigation](#navigation).
+Navigating empties the page's mocks. Call `browser.dioxus.mock(command)` again to put the mock back, and set its implementation again; see [Navigation](#navigation).
 
 ### "Dev server not reachable at …"
 

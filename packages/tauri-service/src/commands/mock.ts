@@ -69,10 +69,9 @@ async function ensureBrowserModeMockRegistered(
     if (await browser.execute(checkScript)) {
       return;
     }
-    // Only browser.url() sets the IPC layer up again, so a reload the app made itself leaves the page without it
     if (!(await browser.execute(SPY_CHECK_SCRIPT))) {
       throw new Error(
-        `browser.tauri.mock("${command}"): the page reloaded without browser.url(), so mocking isn't set up in it. ` +
+        `browser.tauri.mock("${command}"): the page was reloaded outside browser.url(), which removed the service's mock setup. ` +
           'Load the page with browser.url(), then call mock() again.',
       );
     }

@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` unregisters the command, so the app's next call to it throws an "unmocked … command" error. With `restoreMocks: true`, each test must mock every command the app calls.
+`mockRestore()` removes the mock from the page, so the app's next call to the command throws. With `restoreMocks: true`, each test must mock every command the app calls.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -305,17 +305,17 @@ Use `mockClear()` in `beforeEach` when you want a clean call history but want to
 
 ## Navigation
 
-`browser.url()` re-runs the IPC injection script after each navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `browser.tauri.mock(command)` again, which registers the mock in the page and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
+Navigating with `browser.url()` empties the page's mocks. Your mock objects stay valid but do nothing in the page until you call `browser.tauri.mock(command)` again, which puts the mock back and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ```ts
 it('re-registers mocks after navigation', async () => {
   const mockGetConfig = await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
-  // Navigate to another route — wipes window.__wdio_mocks__
+  // Navigating empties the page's mocks
   await browser.url('http://localhost:1420/settings');
 
-  // Registers the mock in the page again; it comes back reset
+  // Puts the mock back in the page, reset
   await browser.tauri.mock('get_config');
   await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
@@ -354,7 +354,7 @@ Make such calls from a user action that your test triggers after creating the mo
 - It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page context.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
-For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockReset` instead:
+To use a temporary implementation during a UI action, set it with `mockImplementation()` and call `mockReset()` afterwards:
 
 ```ts
 const mock = await browser.tauri.mock('read_file');
@@ -413,7 +413,7 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 ### `"unmocked Tauri command"` after navigation
 
-Navigating empties the page's mocks. Call `browser.tauri.mock(command)` again to register the mock in the page, and set its implementation again; see [Navigation](#navigation).
+Navigating empties the page's mocks. Call `browser.tauri.mock(command)` again to put the mock back, and set its implementation again; see [Navigation](#navigation).
 
 ### Commands the app calls while loading aren't mocked
 

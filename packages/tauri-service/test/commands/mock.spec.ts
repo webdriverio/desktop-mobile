@@ -77,7 +77,7 @@ describe('mock Command', () => {
 
     await expect(mock.call({ browser: browserModeBrowser }, 'get_platform_info')).rejects.toMatchObject({
       message:
-        'browser.tauri.mock("get_platform_info"): the page reloaded without browser.url(), so mocking isn\'t set up in it. ' +
+        'browser.tauri.mock("get_platform_info"): the page was reloaded outside browser.url(), which removed the service\'s mock setup. ' +
         'Load the page with browser.url(), then call mock() again.',
     });
     expect(execute).toHaveBeenCalledTimes(2);

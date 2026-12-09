@@ -23,7 +23,7 @@ export interface IpcInterceptor {
   readonly framework: Framework;
   serializeHandler(fn: (...a: unknown[]) => unknown): SerializedHandler;
   buildRegistrationScript(mockName: string): string;
-  /** Resolves to whether the page still holds the mock, which a navigation wipes. */
+  /** Script that returns whether the page still holds the mock, which a navigation removes. */
   buildRegistrationCheckScript(mockName: string): string;
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once?: boolean): string;
   buildInnerInvocationScript(mockName: string, method: InnerMockMethod): string;

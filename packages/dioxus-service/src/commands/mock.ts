@@ -17,17 +17,16 @@ async function registerIfMissing(browser: WebdriverIO.Browser, command: string, 
   if (await runInterceptorScript<boolean>(browser, interceptor.buildRegistrationCheckScript(command))) {
     return;
   }
-  // Only browser.url() sets the IPC layer up again, so a reload the app made itself leaves the page without it
   if (browserMode && !(await runInterceptorScript<boolean>(browser, SPY_CHECK_SCRIPT))) {
     throw new Error(
-      `browser.dioxus.mock("${command}"): the page reloaded without browser.url(), so mocking isn't set up in it. ` +
+      `browser.dioxus.mock("${command}"): the page was reloaded outside browser.url(), which removed the service's mock setup. ` +
         'Load the page with browser.url(), then call mock() again.',
     );
   }
   await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
 }
 
-// A navigation wipes the page's mocks, so put a missing one back
+// A navigation empties the page's mocks, so put a missing one back
 async function ensureMockRegistered(
   browser: WebdriverIO.Browser,
   command: string,
