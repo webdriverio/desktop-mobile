@@ -85,7 +85,8 @@ function valueLiteral(value: unknown, target: string): string {
 /**
  * Create (and register) a mock over `window.<target>` in the active webview.
  * Injects the inner recorder up front, wires the outer mock's lifecycle to the
- * bridge, stores it in `store`, and returns it.
+ * bridge, stores it in `store`, and returns it. If `target` is already mocked,
+ * re-installs the recorder and returns that mock, reset.
  */
 export async function createMock(
   target: string,
@@ -99,8 +100,7 @@ export async function createMock(
 
   const existing = store.getMock(target);
   if (existing) {
-    // A page reload wipes the in-page registry; the install script is idempotent,
-    // so re-running it heals the recorder without double-wrapping.
+    // Re-install in case a page reload wiped the recorder; the script is idempotent, so it never double-wraps.
     await evaluateInActiveTarget<void>(bridge, buildInstallScript(target), mockContext);
     await existing.mockReset();
     return existing;

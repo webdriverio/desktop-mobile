@@ -147,7 +147,7 @@ describe('createMock (Electrobun mocking)', () => {
       const first = await createMock('api.fetchData', bridge, store);
       await first.mockReturnValue(7);
 
-      // A reload wipes the in-page registry and restores the page's own function.
+      // A reload clears the registry, and the page defines its own function again.
       delete window.__WDIO_ELECTROBUN_MOCKS__;
       (window.api as { fetchData: unknown }).fetchData = original;
 

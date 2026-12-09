@@ -104,7 +104,7 @@ DOM nodes and lists in the result:
 
 Mocks a function in the webview's global scope, named by its dotted path, such as `'api.saveFile'`. Resolves with a Vitest-style mock: `mockReturnValue`, `mockImplementation`, `mock.calls` and the rest, as in the other services.
 
-Calling `mock(target)` again for a mocked target returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. So set the implementation in `beforeEach`, after `mock()`, not in `beforeAll`. It also puts the mock back in the page after a reload.
+Calling `mock(target)` again returns the same mock, reset: its calls and its implementation are cleared. So set the implementation in `beforeEach`, after `mock()`, not in `beforeAll`. After a page reload, calling it again also puts the mock back in the page.
 
 ### `browser.electrobun.clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
 
@@ -114,7 +114,7 @@ Clear, reset or restore every mock, or only those whose path starts with `prefix
 
 Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened.
 
-Every call on a mock, `mock(target)` again included, acts on the active window, not the window the mock was created in ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Set up and check a mock without switching windows in between.
+A mock's methods, and `mock(target)` itself, act on the active window, not the window where the mock was created ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Don't switch windows between setting up a mock and checking it.
 
 ### `browser.electrobun.triggerDeeplink(url)`
 
