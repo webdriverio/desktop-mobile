@@ -90,7 +90,6 @@ export async function createMock(
       const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
       const originalFn = originalApi?.[apiName]?.[funcName];
 
-      // A default implementation would override mockReturnThis().
       const mockFn = spy.fn(undefined, { original: originalFn });
 
       electronApi[funcName as keyof typeof electronApi] = mockFn as ElectronApiFn;

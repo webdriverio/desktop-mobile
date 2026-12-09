@@ -64,7 +64,7 @@ export async function restoreElectronFunctionality(
         const originalFn = originalApi?.[apiName]?.[funcName];
         const spy = electronApi?.[funcName];
 
-        // The app may hold its own reference to the spy, so point that at the original too.
+        // Also restore the spy itself, so a copy the app saved calls the original.
         spy?.mockRestore?.();
         if (originalFn) {
           electronApi[funcName] = originalFn;
@@ -73,7 +73,7 @@ export async function restoreElectronFunctionality(
         if (!spy?.mockRestore) {
           return 'NO_RESTORE_AVAILABLE';
         }
-        // The API had no such function. Left in place, the spy would become the next mock's original.
+        // The API has no original function, so delete the spy.
         delete electronApi[funcName];
         return 'SUCCESS_MOCK_RESTORE';
       } catch (e) {
@@ -327,7 +327,6 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     if (!ownsApi) {
       return mock;
     }
-    // Internal commands don't throw, so the scripts return their errors.
     let result: string | undefined;
     if (accessor.kind === 'api') {
       result = await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
@@ -371,7 +370,8 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         { internal: true },
       );
     }
-    // On the multiremote root, each instance returns its own result.
+    // Internal commands swallow errors, so each script returns its error as a string instead.
+    // On the multiremote root, there's one result per instance.
     const error = [result].flat().find((r) => typeof r === 'string' && r.startsWith('ERROR: '));
     if (error) {
       throw new Error(`Failed to restore ${storeKey}: ${error.slice('ERROR: '.length)}`);

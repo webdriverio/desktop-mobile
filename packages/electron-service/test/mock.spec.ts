@@ -545,7 +545,7 @@ describe('Mock API', () => {
         expect(electron.app.getName).toBe(original);
       });
 
-      it('should make a reference the app kept to the mock call the original', async () => {
+      it('should restore the original for a copy of the mock the app saved', async () => {
         const { heldByApp } = await createRestored();
 
         expect(heldByApp()).toBe('actual name');
