@@ -214,8 +214,14 @@ function buildUpdateLanes(rootBrowser: WebdriverIO.Browser, mocks: Array<[string
     if (accessor && typeof applyCalls === 'function') {
       const targetBrowser = getMockOwnerBrowser(mockInstance) ?? rootBrowser;
       const windowLabel = accessor.kind === 'native' ? accessor.windowLabel : undefined;
-      const groupKey =
-        accessor.kind === 'browser' ? 'browser' : windowLabel === undefined ? 'native:' : `native:w:${windowLabel}`;
+      let groupKey: string;
+      if (accessor.kind === 'browser') {
+        groupKey = 'browser';
+      } else if (windowLabel === undefined) {
+        groupKey = 'native:';
+      } else {
+        groupKey = `native:w:${windowLabel}`;
+      }
 
       let browserGroups = groupsByBrowser.get(targetBrowser);
       if (!browserGroups) {
