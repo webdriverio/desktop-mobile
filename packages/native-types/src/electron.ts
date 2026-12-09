@@ -74,21 +74,21 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   /**
    * Clear mocked Electron API function(s).
    *
-   * @param prefix clear only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param target clear only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  clearAllMocks: (prefix?: string) => Promise<void>;
+  clearAllMocks: (target?: string) => Promise<void>;
   /**
    * Reset mocked Electron API function(s).
    *
-   * @param prefix reset only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param target reset only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  resetAllMocks: (prefix?: string) => Promise<void>;
+  resetAllMocks: (target?: string) => Promise<void>;
   /**
    * Restore mocked Electron API function(s).
    *
-   * @param prefix restore only mocks whose name starts with this, such as `'dialog.'` or `'files:'`
+   * @param target restore only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  restoreAllMocks: (prefix?: string) => Promise<void>;
+  restoreAllMocks: (target?: string) => Promise<void>;
   /**
    * Checks that a given parameter is an Electron mock function. If you are using TypeScript, it will also narrow down its type.
    */

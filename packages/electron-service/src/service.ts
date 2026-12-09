@@ -672,9 +672,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
             'Use browser.execute() for renderer code or browser.electron.mock() to intercept IPC.',
         );
       },
-      clearAllMocks: async (commandPrefix?: string) => clearAllMocks.call({ browser }, commandPrefix),
-      resetAllMocks: async (commandPrefix?: string) => resetAllMocks.call({ browser }, commandPrefix),
-      restoreAllMocks: async (commandPrefix?: string) => restoreAllMocks.call({ browser }, commandPrefix),
+      clearAllMocks: async (target?: string) => clearAllMocks.call({ browser }, target),
+      resetAllMocks: async (target?: string) => resetAllMocks.call({ browser }, target),
+      restoreAllMocks: async (target?: string) => restoreAllMocks.call({ browser }, target),
       isMockFunction: (fn: unknown) => isMockFunction.call(this, fn),
       triggerDeeplink: async () => {
         throw new Error('browser.electron.triggerDeeplink() is not supported in browser mode.');
@@ -908,15 +908,15 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
   const mockContext = { browser };
 
   return {
-    clearAllMocks: getMethod((prefix?: string) => clearAllMocks.call(mockContext, prefix)),
+    clearAllMocks: getMethod((target?: string) => clearAllMocks.call(mockContext, target)),
     execute: getMethod((script: string | AbstractFn, ...args: unknown[]) =>
       execute.apply(this, [browser, cdpBridge as ElectronCdpBridge, script, ...args]),
     ),
     isMockFunction: getMethod(isMockFunction.bind(this)),
     mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName)),
     mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName)),
-    resetAllMocks: getMethod((prefix?: string) => resetAllMocks.call(mockContext, prefix)),
-    restoreAllMocks: getMethod((prefix?: string) => restoreAllMocks.call(mockContext, prefix)),
+    resetAllMocks: getMethod((target?: string) => resetAllMocks.call(mockContext, target)),
+    restoreAllMocks: getMethod((target?: string) => restoreAllMocks.call(mockContext, target)),
     triggerDeeplink: getMethod(deeplink, false), // doesn't require CDP
     emitEvent: getMethod(async (channel: string, ...args: unknown[]): Promise<void> => {
       if (isMultiremote(browser)) {

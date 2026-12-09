@@ -217,7 +217,7 @@ Calls `mockRestore()` on every mock before each test, removing them and restorin
 Type: `boolean`
 Default: `false`
 
-To limit one of these to some mocks, call `clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead. See [Prefixes](./api-reference.md#prefixes).
+To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
 **Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks. Mocks created on the multiremote root use the service-level setting.
 

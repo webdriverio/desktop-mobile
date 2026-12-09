@@ -546,19 +546,19 @@ await showMessageBox.mockReturnValue('I opened a message box!');
 
 ### `clearAllMocks()`
 
-Calls [`mockClear()`](#mockclear) on all active mocks, or only on those whose name starts with `prefix`. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
+Calls [`mockClear()`](#mockclear) on all active mocks, or only on those of `target`. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.clearAllMocks(prefix?: string): Promise<void>
+browser.electron.clearAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                                       |
-| --------- | -------- | --------------------------------------------------------------------------------- |
-| `prefix`  | `string` | Optional. Only clears mocks whose name starts with it. See [Prefixes](#prefixes). |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only clears the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -574,7 +574,7 @@ await browser.electron.execute((electron) => electron.app.setName('new app name'
 await browser.electron.execute((electron) => electron.clipboard.writeText('text to be written'));
 
 // Clear only the app mocks
-await browser.electron.clearAllMocks('app.');
+await browser.electron.clearAllMocks('app');
 expect(mockSetName.mock.calls).toStrictEqual([]);
 expect(mockWriteText.mock.calls).toStrictEqual([['text to be written']]);
 
@@ -583,15 +583,15 @@ await browser.electron.clearAllMocks();
 expect(mockWriteText.mock.calls).toStrictEqual([]);
 ```
 
-#### Prefixes
+#### Targets
 
-A prefix matches the start of the mock's name after `electron.`, which is `<api>.<method>` for an Electron API and the channel for a browser-mode mock. End an API prefix with a dot, as in `'dialog.'`, to match only that API. `'app.getName'` matches one method, and `'files:'` matches browser-mode channels such as `files:open`.
+A target names an Electron API, such as `'dialog'`, which covers all its methods, or a single method, such as `'app.getName'`. In browser mode, it names an IPC channel, such as `'files:open'`. A `*` matches any characters: `'dialog.show*'` covers `showOpenDialog` and `showSaveDialog`, and `'files:*'` covers every channel that starts with `files:`.
 
-To apply a prefix before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks):
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks):
 
 ```ts
 beforeEach(async () => {
-  await browser.electron.restoreAllMocks('dialog.');
+  await browser.electron.restoreAllMocks('dialog');
 });
 ```
 
@@ -599,19 +599,19 @@ beforeEach(async () => {
 
 ### `resetAllMocks()`
 
-Calls [`mockReset()`](#mockreset) on all active mocks, or only on those whose name starts with `prefix`. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
+Calls [`mockReset()`](#mockreset) on all active mocks, or only on those of `target`. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.resetAllMocks(prefix?: string): Promise<void>
+browser.electron.resetAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                                       |
-| --------- | -------- | --------------------------------------------------------------------------------- |
-| `prefix`  | `string` | Optional. Only resets mocks whose name starts with it. See [Prefixes](#prefixes). |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only resets the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -637,19 +637,19 @@ expect(clipboardText).toBeUndefined();
 
 ### `restoreAllMocks()`
 
-Calls [`mockRestore()`](#mockrestore) on all active mocks, or only on those whose name starts with `prefix`. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Calls [`mockRestore()`](#mockrestore) on all active mocks, or only on those of `target`. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.restoreAllMocks(prefix?: string): Promise<void>
+browser.electron.restoreAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                                         |
-| --------- | -------- | ----------------------------------------------------------------------------------- |
-| `prefix`  | `string` | Optional. Only restores mocks whose name starts with it. See [Prefixes](#prefixes). |
+| Parameter | Type     | Description                                                                                |
+| --------- | -------- | ------------------------------------------------------------------------------------------ |
+| `target`  | `string` | Optional. Only restores the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
