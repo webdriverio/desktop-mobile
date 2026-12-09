@@ -18,8 +18,8 @@ async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: str
   return browser.execute(`return (${script})()`) as Promise<T>;
 }
 
-// A navigation empties the page's mocks. Registering again puts back a fresh in-page mock, in the mock's window,
-// or in the session's current window when the first registration reported none.
+// A navigation empties the page's mocks, so put a missing one back in the mock's window. A mock with no window
+// label (one made on a multiremote root) is left alone: it would be registered in whichever window is current.
 export async function registerNativeMockAgain(mock: TauriMock): Promise<void> {
   await nativeRegistrations.get(mock)?.();
 }
@@ -262,7 +262,13 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   wrapperMock.__isTauriMock = true;
 
   nativeRegistrations.set(wrapperMock, async () => {
-    await executeUnlessWindowClosed<unknown>(interceptor.buildRegistrationScript(command));
+    if (!windowLabel) {
+      return;
+    }
+    const isRegistered = await executeUnlessWindowClosed<boolean>(interceptor.buildRegistrationCheckScript(command));
+    if (isRegistered === false) {
+      await executeUnlessWindowClosed<unknown>(interceptor.buildRegistrationScript(command));
+    }
   });
 
   return wrapperMock;

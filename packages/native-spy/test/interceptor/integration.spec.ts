@@ -66,6 +66,17 @@ describe('TauriAdapter integration (synthetic window)', () => {
       evalScript(unregister, win);
       expect(win.__wdio_mocks__[name]).toBeUndefined();
     });
+
+    it('should escape a setter value and still hand the page the exact value', () => {
+      const value = { text: 'a\u2028b\u2029c</script>', url: 'https://example.com/a' };
+      const setter = interceptor.buildInnerSetterScript('my_cmd', 'mockReturnValue', value);
+      expect(setter).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      evalScript(setter, win);
+      expect(win.__wdio_mocks__.my_cmd()).toEqual(value);
+    });
   });
 
   describe('buildRegistrationScript', () => {

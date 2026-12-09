@@ -407,13 +407,34 @@ describe('createMock', () => {
       mockExecute.mockResolvedValueOnce('main');
       const mock = await createMock('read_clipboard', browser);
       setCurrentWindowLabel(browser, 'settings');
-      mockExecute.mockClear();
+      mockExecute.mockClear().mockResolvedValueOnce(false);
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      expect(mockExecute.mock.calls[1][1]).toContain('window.__wdio_mocks__["read_clipboard"] = mockFn');
+      for (const call of mockExecute.mock.calls) {
+        expect(call[2]).toEqual({ windowLabel: 'main', __wdioOptions__: true });
+      }
+    });
+
+    it('should not register again while the page still holds the mock', async () => {
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear().mockResolvedValueOnce(true);
 
       await registerNativeMockAgain(mock);
 
       expect(mockExecute).toHaveBeenCalledOnce();
-      expect(mockExecute.mock.calls[0][1]).toContain('window.__wdio_mocks__["read_clipboard"] = mockFn');
-      expect(mockExecute.mock.calls[0][2]).toEqual({ windowLabel: 'main', __wdioOptions__: true });
+    });
+
+    it('should not register again a mock with no window label, which would land in the current window', async () => {
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear();
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).not.toHaveBeenCalled();
     });
 
     it('should use the window label the registration script returns', async () => {
