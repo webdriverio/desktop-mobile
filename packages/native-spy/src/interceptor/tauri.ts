@@ -1,6 +1,6 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
-  CALL_DATA_REPLACER,
+  buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
   scriptStringLiteral,
@@ -28,18 +28,7 @@ export class TauriAdapter implements FrameworkAdapter {
   }
 
   buildCallDataReadScript(mockName: string): string {
-    const lookup = mockLookupExpr(mockName);
-    return `(_tauri) => {
-  const mockObj = ${lookup};
-  if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
-  const m = mockObj.mock;
-  const replacer = ${CALL_DATA_REPLACER};
-  return {
-    calls: JSON.parse(JSON.stringify(m.calls || [], replacer)),
-    results: JSON.parse(JSON.stringify(m.results || [], replacer)),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
-}`;
+    return buildCallDataReadScript('_tauri', mockName);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {

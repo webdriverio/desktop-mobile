@@ -25,11 +25,37 @@ export function buildRegistrationCheckScript(mockName: string): string {
 }
 
 // JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore
-export const CALL_DATA_REPLACER = `function(_k, v) {
+const CALL_DATA_REPLACER = `function(_k, v) {
     if (v === undefined) { return { __wdioUndefined: true }; }
     if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
     return v;
   }`;
+
+/**
+ * The page-side read of a mock's calls and results. Each argument and result is copied on its own, and one
+ * that can't be, such as a BigInt or a cycle, becomes a marker, so the mock's other values still arrive.
+ */
+export function buildCallDataReadScript(paramName: string, mockName: string): string {
+  return `(${paramName}) => {
+  const mockObj = ${mockLookupExpr(mockName)};
+  if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
+  const m = mockObj.mock;
+  const replacer = ${CALL_DATA_REPLACER};
+  const copy = (v) => {
+    try {
+      const json = JSON.stringify(v, replacer);
+      return json === undefined ? null : JSON.parse(json);
+    } catch (e) {
+      return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  return {
+    calls: (m.calls || []).map((args) => args.map((arg) => copy(arg))),
+    results: (m.results || []).map((r) => ({ type: r.type, value: copy(r.value) })),
+    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
+  };
+}`;
+}
 
 export function errorReconstructExpr(varName: string): string {
   return `(${varName} && typeof ${varName} === 'object' && ${varName}.__wdioError === true ? new Error(${varName}.message) : ${varName})`;
