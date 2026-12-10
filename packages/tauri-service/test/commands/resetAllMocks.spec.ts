@@ -1,8 +1,11 @@
+import { targetPattern } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetAllMocks } from '../../src/commands/mock.js';
 import mockStore from '../../src/mockStore.js';
 import { createFakeMultiremote } from './multiremoteFakes.js';
+
+const pattern = (target: string) => targetPattern(target).source;
 
 describe('resetAllMocks Command', () => {
   let mockedGetPlatformInfo: any, mockedReadClipboard: any, mockedWriteClipboard: any;
@@ -35,7 +38,7 @@ describe('resetAllMocks Command', () => {
     delete (globalThis as any).browser;
   });
 
-  it('should reset all mocks in the injection script when no prefix is provided', async () => {
+  it('should reset all mocks in the injection script when no target is given', async () => {
     await resetAllMocks();
     expect((globalThis.browser as any).execute).toHaveBeenCalledWith(expect.any(Function), '');
 
@@ -56,23 +59,23 @@ describe('resetAllMocks Command', () => {
     }
   });
 
-  it('should reset all outer mock functions when no prefix is provided', async () => {
+  it('should reset all outer mock functions when no target is given', async () => {
     await resetAllMocks();
     expect(mockedGetPlatformInfo.mockReset).toHaveBeenCalled();
     expect(mockedReadClipboard.mockReset).toHaveBeenCalled();
     expect(mockedWriteClipboard.mockReset).toHaveBeenCalled();
   });
 
-  it('should reset only mocks matching the command prefix', async () => {
-    await resetAllMocks('read');
+  it('should reset only the mocks a wildcard target matches', async () => {
+    await resetAllMocks('read_*');
     expect(mockedGetPlatformInfo.mockReset).not.toHaveBeenCalled();
     expect(mockedReadClipboard.mockReset).toHaveBeenCalled();
     expect(mockedWriteClipboard.mockReset).not.toHaveBeenCalled();
   });
 
-  it('should pass prefix to browser execute for inner mock filtering', async () => {
-    await resetAllMocks('write');
-    expect((globalThis.browser as any).execute).toHaveBeenCalledWith(expect.any(Function), 'write');
+  it("should send the target's pattern to the app for its inner mocks", async () => {
+    await resetAllMocks('write_*');
+    expect((globalThis.browser as any).execute).toHaveBeenCalledWith(expect.any(Function), pattern('write_*'));
 
     const callback = (globalThis.browser as any).execute.mock.calls[0][0];
     const resetPlatform = vi.fn();
@@ -85,7 +88,7 @@ describe('resetAllMocks Command', () => {
     };
     (globalThis as any).window = mockWindow;
     try {
-      callback('write');
+      callback(pattern('write_*'));
       expect(resetPlatform).not.toHaveBeenCalled();
       expect(resetWrite).toHaveBeenCalledTimes(1);
     } finally {
@@ -93,7 +96,7 @@ describe('resetAllMocks Command', () => {
     }
   });
 
-  it('should handle prefix that matches no mocks', async () => {
+  it('should handle a target that matches no mocks', async () => {
     await resetAllMocks('nonexistent');
     expect(mockedGetPlatformInfo.mockReset).not.toHaveBeenCalled();
     expect(mockedReadClipboard.mockReset).not.toHaveBeenCalled();
@@ -143,10 +146,10 @@ describe('resetAllMocks Command', () => {
     });
 
     it("should reset only the calling instance's mocks, in its own app", async () => {
-      await resetAllMocks.call({ browser: fakes.browserB }, 'read');
+      await resetAllMocks.call({ browser: fakes.browserB }, 'read_*');
 
       expect(mockB.mockReset).toHaveBeenCalledOnce();
-      expect(fakes.browserB.execute).toHaveBeenCalledWith(expect.any(Function), 'read');
+      expect(fakes.browserB.execute).toHaveBeenCalledWith(expect.any(Function), pattern('read_*'));
       expect(mockA.mockReset).not.toHaveBeenCalled();
       expect(fakes.browserA.execute).not.toHaveBeenCalled();
     });

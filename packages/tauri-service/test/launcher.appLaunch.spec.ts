@@ -498,4 +498,65 @@ describe('app env', () => {
       browserExecutableFolder: 'C:\\options',
     });
   });
+
+  describe('wdio:enforceWebDriverClassic', () => {
+    it('should enforce classic WebDriver in native mode for external, embedded, and crabnebula providers', async () => {
+      const externalCap = appCap();
+      await createLauncher({ driverProvider: 'external' }).onPrepare({ maxInstances: 1 }, [externalCap]);
+      expect((externalCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+
+      vi.useFakeTimers();
+      try {
+        const embeddedCap = appCap({ driverProvider: 'embedded' });
+        const embeddedPrepare = createLauncher({ driverProvider: 'embedded' }).onPrepare({ maxInstances: 1 }, [
+          embeddedCap,
+        ]);
+        await vi.advanceTimersByTimeAsync(1000);
+        await embeddedPrepare;
+        expect((embeddedCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      mockPlatform('darwin');
+      vi.stubEnv('CN_API_KEY', 'test-key');
+      const cnCap = appCap({ driverProvider: 'crabnebula' });
+      await createLauncher({ driverProvider: 'crabnebula' }).onPrepare({ maxInstances: 1 }, [cnCap]);
+      expect((cnCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+    });
+
+    it('should set the flag on each multiremote capability rather than its containing object', async () => {
+      const browserA = appCap();
+      const browserB = appCap();
+      const capabilities = {
+        browserA: { capabilities: browserA },
+        browserB: { capabilities: browserB },
+      };
+      const launcher = createLauncher({ driverProvider: 'external' });
+
+      await launcher.onWorkerStart('0-0', capabilities);
+
+      expect((browserA as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect((browserB as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect(capabilities).not.toHaveProperty('wdio:enforceWebDriverClassic');
+    });
+
+    it('should preserve a user-set wdio:enforceWebDriverClassic value in onPrepare and onWorkerStart', async () => {
+      const explicitCap = {
+        ...appCap(),
+        'wdio:enforceWebDriverClassic': false,
+      } as TauriCapabilities;
+      const launcher = createLauncher({ driverProvider: 'external' });
+
+      await launcher.onPrepare({ maxInstances: 1 }, [explicitCap]);
+      expect((explicitCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      await launcher.onWorkerStart('0-0', explicitCap);
+      expect((explicitCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      const workerCap = appCap();
+      await launcher.onWorkerStart('0-1', workerCap);
+      expect((workerCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+    });
+  });
 });

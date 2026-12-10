@@ -1,9 +1,9 @@
 import { getLogWriter } from '@wdio/native-core';
 import type {
+  ElectronCapabilities,
   ElectronServiceCapabilities,
   ElectronServiceGlobalOptions,
   ElectronServiceOptions,
-  ElectronStandaloneCapability,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -13,12 +13,14 @@ import {
   failStartup as failStartupShared,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
+import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import ElectronLaunchService from './launcher.js';
 import ElectronWorkerService from './service.js';
 
@@ -36,17 +38,19 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 }
 
 export async function init(
-  capabilities: ElectronServiceCapabilities,
+  capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
 
-  const capability = Array.isArray(capabilities) ? capabilities[0] : capabilities;
-
-  const serviceOptions = (capability as Record<string, unknown>)['wdio:electronServiceOptions'] as
-    | ElectronServiceOptions
-    | undefined;
-  if (serviceOptions?.captureMainProcessLogs || serviceOptions?.captureRendererLogs) {
+  const serviceOptions = standaloneServiceOptions<ElectronServiceOptions & ElectronServiceGlobalOptions>({
+    capabilities,
+    capabilityKey: CUSTOM_CAPABILITY_NAME,
+    globalOptions,
+    apiName: 'electron',
+    log,
+  });
+  if (serviceOptions.captureMainProcessLogs || serviceOptions.captureRendererLogs) {
     if (serviceOptions.logDir) {
       const writer = getLogWriter('electron-service');
       writer.initialize(serviceOptions.logDir);
@@ -56,25 +60,20 @@ export async function init(
     }
   }
 
-  const testRunnerOpts: Options.Testrunner = (globalOptions?.rootDir
-    ? { rootDir: globalOptions.rootDir }
-    : {}) as unknown as Options.Testrunner;
-  const launcher = new ElectronLaunchService(
-    globalOptions || {},
-    capability as ElectronServiceCapabilities,
-    testRunnerOpts,
-  );
+  const testRunnerOpts = {} as Options.Testrunner;
+  const capabilityList = [capabilities] as unknown as ElectronServiceCapabilities;
+  const launcher = new ElectronLaunchService(serviceOptions, capabilityList, testRunnerOpts);
 
-  await launcher.onPrepare(testRunnerOpts, [capability] as ElectronServiceCapabilities);
+  await launcher.onPrepare(testRunnerOpts, capabilityList);
 
-  await launcher.onWorkerStart('', [capability] as WebdriverIO.Capabilities);
+  await launcher.onWorkerStart('', [capabilities] as WebdriverIO.Capabilities);
 
-  log.debug('Session capabilities:', JSON.stringify(capability, null, 2));
+  log.debug('Session capabilities:', JSON.stringify(capabilities, null, 2));
 
-  const service = new ElectronWorkerService(globalOptions, capability);
+  const service = new ElectronWorkerService(serviceOptions, capabilities);
 
   const browser = await remote({
-    capabilities: capability,
+    capabilities,
     ...standaloneRequestTimeout(globalOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
@@ -84,7 +83,7 @@ export async function init(
   activeLaunchers.set(browser, launcher);
 
   try {
-    await service.before(capability, [], browser);
+    await service.before(capabilities, [], browser);
   } catch (error) {
     // remote() already opened the session, so close it here before the failure propagates.
     await safeDeleteSession(browser, 'service.before cleanup', log);
@@ -141,12 +140,12 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 /**
  * Create Electron capabilities for standalone mode
  */
-export function createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability {
+export function createElectronCapabilities(options: ElectronServiceOptions): ElectronCapabilities {
   if (!options.appBinaryPath && !options.appEntryPoint) {
     throw new Error('Either appBinaryPath or appEntryPoint must be provided');
   }
 
-  const capability: ElectronStandaloneCapability = {
+  const capability: ElectronCapabilities = {
     browserName: 'electron',
     'wdio:electronServiceOptions': { ...options },
   };
@@ -154,7 +153,7 @@ export function createElectronCapabilities(options: ElectronServiceOptions): Ele
   if (options.appBinaryPath) {
     capability['goog:chromeOptions'] = {
       binary: options.appBinaryPath,
-      args: options.appArgs || [],
+      args: [],
     };
   }
 

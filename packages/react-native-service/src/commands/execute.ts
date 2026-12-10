@@ -18,7 +18,7 @@
 
 import type { CdpBridge } from '@wdio/native-cdp-bridge';
 import type { ReactNativeAPIs, ReactNativeExecuteOptions } from '@wdio/native-types';
-import { hasSemicolonOutsideQuotes } from '@wdio/native-utils';
+import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 /** True for the per-call options object (the `__wdioOptions__` sentinel set by withExecuteOptions). */
 export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions {
@@ -77,21 +77,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.reactNative.execute argument', index)).join(', ');
 }
 
-const STATEMENT_KEYWORD = /^(const|let|var|if|for|while|switch|throw|try|do|return|function)(?=[^\w$]|$)/;
-
-/**
- * Wrap a string script for `Runtime.evaluate`, mirroring the convergent execute
- * surface: a statement-style script (leading `return`/`const`/… or multiple
- * statements) becomes a function body; anything else is treated as an expression
- * and returned. So `return 42`, `const x = …; return x`, and bare `1 + 2` all
- * yield their value.
- */
 function wrapStringScript(script: string): string {
-  const trimmed = script.trim();
-  if (STATEMENT_KEYWORD.test(trimmed) || hasSemicolonOutsideQuotes(trimmed)) {
-    return `(function () { ${script} })()`;
-  }
-  return `(function () { return (${script}); })()`;
+  return `(function () { ${wrapStringScriptBody(script)}})()`;
 }
 
 /**
@@ -120,14 +107,10 @@ export async function evaluateInRealm<ReturnValue>(
 }
 
 /**
- * Run a user function (or raw expression string) in the app's Hermes realm and
- * return its (JSON-serialisable) result.
- *
- * Function form: the source is wrapped in a synchronous IIFE that passes the Hermes
- * realm (`globalThis`) as the first arg, then the inlined user args. String form:
- * wrapped via `wrapStringScript` so both a bare expression and a statement body
- * return their value. The wrapper is synchronous (and so user callbacks must be too)
- * because Hermes can't eval async source — see the file header.
+ * Run a function, or a string of code, in the app's Hermes realm and return its
+ * (JSON-serialisable) result. A function, or a string holding a function's source,
+ * gets `globalThis` and the inlined args; any other string runs through
+ * `wrapStringScript`.
  */
 export async function executeScript<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -137,20 +120,26 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
   // Strip the per-call options sentinel (RN has no per-call options yet, but the
   // overload accepts one) so it isn't inlined as a positional arg and shift the user's.
   const innerArgs = (isExecuteOptions(args[0]) ? args.slice(1) : args) as InnerArguments;
-  if (typeof script !== 'function' && innerArgs.length > 0) {
+  let functionSource: string | undefined;
+  if (typeof script === 'function') {
+    functionSource = script.toString();
+  } else if (isFunctionSource(script)) {
+    functionSource = script;
+  }
+  if (functionSource === undefined && innerArgs.length > 0) {
     throw new Error(
-      `browser.reactNative.execute: positional arguments are not supported with string-form scripts — ` +
-        `there is no arguments binding in Runtime.evaluate. Use the function form: execute((rn, ...args) => ..., ...args).`,
+      "browser.reactNative.execute: positional arguments need a function, or a string holding a function's source. " +
+        'Other string scripts run through Runtime.evaluate, which has no arguments binding.',
     );
   }
   const expression =
-    typeof script === 'function'
+    functionSource !== undefined
       ? `(function () {
-          var userFn = (${script.toString()});
+          var userFn = (${functionSource}\n);
           var rn = globalThis;
           return userFn(rn, ${inlineArgs(innerArgs)});
         })()`
-      : wrapStringScript(script);
+      : wrapStringScript(script as string);
 
   return evaluateInRealm<ReturnValue>(bridge, expression);
 }

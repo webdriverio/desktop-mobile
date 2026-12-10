@@ -17,6 +17,8 @@ Execute JavaScript code in the Tauri frontend context. Requires tauri-plugin-wdi
 
 **Returns:** `Promise<Awaited<ReturnValue>>`
 
+A function script is serialised and runs in the app, so it can't use the test's variables or call WebdriverIO commands. Pass values in `args`.
+
 With the embedded provider:
 
 - A DOM element or shadow root in the result comes back as a W3C reference, as from `browser.execute()`. Pass it to `browser.$()` to get an element.
@@ -100,7 +102,7 @@ await browser.tauri.emitEvent('focus-window', undefined, 'main');
 
 ### `browser.tauri.mock(command)`
 
-Mock a specific Tauri backend command. Returns a TauriMock object for configuring the mock behavior.
+Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked returns the same mock, reset, and puts it back in the page if a reload or navigation removed it. A native-mode mock made on the multiremote root isn't put back: call `mockRestore()`, then `mock()`.
 
 **Parameters:**
 
@@ -121,7 +123,7 @@ expect(content).toBe('mocked file content');
 
 The mock sees every call to the command in the mock's window: the app's `invoke()` from `@tauri-apps/api/core`, `window.__TAURI__.core.invoke`, the helpers built on them (mock `plugin:event|emit` to see the app's `emit()` calls), and `core.invoke` in `browser.tauri.execute()`. A call from the app passes the mock its arguments as Tauri sends them over IPC: a JSON copy of the arguments, or the bytes of a binary payload.
 
-**Note:** A mock stays in the window that was selected when `mock()` created it, even after `switchWindow()`. Each command has one mock, so `mock()` on a command that's already mocked returns that mock, in its original window, unless that window has closed. To mock the command in another window instead, call `mockRestore()`, switch windows and call `mock()` again.
+**Note:** A mock stays in the window that was selected when `mock()` created it, even after `switchWindow()`, and calling `mock()` again returns it there unless that window has closed. To mock the command in another window, call `mockRestore()`, switch windows and call `mock()` again.
 
 **Browser Mode:** Works in browser mode — this is the primary testing API in browser mode. The `command` argument is the Tauri command name (matching what the frontend passes to `invoke()`). Trigger the command via a UI interaction or `browser.execute(() => window.__TAURI_INTERNALS__.invoke('command-name'))`, then call `update()` and assert.
 
@@ -148,35 +150,41 @@ See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
 ---
 
-### `browser.tauri.isMockFunction(fn)`
+### `browser.tauri.isMockFunction(commandOrFn)`
 
-Check if a value is a Tauri mock function. This is a TypeScript type guard.
+Check whether a command is mocked, or whether a value is a Tauri mock.
 
 **Parameters:**
 
-- `fn` (unknown) - Value to check
+- `commandOrFn` (string | unknown) - A command name, or a value to check
 
-**Returns:** `boolean` (type narrows to `TauriMockInstance` when true)
+**Returns:** `boolean`
+
+- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister it. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With any other value, `true` if it's a Tauri mock. This form is a TypeScript type guard: the type narrows to `TauriMockInstance`.
 
 **Example:**
 
 ```typescript
 const mock = await browser.tauri.mock('clipboard_read');
+
+expect(browser.tauri.isMockFunction('clipboard_read')).toBe(true);
+
 if (browser.tauri.isMockFunction(mock)) {
   // TypeScript knows mock is TauriMockInstance here
-  expect(mock.mock.calls).toHaveLength(1);
+  expect(mock.mock.calls).toHaveLength(0);
 }
 ```
 
 ---
 
-### `browser.tauri.clearAllMocks(commandPrefix?)`
+### `browser.tauri.clearAllMocks(target?)`
 
 Clear all mock call history and reset results, but keep the mock implementations in place. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with command names starting with this prefix will be cleared
+- `target` (string, optional) - Clear only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -186,31 +194,43 @@ Clear all mock call history and reset results, but keep the mock implementations
 // Clear all mocks
 await browser.tauri.clearAllMocks();
 
-// Clear only clipboard-related mocks
-await browser.tauri.clearAllMocks('clipboard');
+// Clear only the mocks of commands that start with read_
+await browser.tauri.clearAllMocks('read_*');
+```
+
+#### Targets
+
+A target names a command, such as `'read_file'`. A target without a `*` matches only the command of that name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`, and `'plugin:event|*'` covers every command of the event plugin. Every other character matches literally.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
+
+```typescript
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
 ```
 
 ---
 
-### `browser.tauri.resetAllMocks(commandPrefix?)`
+### `browser.tauri.resetAllMocks(target?)`
 
 Reset all mocks to their initial state (clears implementations and call history). In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are reset
+- `target` (string, optional) - Reset only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `browser.tauri.restoreAllMocks(commandPrefix?)`
+### `browser.tauri.restoreAllMocks(target?)`
 
 Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are restored
+- `target` (string, optional) - Restore only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -302,7 +322,7 @@ console.log(windows); // ['main', 'settings', 'dialog']
 
 ---
 
-## Updating browser.tauri.execute with Per-Call Options
+## Per-Call Options for `browser.tauri.execute`
 
 The `execute` method supports optional per-call options to override session defaults:
 
@@ -493,6 +513,8 @@ Sync mock call data from the inner mock (app context) to the outer mock (test pr
 
 Temporarily use a different implementation while a callback runs, and return the callback's result. The callback runs in the mock's window like an `execute()` script, and receives the same `{ core: { invoke } }`. The implementation is restored when the callback returns, or when its promise settles.
 
+`implFn` and the callback are serialised and run in the app, so neither can use the test's variables or call WebdriverIO commands.
+
 **Example:**
 
 ```typescript
@@ -529,15 +551,17 @@ Initialize the Tauri service in standalone mode. Use this when you want to manag
 
 **Parameters:**
 
-- `capabilities` (Capabilities) - WebdriverIO capabilities with Tauri options
-- `globalOptions?` (TauriServiceGlobalOptions & StandaloneSessionOptions) - Global service and standalone session options
+- `capabilities` (`TauriCapabilities`) - The session's capabilities, typically built with [`createTauriCapabilities()`](#createtauricapabilitiesoptions)
+- `globalOptions?` (`TauriServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `tauriDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `'wdio:tauriServiceOptions'` in the capabilities take precedence over them, as in a WebdriverIO config.
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 
 **Example:**
 
 ```typescript
-import { startWdioSession } from '@wdio/tauri-service';
+import { cleanupWdioSession, startWdioSession } from '@wdio/tauri-service';
 
 const browser = await startWdioSession({
   browserName: 'tauri',
@@ -547,12 +571,14 @@ const browser = await startWdioSession({
 });
 
 // Use browser...
-await browser.deleteSession();
+await cleanupWdioSession(browser);
 ```
+
+See [Standalone Session](./usage-examples.md#standalone-session) for installing and using it.
 
 ### `cleanupWdioSession(browser)`
 
-Clean up a Tauri session started with `startWdioSession`.
+Clean up a Tauri session started with `startWdioSession`: it runs the service's `after` and `afterSession` cleanup, ends the session and stops the driver. Use it instead of `browser.deleteSession()`.
 
 **Parameters:**
 
@@ -562,14 +588,13 @@ Clean up a Tauri session started with `startWdioSession`.
 
 ---
 
-### `createTauriCapabilities(appBinaryPath, options?)`
+### `createTauriCapabilities(options)`
 
-Create Tauri-specific capabilities for use in WebdriverIO config.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `appBinaryPath` (string) - Path to the Tauri app binary
-- `options?` - Optional `appArgs`, `logLevel`, `startTimeout`, `driverProvider` and `autoInstallTauriDriver`. `appArgs` goes into `tauri:options.args`.
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`.
 
 **Returns:** `TauriCapabilities`
 
@@ -578,7 +603,8 @@ Create Tauri-specific capabilities for use in WebdriverIO config.
 ```typescript
 import { createTauriCapabilities } from '@wdio/tauri-service';
 
-const capabilities = createTauriCapabilities('./path/to/app.exe', {
+const capabilities = createTauriCapabilities({
+  appBinaryPath: './path/to/app.exe',
   appArgs: ['--debug'],
 });
 ```
@@ -587,7 +613,7 @@ const capabilities = createTauriCapabilities('./path/to/app.exe', {
 
 ## Exported Types
 
-### `TauriCapabilities`
+The package exports the `TauriCapabilities`, `TauriServiceOptions` and `TauriServiceGlobalOptions` types. [Configuration](./configuration.md) describes every option, including the capability's [`webviewOptions`](./configuration.md#webviewoptions-windows-external-provider).
 
 ```typescript
 interface TauriCapabilities extends WebdriverIO.Capabilities {
@@ -598,79 +624,6 @@ interface TauriCapabilities extends WebdriverIO.Capabilities {
     webviewOptions?: TauriWebviewOptions;
   };
   'wdio:tauriServiceOptions'?: TauriServiceOptions;
-}
-```
-
-### `TauriWebviewOptions`
-
-WebView2 environment options, used only with the `'external'` provider on Windows. See [`webviewOptions`](./configuration.md#webviewoptions-windows-external-provider).
-
-```typescript
-interface TauriWebviewOptions {
-  browserExecutableFolder?: string;
-  userDataFolder?: string;
-  additionalBrowserArguments?: string[];
-  releaseChannelPreference?: 'stable' | 'canary';
-}
-```
-
-### `TauriServiceOptions`
-
-```typescript
-interface TauriServiceOptions {
-  appBinaryPath?: string;
-  appArgs?: string[];
-  tauriDriverPath?: string;
-  logLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  startTimeout?: number;
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  driverProvider?: 'embedded' | 'external' | 'crabnebula';
-  embeddedPort?: number;
-  statusPollTimeout?: number;
-  crabnebulaDriverPath?: string;
-  crabnebulaManageBackend?: boolean;
-  crabnebulaBackendPort?: number;
-  windowLabel?: string;
-  clearMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocks?: boolean;
-  resetMocksPrefix?: string;
-  restoreMocks?: boolean;
-  restoreMocksPrefix?: string;
-  env?: Record<string, string>;
-  autoInstallTauriDriver?: boolean;
-  logDir?: string;
-}
-```
-
-### `TauriServiceGlobalOptions`
-
-Global options passed at the service level. Besides the `TauriServiceOptions` fields, these are service-level only:
-
-```typescript
-interface TauriServiceGlobalOptions {
-  tauriDriverPort?: number;
-  nativeDriverPath?: string;
-  autoDownloadEdgeDriver?: boolean;
-  edgeDriverVersion?: string;
-}
-```
-
-### `TauriResult<T>`
-
-Uses the standard Result pattern:
-
-```typescript
-type TauriResult<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
-
-// Usage
-if (result.ok) {
-  console.log(result.value); // Success case
-} else {
-  console.error(result.error); // Error case
 }
 ```
 

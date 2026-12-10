@@ -38,30 +38,49 @@ describe.each([
     delete (globalThis as { browser?: unknown }).browser;
   });
 
-  it('should operate on all mock functions when no apiName is specified', async () => {
-    await fn.call({ browser });
+  it.each([undefined, ''])('should operate on every mock when the target is %j', async (target) => {
+    await fn.call({ browser }, target);
     expect(mockedGetName[mockMethod]).toHaveBeenCalled();
     expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalled();
   });
 
-  it('should operate only on mock functions for a specific API', async () => {
+  it('should operate on every method of a target API', async () => {
     await fn.call({ browser }, 'app');
     expect(mockedGetName[mockMethod]).toHaveBeenCalled();
     expect(mockedShowOpenDialog[mockMethod]).not.toHaveBeenCalled();
   });
 
-  it('should match the apiName as a literal prefix', async () => {
-    await fn.call({ browser }, 'dialog.show');
-    await fn.call({ browser }, 'a.p');
+  it('should operate on a single target method', async () => {
+    await fn.call({ browser }, 'dialog.showOpenDialog');
     expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalledOnce();
     expect(mockedGetName[mockMethod]).not.toHaveBeenCalled();
   });
 
-  it('should match a browser-mode channel by prefix', async () => {
+  it('should not match part of a name without a wildcard', async () => {
+    const netLog = store(browser, createMockApiMethod('electron.netLog.startLogging', mockMethod));
+    await fn.call({ browser }, 'net');
+    await fn.call({ browser }, 'dialog.show');
+    expect(netLog[mockMethod]).not.toHaveBeenCalled();
+    expect(mockedShowOpenDialog[mockMethod]).not.toHaveBeenCalled();
+  });
+
+  it('should match any characters in place of a *', async () => {
+    await fn.call({ browser }, 'dialog.show*');
+    await fn.call({ browser }, '*Name');
+    expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalledOnce();
+    expect(mockedGetName[mockMethod]).toHaveBeenCalledOnce();
+  });
+
+  it('should match the other characters of a wildcard target literally', async () => {
+    await fn.call({ browser }, 'a.p*');
+    expect(mockedGetName[mockMethod]).not.toHaveBeenCalled();
+  });
+
+  it('should match browser-mode channels with a wildcard', async () => {
     const browserModeMock = store(browser, createMockApiMethod('electron.get-user', mockMethod));
     (browserModeMock[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('page closed'));
 
-    await expect(fn.call({ browser }, 'get-')).rejects.toMatchObject({
+    await expect(fn.call({ browser }, 'get-*')).rejects.toMatchObject({
       message: `${mockMethod} failed: electron.get-user: page closed`,
     });
 

@@ -334,8 +334,8 @@ All distributions are tested using Docker containers with:
 
 ## Related Documentation
 
-- **[Tauri Service README](../../README.md)** - Service usage and API reference
-- **[Package Tests README](../README.md)** - Overview of package test fixtures
+- **[Tauri Service README](../../../../packages/tauri-service/README.md)** - Service usage and API reference
+- **[Test Fixtures](../../../README.md)** - Overview of the fixtures
 
 ## License
 

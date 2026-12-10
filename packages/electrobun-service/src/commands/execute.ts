@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import type { ElectrobunAPIs, Result } from '@wdio/native-types';
-import { errorMessage, hasSemicolonOutsideQuotes } from '@wdio/native-utils';
+import { errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 import { STASH_NODES_JS } from './stashNodes.js';
 
@@ -98,23 +98,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.electrobun.execute argument', index)).join(', ');
 }
 
-const STATEMENT_KEYWORD = /^(const|let|var|if|for|while|switch|throw|try|do|return)(?=[^\w$]|$)/;
-
-/**
- * Wrap a string script for `Runtime.evaluate`, mirroring `@wdio/electron-service`:
- * a statement-style script (leading keyword like `return`/`const`, or multiple
- * statements separated by a real `;`) becomes a function body; anything else is
- * treated as an expression and `return`ed. This lets callers write `return 42`,
- * `const x = …; return x`, or a bare `1 + 2` and get the value back either way —
- * matching the convergent execute surface across services.
- */
 function wrapStringScript(script: string): string {
-  const trimmed = script.trim();
-  // The newline ends a `//` comment at the end of the script
-  if (STATEMENT_KEYWORD.test(trimmed) || hasSemicolonOutsideQuotes(trimmed)) {
-    return `(async function () { ${script}\n})()`;
-  }
-  return `(async function () { return (${script}\n); })()`;
+  return `(async function () { ${wrapStringScriptBody(script)}})()`;
 }
 
 /**
@@ -198,11 +183,10 @@ async function withElementReferences(
  * target and return its result. DOM elements and shadow roots in the result come
  * back as W3C references, as `browser.execute()` returns them.
  *
- * Function form: the source is wrapped in an async IIFE that passes
- * `window.__WDIO_ELECTROBUN__` (defaulting to `{}`) as the first arg, then the
- * inlined user args. String form: wrapped via `wrapStringScript` so both a bare
- * expression (`1 + 2`) and a statement body (`return 42`, `const x = …; return x`)
- * return their value — matching the convergent execute surface.
+ * A function, or a string holding a function's source, is called with
+ * `window.__WDIO_ELECTROBUN__` (or `{}`) and the inlined args. Any other string
+ * runs through `wrapStringScript`, so an expression or a statement body returns
+ * its value.
  */
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -213,14 +197,19 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
   const token = randomUUID().replace(/-/g, '');
   const mark = `__wdio_node_${token}__`;
   const stash = `__wdio_electrobun_nodes_${token}`;
+  let functionSource: string | undefined;
+  if (typeof script === 'function') {
+    functionSource = script.toString();
+  } else if (isFunctionSource(script)) {
+    functionSource = script;
+  }
   const run =
-    typeof script === 'function'
-      ? `(async () => {
-          const userFn = (${script.toString()});
+    functionSource !== undefined
+      ? `(async () => { const userFn = (${functionSource}\n);
           const eb = window.__WDIO_ELECTROBUN__ || {};
           return await userFn(eb, ${inlineArgs(args)});
         })()`
-      : wrapStringScript(script);
+      : wrapStringScript(script as string);
   // The helper goes after the user's code, so line numbers in the user's errors still match their script
   const expression = `(async () => { return __wdioStashNodes(await ${run}, ${sourceLiteral(stash)}, ${sourceLiteral(mark)});
 ${STASH_NODES_JS}

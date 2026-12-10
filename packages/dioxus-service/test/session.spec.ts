@@ -9,9 +9,14 @@ const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const launcherState = { isBrowserMode: false };
+const launcherConstructorMock = vi.fn();
+const serviceConstructorMock = vi.fn();
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
+    constructor(...args: unknown[]) {
+      launcherConstructorMock(...args);
+    }
     onPrepare = onPrepareMock;
     onComplete = onCompleteMock;
     get isBrowserMode() {
@@ -22,6 +27,9 @@ vi.mock('../src/launcher.js', () => ({
 
 vi.mock('../src/service.js', () => ({
   default: class {
+    constructor(...args: unknown[]) {
+      serviceConstructorMock(...args);
+    }
     before = serviceBeforeMock;
     after = serviceAfterMock;
     afterSession = serviceAfterSessionMock;
@@ -69,33 +77,83 @@ describe('session', () => {
   });
 
   describe('createDioxusCapabilities', () => {
-    it('should create capabilities with only appBinaryPath and leave optional fields undefined', () => {
-      const caps = createDioxusCapabilities('/app/dioxus-app');
+    it('should create capabilities with only appBinaryPath and leave optional fields unset', () => {
+      const caps = createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' });
 
-      expect(caps).toEqual({
+      expect(caps).toStrictEqual({
         browserName: 'dioxus',
         'dioxus:options': {
           application: '/app/dioxus-app',
-          args: [],
         },
         'wdio:dioxusServiceOptions': {
           appBinaryPath: '/app/dioxus-app',
-          appArgs: [],
-          driverProvider: undefined,
-          embeddedPort: undefined,
-          captureBackendLogs: undefined,
-          captureFrontendLogs: undefined,
         },
       });
     });
 
-    it('should set custom options when provided', () => {
-      const caps = createDioxusCapabilities('/app/dioxus-app', {
+    it('should throw when appBinaryPath is missing in native mode', () => {
+      expect(() => createDioxusCapabilities({})).toThrow(/appBinaryPath is required/);
+      expect(() => createDioxusCapabilities({ appArgs: ['--dev'] })).toThrow(/appBinaryPath is required/);
+    });
+
+    it('should allow omitting appBinaryPath in browser mode', () => {
+      const caps = createDioxusCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        clearMocks: true,
+      });
+
+      expect(caps).toStrictEqual({
+        browserName: 'dioxus',
+        'wdio:dioxusServiceOptions': {
+          mode: 'browser',
+          devServerUrl: 'http://localhost:8080',
+          clearMocks: true,
+        },
+      });
+      expect(caps['dioxus:options']).toBeUndefined();
+    });
+
+    it('should omit dioxus:options in browser mode even when appBinaryPath is present', () => {
+      const caps = createDioxusCapabilities({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        appBinaryPath: '/app/dioxus-app',
+      });
+
+      expect(caps['dioxus:options']).toBeUndefined();
+      expect(caps['wdio:dioxusServiceOptions']).toMatchObject({
+        mode: 'browser',
+        devServerUrl: 'http://localhost:8080',
+        appBinaryPath: '/app/dioxus-app',
+      });
+    });
+
+    it("should not share the caller's appArgs or env with the capability", () => {
+      const options = { appBinaryPath: '/app/dioxus-app', appArgs: ['--a'], env: { A: '1' } };
+      const caps = createDioxusCapabilities(options);
+
+      options.appArgs.push('--b');
+      options.env.A = '2';
+
+      expect(caps['wdio:dioxusServiceOptions']?.appArgs).toStrictEqual(['--a']);
+      expect(caps['wdio:dioxusServiceOptions']?.env).toStrictEqual({ A: '1' });
+      expect(caps['dioxus:options']?.args).toStrictEqual(['--a']);
+    });
+
+    it('should forward all DioxusServiceOptions fields when provided', () => {
+      const caps = createDioxusCapabilities({
+        appBinaryPath: '/app/dioxus-app',
         appArgs: ['--dev'],
         driverProvider: 'embedded',
         embeddedPort: 4447,
         captureBackendLogs: true,
         captureFrontendLogs: true,
+        backendLogLevel: 'info',
+        frontendLogLevel: 'debug',
+        windowLabel: 'main',
+        clearMocks: true,
+        env: { RUST_LOG: 'info' },
       });
 
       expect(caps).toEqual({
@@ -111,8 +169,19 @@ describe('session', () => {
           embeddedPort: 4447,
           captureBackendLogs: true,
           captureFrontendLogs: true,
+          backendLogLevel: 'info',
+          frontendLogLevel: 'debug',
+          windowLabel: 'main',
+          clearMocks: true,
+          env: { RUST_LOG: 'info' },
         },
       });
+    });
+
+    it('should preserve empty appArgs as empty array', () => {
+      const caps = createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app', appArgs: [] });
+      expect(caps['dioxus:options']?.args).toEqual([]);
+      expect(caps['wdio:dioxusServiceOptions']?.appArgs).toEqual([]);
     });
   });
 
@@ -124,6 +193,22 @@ describe('session', () => {
       expect(remoteMock).toHaveBeenCalledTimes(1);
       expect(serviceBeforeMock).toHaveBeenCalledTimes(1);
       expect(browser).toBeDefined();
+    });
+
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
+      const caps = makeCaps();
+      caps['wdio:dioxusServiceOptions'] = { appBinaryPath: '/app/dioxus-app', windowLabel: 'settings' };
+
+      await init(caps, { windowLabel: 'main', dioxusDriverPort: 9600, driverProvider: 'embedded' });
+
+      const expected = {
+        appBinaryPath: '/app/dioxus-app',
+        windowLabel: 'settings',
+        dioxusDriverPort: 9600,
+        driverProvider: 'embedded',
+      };
+      expect(launcherConstructorMock).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
+      expect(serviceConstructorMock).toHaveBeenCalledWith(expected, expect.anything());
     });
 
     it('should open a native session when the capability options hold a devServer function', async () => {
@@ -181,7 +266,11 @@ describe('session', () => {
     });
 
     it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
-      const caps = { ...createDioxusCapabilities('/app/dioxus-app'), port: 9515, hostname: '127.0.0.1' };
+      const caps = {
+        ...createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' }),
+        port: 9515,
+        hostname: '127.0.0.1',
+      };
 
       await init(caps, { connectionRetryTimeout: 180_000 });
 

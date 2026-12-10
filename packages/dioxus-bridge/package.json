@@ -1,6 +1,6 @@
 {
   "name": "@wdio/dioxus-bridge",
-  "version": "2.0.0-next.0",
+  "version": "2.0.0-next.1",
   "description": "Guest-side JS bundle for the wdio-dioxus-bridge Rust crate. Installs window.__WDIO_DIOXUS__.invoke for use by @wdio/dioxus-service.",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/dioxus-bridge",
   "type": "module",
@@ -40,7 +40,7 @@
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",

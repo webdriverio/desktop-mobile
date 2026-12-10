@@ -1,6 +1,5 @@
 import type { Mock } from '@vitest/spy';
-import { browser } from '@wdio/electron-service';
-import { $, expect } from '@wdio/globals';
+import { $, browser, expect } from '@wdio/globals';
 
 // Check if we're running in script mode
 const isBinary = process.env.BINARY !== 'false';
@@ -602,6 +601,17 @@ describe('Electron Mocking', () => {
           await mockGetName.mockReturnValue('mocked appName');
 
           await mockGetName.mockRestore();
+
+          const appName = await browser.electron.execute((electron) => electron.app.getName());
+          expect(appName).toBe(getExpectedAppName());
+        });
+
+        it('should leave the original API in place when the mocks are reset afterwards', async () => {
+          const mockGetName = await browser.electron.mock('app', 'getName');
+          await mockGetName.mockReturnValue('mocked appName');
+
+          await browser.electron.restoreAllMocks();
+          await browser.electron.resetAllMocks();
 
           const appName = await browser.electron.execute((electron) => electron.app.getName());
           expect(appName).toBe(getExpectedAppName());

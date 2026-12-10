@@ -1,6 +1,8 @@
+import type { DioxusMock } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execute, markAsEmbedded } from '../src/commands/execute.js';
+import { mock } from '../src/commands/mock.js';
 import { createMock } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import { createFakeMultiremote } from './commands/multiremoteFakes.js';
@@ -317,5 +319,127 @@ describe('createMock', () => {
         ),
       ).rejects.toMatchObject({ message: 'greet is not mocked in this window' });
     });
+  });
+});
+
+describe('mock', () => {
+  beforeEach(() => {
+    mockStore.clear();
+  });
+
+  afterEach(() => {
+    mockStore.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('should create a mock when the command has none', async () => {
+    const browser = makeBrowser();
+
+    const m = await mock('greet', browser);
+
+    expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
+  });
+
+  it('should return the existing mock, reset, without registering it again', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    await first.mockReturnValue('mocked');
+    (first as unknown as (...a: unknown[]) => unknown)('arg');
+    const inner = (win.__wdio_mocks__ as Record<string, (...a: unknown[]) => unknown>).greet;
+
+    const second = await mock('greet', browser);
+
+    expect(second).toBe(first);
+    expect(second.mock.calls).toHaveLength(0);
+    expect((win.__wdio_mocks__ as Record<string, unknown>).greet).toBe(inner);
+    expect(inner()).toBeUndefined();
+  });
+
+  it('should say the page reloaded without browser.url() when a browser-mode reload dropped the spy', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    await mock('greet', browser, true);
+    delete win.__wdio_spy__;
+    delete win.__wdio_mocks__;
+
+    await expect(mock('greet', browser, true)).rejects.toMatchObject({
+      message:
+        'browser.dioxus.mock("greet"): the page was reloaded outside browser.url(), which removed the service\'s mock setup. ' +
+        'Load the page with browser.url(), then call mock() again.',
+    });
+  });
+
+  it('should keep the bridge error in native mode when the spy is missing', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    await mock('greet', browser);
+    delete win.__wdio_spy__;
+    delete win.__wdio_mocks__;
+
+    await expect(mock('greet', browser)).rejects.toMatchObject({
+      message: expect.stringContaining('wdio_dioxus_bridge::install'),
+    });
+  });
+
+  it('should register the multiremote root mock again only on the instance that lost it', async () => {
+    const { root, browserA, browserB } = createFakeMultiremote();
+    const rootBrowser = root as unknown as WebdriverIO.Browser;
+    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
+    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
+    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
+    vi.mocked(browserB.execute).mockResolvedValueOnce({ __wdio_value__: false });
+
+    const result = await mock('greet', rootBrowser);
+
+    expect(result).toBe(existing);
+    expect(browserA.execute).toHaveBeenCalledOnce();
+    expect(browserB.execute).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(browserB.execute).mock.calls[1][0]).toContain('window.__wdio_mocks__["greet"]');
+    expect(existing.mockReset).toHaveBeenCalledOnce();
+  });
+
+  it('should name the multiremote instance whose mock could not be registered again, and still try the reset', async () => {
+    const { root, browserA, browserB } = createFakeMultiremote();
+    const rootBrowser = root as unknown as WebdriverIO.Browser;
+    const existing = {
+      getMockName: () => 'dioxus.greet',
+      mockReset: vi.fn().mockRejectedValue(new Error('reset failed')),
+    };
+    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
+    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
+    vi.mocked(browserB.execute).mockRejectedValueOnce(new Error('page is loading'));
+
+    await expect(mock('greet', rootBrowser)).rejects.toMatchObject({
+      message: 'mock failed on browserB: page is loading',
+    });
+
+    expect(existing.mockReset).toHaveBeenCalledOnce();
+  });
+
+  it('should find an existing mock whose command contains script-breaking characters', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const command = 'a\u2028b\u2029</script>';
+    const first = await mock(command, browser);
+    const inner = (win.__wdio_mocks__ as Record<string, unknown>)[command];
+
+    const second = await mock(command, browser);
+
+    expect(second).toBe(first);
+    expect((win.__wdio_mocks__ as Record<string, unknown>)[command]).toBe(inner);
+  });
+
+  it('should register the existing mock again when a navigation wiped it from the page', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    delete (win.__wdio_mocks__ as Record<string, unknown>).greet;
+
+    const second = await mock('greet', browser);
+
+    expect(second).toBe(first);
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', first]]);
+    expect(typeof (win.__wdio_mocks__ as Record<string, unknown>).greet).toBe('function');
   });
 });

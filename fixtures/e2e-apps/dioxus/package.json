@@ -1,5 +1,5 @@
 {
-  "name": "wdio-dioxus-e2e-app",
+  "name": "dioxus-e2e-app",
   "version": "0.1.0",
   "private": true,
   "scripts": {

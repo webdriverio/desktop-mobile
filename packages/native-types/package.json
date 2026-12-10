@@ -1,6 +1,6 @@
 {
   "name": "@wdio/native-types",
-  "version": "3.0.0-next.0",
+  "version": "3.0.0-next.1",
   "description": "Type definitions for WebdriverIO Native Desktop Services (Electron and Tauri)",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/native-types",
   "license": "MIT",
@@ -37,8 +37,8 @@
   },
   "devDependencies": {
     "@electron-forge/shared-types": "^8.0.1",
-    "@electron/packager": "^20.3.0",
-    "@types/node": "^26.6.10",
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^26.6.11",
     "@wdio/bundler": "workspace:*",
     "@wdio/globals": "catalog:default",
     "@wdio/types": "catalog:default",

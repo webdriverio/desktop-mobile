@@ -15,6 +15,7 @@ import mockStore from './mockStore.js';
 const log = createLogger('tauri-service', 'mock');
 const interceptor = createIpcInterceptor('tauri');
 const WINDOW_CLOSED = Symbol('window closed');
+const nativeRegistrations = new WeakMap<TauriMock, () => Promise<void>>();
 
 interface MockBatchHooks {
   browser: WebdriverIO.Browser;
@@ -93,12 +94,18 @@ function applyCallData(
   }
 }
 
-function isBrowserMode(browser: WebdriverIO.Browser): boolean {
+export function isBrowserMode(browser: WebdriverIO.Browser): boolean {
   return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
 }
 
 export async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: string): Promise<T> {
   return browser.execute(`return (${script})()`) as Promise<T>;
+}
+
+// A navigation empties the page's mocks, so put a missing one back in the mock's window. A mock with no window
+// label (one made on a multiremote root) is left alone: it would be registered in whichever window is current.
+export async function registerNativeMockAgain(mock: TauriMock): Promise<void> {
+  await nativeRegistrations.get(mock)?.();
 }
 
 export async function createMock(command: string, browserContext?: WebdriverIO.Browser): Promise<TauriMock> {
@@ -318,6 +325,16 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   wrapperMock.__applyCalls = applyCalls;
   mockBatchHooks.set(wrapperMock, { browser: browserToUse, markWindowClosed: handleWindowClosed });
 
+  nativeRegistrations.set(wrapperMock, async () => {
+    if (!windowLabel) {
+      return;
+    }
+    const isRegistered = await executeUnlessWindowClosed<boolean>(interceptor.buildRegistrationCheckScript(command));
+    if (isRegistered === false) {
+      await executeUnlessWindowClosed<unknown>(interceptor.buildRegistrationScript(command));
+    }
+  });
+
   return wrapperMock;
 }
 
@@ -410,13 +427,16 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
   };
 
   mock.mockReset = async () => {
-    const currentName = outerMock.getMockName();
     await runInterceptorScript<void>(browser, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    const currentName = outerMock.getMockName();
     const asyncMockClearFn = mock.mockClear;
     (mock as unknown as { mockClear: () => void }).mockClear = outerMockClear;
-    outerMockClear();
-    outerMockReset();
-    mock.mockClear = asyncMockClearFn;
+    try {
+      outerMockClear();
+      outerMockReset();
+    } finally {
+      mock.mockClear = asyncMockClearFn;
+    }
     outerMock.mockName(currentName);
     return mock;
   };

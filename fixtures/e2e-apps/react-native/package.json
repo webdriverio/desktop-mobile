@@ -2,13 +2,6 @@
   "name": "react-native-e2e-app",
   "version": "0.0.1",
   "private": true,
-  "scripts": {
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
-    "start": "react-native start",
-    "build:android": "cd android && ./gradlew assembleDebug",
-    "build:ios": "xcodebuild -workspace ios/ReactNativeE2EApp.xcworkspace -scheme ReactNativeE2EApp -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build"
-  },
   "dependencies": {
     "react": "18.3.1",
     "react-native": "0.76.5"

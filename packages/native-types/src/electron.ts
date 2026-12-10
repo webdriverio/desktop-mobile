@@ -74,21 +74,21 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
   /**
    * Clear mocked Electron API function(s).
    *
-   * @param apiName mocked api to clear
+   * @param target clear only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  clearAllMocks: (apiName?: string) => Promise<void>;
+  clearAllMocks: (target?: string) => Promise<void>;
   /**
    * Reset mocked Electron API function(s).
    *
-   * @param apiName mocked api to reset
+   * @param target reset only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  resetAllMocks: (apiName?: string) => Promise<void>;
+  resetAllMocks: (target?: string) => Promise<void>;
   /**
    * Restore mocked Electron API function(s).
    *
-   * @param apiName mocked api to remove
+   * @param target restore only this API, method or channel, such as `'dialog'`, `'app.getName'` or `'files:*'`
    */
-  restoreAllMocks: (apiName?: string) => Promise<void>;
+  restoreAllMocks: (target?: string) => Promise<void>;
   /**
    * Checks that a given parameter is an Electron mock function. If you are using TypeScript, it will also narrow down its type.
    */
@@ -156,10 +156,7 @@ type ElectronUnsupportedBaseOptions =
   | 'captureBackendLogs'
   | 'captureFrontendLogs'
   | 'backendLogLevel'
-  | 'frontendLogLevel'
-  | 'clearMocksPrefix'
-  | 'resetMocksPrefix'
-  | 'restoreMocksPrefix';
+  | 'frontendLogLevel';
 
 /**
  * The options for the Electron Service.
@@ -228,13 +225,7 @@ export interface ElectronServiceOptions extends Omit<BaseServiceOptions, Electro
 export interface ElectronServiceGlobalOptions
   extends Omit<
     BaseServiceGlobalOptions,
-    | 'captureBackendLogs'
-    | 'captureFrontendLogs'
-    | 'backendLogLevel'
-    | 'frontendLogLevel'
-    | 'clearMocksPrefix'
-    | 'resetMocksPrefix'
-    | 'restoreMocksPrefix'
+    'captureBackendLogs' | 'captureFrontendLogs' | 'backendLogLevel' | 'frontendLogLevel'
   > {
   /**
    * Where the service looks for the app's `package.json`, searching upward. It reads the Electron version and the
@@ -529,9 +520,8 @@ export type ElectronServiceCapabilities =
   | ElectronServiceRequestedMultiremoteCapabilities
   | ElectronServiceRequestedMultiremoteCapabilities[];
 
-export interface ElectronStandaloneCapability {
+export interface ElectronCapabilities extends WebdriverIO.Capabilities {
   browserName: 'electron';
-  'goog:chromeOptions'?: { binary?: string; args?: string[] };
   'wdio:electronServiceOptions'?: ElectronServiceOptions;
 }
 

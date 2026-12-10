@@ -176,28 +176,25 @@ export interface ReactNativeServiceAPI {
   mockAll: (target: string) => Promise<Record<string, ReactNativeMock>>;
 
   /**
-   * Clear all React Native mocks.
+   * Clear the React Native mocks.
    *
-   * @param targetPrefix - Optional target-path prefix to filter which mocks to clear.
-   *                       If omitted, all mocks are cleared.
+   * @param target clear only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
-  clearAllMocks: (targetPrefix?: string) => Promise<void>;
+  clearAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Reset all React Native mocks.
+   * Reset the React Native mocks.
    *
-   * @param targetPrefix - Optional target-path prefix to filter which mocks to reset.
-   *                       If omitted, all mocks are reset.
+   * @param target reset only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
-  resetAllMocks: (targetPrefix?: string) => Promise<void>;
+  resetAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Restore all React Native mocks to their original implementations.
+   * Restore the React Native mocks.
    *
-   * @param targetPrefix - Optional target-path prefix to filter which mocks to restore.
-   *                       If omitted, all mocks are restored.
+   * @param target restore only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
-  restoreAllMocks: (targetPrefix?: string) => Promise<void>;
+  restoreAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Trigger a deeplink into the React Native application for testing `Linking` handlers.

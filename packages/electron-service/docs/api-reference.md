@@ -12,6 +12,7 @@ This document provides a complete reference for all `browser.electron.*` methods
 - [Execution Methods](#execution-methods)
   - [`execute()`](#execute)
   - [`triggerDeeplink()`](#triggerdeeplink)
+  - [`emitEvent()`](#emitevent)
 - [Mocking Methods](#mocking-methods)
   - [`mock()`](#mock)
   - [`mockAll()`](#mockall)
@@ -44,8 +45,8 @@ This document provides a complete reference for all `browser.electron.*` methods
 - [Electron Class Mock](#electron-class-mock)
   - [`__constructor`](#__constructor)
   - [`[methodName]`](#methodname)
-  - [`getMockName()`](#getmockname)
-  - [`mockRestore()`](#mockrestore)
+  - [`getMockName()`](#getmockname-1)
+  - [`mockRestore()`](#mockrestore-1)
 
 ---
 
@@ -62,7 +63,7 @@ Creates an Electron capabilities object for use with `startWdioSession()` or in 
 ```ts
 import { createElectronCapabilities } from '@wdio/electron-service';
 
-createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability
+createElectronCapabilities(options: ElectronServiceOptions): ElectronCapabilities
 ```
 
 **Parameters:**
@@ -86,7 +87,7 @@ See [Configuration](./configuration.md) for the full list of `ElectronServiceOpt
 
 **Returns:**
 
-`ElectronStandaloneCapability` - A single capabilities object
+`ElectronCapabilities` - A single capabilities object
 
 **Throws:**
 
@@ -106,7 +107,7 @@ const caps = createElectronCapabilities({
   logDir: './test-logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 ```
 
 **See Also:**
@@ -171,17 +172,19 @@ Starts a WebdriverIO session in standalone mode (without the WDIO test runner). 
 import { startWdioSession } from '@wdio/electron-service';
 
 startWdioSession(
-  capabilities: ElectronServiceCapabilities,
+  capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser>
 ```
 
 **Parameters:**
 
-| Parameter       | Type                                                      | Description                                                                                                                                                                |
-| --------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities`  | `ElectronServiceCapabilities`                             | An array of standalone capability objects (typically one, built with [`createElectronCapabilities()`](#createelectroncapabilities)), or a multiremote capabilities object. |
-| `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. Service-level options applied to all capabilities (e.g., `rootDir`), and standalone session options.                                                             |
+| Parameter       | Type                                                      | Description                                                                                                                                                                                                                                                                                                                           |
+| --------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities`  | `ElectronCapabilities`                                    | The session's capabilities, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                                                                                                                                                       |
+| `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. The service-level options, such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `wdio:electronServiceOptions` in the capabilities take precedence over them, as in a WebdriverIO config. |
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:**
 
@@ -198,7 +201,7 @@ const caps = createElectronCapabilities({
   logDir: './logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 
 try {
   const name = await browser.electron.execute((electron) => electron.app.getName());
@@ -217,7 +220,7 @@ try {
 
 ### `cleanupWdioSession()`
 
-Tears down a standalone session started with [`startWdioSession()`](#startwdiosession). Calls `browser.deleteSession()` and runs the launcher's `onComplete` cleanup so the Electron process and any spawned drivers are released.
+Ends a standalone session started with [`startWdioSession()`](#startwdiosession). It runs the service's `after` and `afterSession` hooks, deletes the session, then runs the launcher's `onComplete` to stop the app and Chromedriver. `browser.deleteSession()` alone skips that cleanup.
 
 **Signature:**
 
@@ -379,6 +382,54 @@ it('should handle deeplinks', async () => {
 
 ---
 
+### `emitEvent()`
+
+Sends an IPC event to the renderer, as `webContents.send()` in the main process would, so you can test the app's `ipcRenderer.on()` listeners.
+
+It sends the event to the focused window, or to the first window if none is focused, and resolves once the renderer's listeners have run.
+
+**Multiremote:** On the root, it sends the event to every instance. If any instance fails, it waits for the others, then rejects with an error naming each instance that failed, e.g. `emitEvent('did-update-info') failed on app2: …`.
+
+**Signature:**
+
+```ts
+browser.electron.emitEvent(channel: string, ...args: unknown[]): Promise<void>
+```
+
+**Parameters:**
+
+| Parameter | Type        | Description                                                                  |
+| --------- | ----------- | ---------------------------------------------------------------------------- |
+| `channel` | `string`    | The IPC channel the renderer listens on                                      |
+| `...args` | `unknown[]` | Arguments passed to the listeners after the event. Must be JSON-serializable |
+
+**Returns:**
+
+`Promise<void>` - Resolves once the renderer's listeners have run.
+
+**Throws:**
+
+| Error   | Condition                           |
+| ------- | ----------------------------------- |
+| `Error` | If the app has no window to send to |
+
+**Example:**
+
+```ts
+// Frontend
+window.electron.ipcRenderer.on('did-update-info', (_event, info) => {
+  document.querySelector('#status')!.textContent = info.status;
+});
+
+// Test
+await browser.electron.emitEvent('did-update-info', { status: 'ready' });
+await expect($('#status')).toHaveText('ready');
+```
+
+**Browser Mode:** Available on an instance, where it calls the listeners registered through the service's `ipcRenderer` shim. On the multiremote root it throws; call it on an instance instead. See [Browser Mode](./browser-mode.md#emitting-from-tests).
+
+---
+
 ## Mocking Methods
 
 ### `mock()`
@@ -428,15 +479,11 @@ expect(mockedShowOpenDialog).toHaveBeenCalledWith({
 const mockTray = await browser.electron.mock('Tray');
 await mockTray.setTitle.mockReturnValue(undefined);
 
-// Track constructor calls
-const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
-expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
-
-// Mock instance methods
 await browser.electron.execute((electron) => {
   const tray = new electron.Tray('/path/to/icon.png');
   tray.setTitle('My App');
 });
+expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
 expect(mockTray.setTitle).toHaveBeenCalledWith('My App');
 ```
 
@@ -501,19 +548,19 @@ await showMessageBox.mockReturnValue('I opened a message box!');
 
 ### `clearAllMocks()`
 
-Calls [`mockClear()`](#mockclear) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
+Calls [`mockClear()`](#mockclear) on all active mocks, or only on those of `target`. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.clearAllMocks(apiName?: string): Promise<void>
+browser.electron.clearAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                   |
-| --------- | -------- | ------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only clears mocks of this specific API |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only clears the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -522,41 +569,51 @@ browser.electron.clearAllMocks(apiName?: string): Promise<void>
 **Example:**
 
 ```ts
-// Clear all mocks
 const mockSetName = await browser.electron.mock('app', 'setName');
 const mockWriteText = await browser.electron.mock('clipboard', 'writeText');
 
 await browser.electron.execute((electron) => electron.app.setName('new app name'));
 await browser.electron.execute((electron) => electron.clipboard.writeText('text to be written'));
 
-await browser.electron.clearAllMocks();
-
-expect(mockSetName.mock.calls).toStrictEqual([]);
-expect(mockWriteText.mock.calls).toStrictEqual([]);
-
-// Clear mocks of specific API
+// Clear only the app mocks
 await browser.electron.clearAllMocks('app');
 expect(mockSetName.mock.calls).toStrictEqual([]);
 expect(mockWriteText.mock.calls).toStrictEqual([['text to be written']]);
+
+// Clear every mock
+await browser.electron.clearAllMocks();
+expect(mockWriteText.mock.calls).toStrictEqual([]);
+```
+
+#### Targets
+
+A target names an Electron API, such as `'dialog'`, which covers all its methods, or a single method, such as `'app.getName'`. In browser mode, it names an IPC channel, such as `'files:open'`. A `*` matches any characters: `'dialog.show*'` covers `showOpenDialog` and `showSaveDialog`, and `'files:*'` covers every channel that starts with `files:`.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks):
+
+```ts
+beforeEach(async () => {
+  await browser.electron.restoreAllMocks('dialog');
+});
 ```
 
 ---
 
 ### `resetAllMocks()`
 
-Calls [`mockReset()`](#mockreset) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
+Calls [`mockReset()`](#mockreset) on all active mocks, or only on those of `target`. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.resetAllMocks(apiName?: string): Promise<void>
+browser.electron.resetAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                   |
-| --------- | -------- | ------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only resets mocks of this specific API |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only resets the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -582,19 +639,19 @@ expect(clipboardText).toBeUndefined();
 
 ### `restoreAllMocks()`
 
-Calls [`mockRestore()`](#mockrestore) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Calls [`mockRestore()`](#mockrestore) on all active mocks, or only on those of `target`. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.restoreAllMocks(apiName?: string): Promise<void>
+browser.electron.restoreAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                     |
-| --------- | -------- | --------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only restores mocks of this specific API |
+| Parameter | Type     | Description                                                                                |
+| --------- | -------- | ------------------------------------------------------------------------------------------ |
+| `target`  | `string` | Optional. Only restores the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -1012,7 +1069,7 @@ expect(mockGetName).toHaveBeenCalledTimes(1);
 
 ### `mockRestore()`
 
-Restores the original implementation to the Electron API function.
+Restores the original Electron API function and removes the mock. To mock the function again, call `browser.electron.mock()`. In browser mode there's no original, so it unregisters the channel, and the renderer's next call to it throws.
 
 **Signature:**
 
@@ -1433,10 +1490,6 @@ const mockTray = await browser.electron.mock('Tray');
 // Mock some behavior
 await mockTray.setTitle.mockReturnValue(undefined);
 
-// Restore original class
+// Put the real Tray class back in the app
 await mockTray.mockRestore();
-
-// Original Tray class is now available
-const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
-expect(tray).toBeDefined();
 ```

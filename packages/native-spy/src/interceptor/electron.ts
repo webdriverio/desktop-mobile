@@ -4,6 +4,7 @@ import {
   buildSingleCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
+  scriptStringLiteral,
   WDIO_MOCK_SETUP_SCRIPT,
 } from './injection.js';
 import type { IpcContext } from './ipcContext.js';
@@ -20,9 +21,9 @@ export class ElectronAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Make sure browser mode is initialized in your test config.'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`electron.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`electron.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
 }`;
   }
@@ -65,8 +66,8 @@ export class ElectronAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_electron) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -82,7 +83,7 @@ export class ElectronAdapter implements FrameworkAdapter {
   const callback = (${callbackFnSource});
   const mockObj = ${lookup};
   if (typeof mockObj?.withImplementation !== 'function') {
-    throw new Error(${JSON.stringify(`${mockName} is not mocked in this window`)});
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
   }
   let result;
   await mockObj.withImplementation(impl, async () => { result = await callback(); });

@@ -1,7 +1,6 @@
 /// <reference types="mocha" />
 
-import { browser } from '@wdio/electron-service';
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 import type { BrowserWindow } from 'electron';
 
 const waitTextOfElement = async (element: ReturnType<typeof browser.$>, expectedText: string) => {

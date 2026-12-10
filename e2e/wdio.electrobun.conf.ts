@@ -111,17 +111,16 @@ type ElectrobunCapability = ElectrobunCapabilities & {
 const electrobunServiceOptions: ElectrobunServiceOptions = {
   appBinaryPath,
   appArgs: ['foo', 'bar=baz'],
-  // Capture the Bun backend's stdout/stderr for the logging spec.
-  captureBackendLogs: true,
-  backendLogLevel: 'info',
+  // For the logging spec: the Bun backend's output on macOS and Windows, and the webview console on Linux.
+  captureBackendLogs: process.platform !== 'linux',
+  captureFrontendLogs: process.platform === 'linux',
 };
 
 const baseCapability: ElectrobunCapability = {
   // 'electrobun' is a placeholder the launcher rewrites to the real browserName per platform.
   browserName: 'electrobun',
-  // macOS/CEF pins the driver to the bundled Chromium major (bump alongside the CEF pin);
-  // Windows/Linux force classic WebDriver. Why, per platform: launcher.ts.
-  ...(process.platform === 'darwin' ? { browserVersion: '156' } : { 'wdio:enforceWebDriverClassic': true }),
+  // macOS/CEF pins the driver to the bundled Chromium major (bump alongside the CEF pin).
+  ...(process.platform === 'darwin' ? { browserVersion: '156' } : {}),
   'wdio:electrobunServiceOptions': electrobunServiceOptions,
 };
 

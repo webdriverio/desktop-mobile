@@ -104,14 +104,26 @@ export interface FlutterServiceAPI {
   /** @returns True (narrowing to {@link FlutterMockInstance}) if the value is a Flutter mock. */
   isMockFunction(fn: unknown): fn is FlutterMockInstance;
 
-  /** Clear all Flutter mocks (optionally filtered by a target-path prefix). */
-  clearAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Clear the Flutter mocks.
+   *
+   * @param target clear only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  clearAllMocks: (target?: string) => Promise<void>;
 
-  /** Reset all Flutter mocks (optionally filtered by a target-path prefix). */
-  resetAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Reset the Flutter mocks.
+   *
+   * @param target reset only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  resetAllMocks: (target?: string) => Promise<void>;
 
-  /** Restore all Flutter mocks to their original implementations. */
-  restoreAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Restore the Flutter mocks.
+   *
+   * @param target restore only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  restoreAllMocks: (target?: string) => Promise<void>;
 
   /** Trigger a deeplink into the app (Appium `mobile: deepLink`). */
   triggerDeeplink: (url: string) => Promise<void>;

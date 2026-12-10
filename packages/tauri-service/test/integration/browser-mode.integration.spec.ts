@@ -1,5 +1,6 @@
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriServiceAPI } from '@wdio/native-types';
+import { targetPattern } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
 import TauriWorkerService from '../../src/service.js';
@@ -251,6 +252,53 @@ describe('browser mode — navigation lifecycle', () => {
   });
 });
 
+describe('browser mode — page-side mockRestore()', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it("should make the app's next call to a restored command throw", async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown, ...args: unknown[]) => {
+      if (typeof script === 'string') {
+        return await new Function('window', script)(pageWindow);
+      }
+      if (typeof script === 'function') {
+        const prevWindow = (globalThis as { window?: unknown }).window;
+        (globalThis as { window?: unknown }).window = pageWindow;
+        try {
+          return await script(...args);
+        } finally {
+          if (prevWindow === undefined) {
+            delete (globalThis as { window?: unknown }).window;
+          } else {
+            (globalThis as { window?: unknown }).window = prevWindow;
+          }
+        }
+      }
+      return undefined;
+    });
+
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const tauriApi = (liveBrowser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const invoke = (pageWindow.__TAURI_INTERNALS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> })
+      .invoke;
+
+    const mock = await tauriApi.mock('greet');
+    await mock.mockResolvedValue('greeting');
+    await expect(invoke('greet', { name: 'before' })).resolves.toBe('greeting');
+
+    await mock.mockRestore();
+
+    await expect(invoke('greet', { name: 'after' })).rejects.toMatchObject({
+      message: 'unmocked Tauri command in browser mode: greet',
+    });
+    expect(tauriApi.isMockFunction('greet')).toBe(false);
+  });
+});
+
 describe('browser mode — BiDi preload interceptor (#259)', () => {
   function newService(): TauriWorkerService {
     return new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
@@ -435,6 +483,7 @@ describe('browser mode — multiremote mocks', () => {
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('greet')));
     }
+    instance('browserA').execute.mockResolvedValueOnce(true);
     expect(await tauriOf('browserA').mock('greet')).toBe(mockA);
   });
 
@@ -503,14 +552,14 @@ describe('browser mode — multiremote mocks', () => {
     expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
   });
 
-  it("should pass an instance's own prefix to the in-app bulk call", async () => {
-    const service = await setUp({ restoreMocks: true }, { browserB: { restoreMocksPrefix: 'gr' } });
+  it("should send the target's pattern to the instance's in-app bulk call", async () => {
+    await setUp();
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await tauriOf('browserB').restoreAllMocks('gr*');
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
-    expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), 'gr');
+    expect(instance('browserA').execute).not.toHaveBeenCalled();
+    expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), targetPattern('gr*').source);
   });
 
   it("should sync only an instance's mocks after it emits, and every instance's after a click", async () => {

@@ -4,6 +4,7 @@ import {
   buildSingleCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
+  scriptStringLiteral,
   WDIO_MOCK_SETUP_SCRIPT,
 } from './injection.js';
 import type { IpcContext } from './ipcContext.js';
@@ -29,9 +30,9 @@ export class DioxusAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Ensure @wdio/dioxus-bridge is installed in your Dioxus Config via wdio_dioxus_bridge::install(cfg).'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`dioxus.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`dioxus.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
 }`;
   }
@@ -74,8 +75,8 @@ export class DioxusAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_dx) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -115,7 +116,7 @@ ${WDIO_MOCK_SETUP_SCRIPT}
   const callback = (${callbackFnSource});
   const mockObj = ${lookup};
   if (typeof mockObj?.withImplementation !== 'function') {
-    throw new Error(${JSON.stringify(`${mockName} is not mocked in this window`)});
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
   }
   let result;
   await mockObj.withImplementation(impl, async () => { result = await callback(dx); });

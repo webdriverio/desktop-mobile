@@ -38,7 +38,7 @@ describe('execute', () => {
 
     await execute(bridge, noNodes, 'document.title');
 
-    expect(send.mock.calls[0][1].expression).toContain('await (async function () { return (document.title\n); })()');
+    expect(send.mock.calls[0][1].expression).toContain('await (async function () { return (document.title\n);})()');
   });
 
   it('should wrap a statement-style string (leading return) as a function body', async () => {
@@ -49,11 +49,26 @@ describe('execute', () => {
     expect(send.mock.calls[0][1].expression).toContain('await (async function () { return 42\n})()');
   });
 
-  it('should return the value of a string script that ends in a line comment', async () => {
+  it('should return the value of a string script with comments or leading newlines', async () => {
     const win: FakeWindow = { title: 'My App' };
 
     expect(await execute(pageBridge(win).bridge, noNodes, 'window.title // the title')).toBe('My App');
     expect(await execute(pageBridge(win).bridge, noNodes, 'return window.title // the title')).toBe('My App');
+    expect(await execute(pageBridge(win).bridge, noNodes, '\n  window.title\n')).toBe('My App');
+    expect(await execute(pageBridge(win).bridge, noNodes, '// the title\nwindow.title')).toBe('My App');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'window.title // a; b')).toBe('My App');
+  });
+
+  it('should call string function sources with the electrobun API object and positional args', async () => {
+    const win: FakeWindow = { __WDIO_ELECTROBUN__: { tag: 'eb' } };
+
+    expect(await execute(pageBridge(win).bridge, noNodes, '(eb) => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'eb => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'async eb => eb.tag')).toBe('eb');
+    expect(await execute(pageBridge(win).bridge, noNodes, '// note\n(eb, suffix) => eb.tag + suffix', '!')).toBe('eb!');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function (eb, n) { return eb.tag + n; }', 2)).toBe('eb2');
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function () { return 42 }()')).toBe(42);
+    expect(await execute(pageBridge(win).bridge, noNodes, 'function foo() { return 42 }\nreturn foo()')).toBe(42);
   });
 
   it("should put a string script on the expression's first line, so its errors keep their line numbers", async () => {
@@ -62,6 +77,14 @@ describe('execute', () => {
     await execute(bridge, noNodes, 'return 1');
 
     expect((send.mock.calls[0][1].expression as string).split('\n')[0]).toContain('return 1');
+  });
+
+  it("should put a string function source on the expression's first line, so its errors keep their line numbers", async () => {
+    const { bridge, send } = makeBridge({ result: { value: 1 } });
+
+    await execute(bridge, noNodes, '(eb) => { throw new Error("x") }');
+
+    expect((send.mock.calls[0][1].expression as string).split('\n')[0]).toContain('(eb) => { throw new Error("x") }');
   });
 
   it('should throw a descriptive error for non-JSON-serialisable args', async () => {

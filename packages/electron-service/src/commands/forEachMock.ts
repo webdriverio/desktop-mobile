@@ -1,5 +1,5 @@
 import { forEachInstance, instanceFailuresError, settleOnEach } from '@wdio/native-core';
-import { isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { isMultiremote, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import mockStore, { type MockOwner } from '../mockStore.js';
 
@@ -41,21 +41,19 @@ export async function runOnMockOwners(
   throw instanceFailuresError(commandName, failures);
 }
 
-export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, apiName?: string): Promise<void> {
-  await runBulkMockOp(mockStore.getMocks(owner), op, {
-    matches: (name) => !apiName || name.startsWith(`electron.${apiName}`),
-  });
+export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, target?: string): Promise<void> {
+  await runBulkMockOp(mockStore.getMocks(owner), op, { matches: targetMatcher(target, 'electron') });
 }
 
 export async function forEachMock(
   commandName: string,
   context: ElectronServiceContext | undefined,
   op: MockLifecycleOp,
-  apiName?: string,
+  target?: string,
 ): Promise<void> {
   const browser = context?.browser ?? globalThis.browser;
   if (!browser) {
     throw new Error(`${commandName} requires a valid browser context`);
   }
-  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, apiName));
+  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, target));
 }

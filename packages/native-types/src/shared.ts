@@ -112,22 +112,21 @@ export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
 // ============================================================================
 
 /**
- * Driver provider configuration - shared between Electron, Tauri, and Dioxus services
+ * Driver provider configuration - shared between the Tauri and Dioxus services
  */
 export interface DriverProviderConfig {
   /**
    * Driver provider to use for WebDriver communication
-   * - 'external': Use an external driver process (cargo-installed tauri-driver,
-   *   electron-chromedriver, or wdio-dioxus-driver)
+   * - 'embedded': Use the WebDriver server embedded in the app (no external driver needed)
+   * - 'external': Use an external driver process (Tauri: cargo-installed tauri-driver; not yet available for Dioxus)
    * - 'crabnebula': Use @crabnebula/tauri-driver from npm (Tauri only, enables macOS support)
-   * - 'embedded': Use embedded WebDriver server via plugin (no external driver needed)
-   * @default 'external'
+   * @default 'embedded'
    */
   driverProvider?: 'external' | 'crabnebula' | 'embedded';
   /**
-   * Port for embedded WebDriver server (when driverProvider is 'embedded')
-   * Can be overridden via environment variable (TAURI_WEBDRIVER_PORT or WDIO_EMBEDDED_PORT)
-   * @default 4445
+   * Port for the embedded WebDriver server (when driverProvider is 'embedded').
+   * When unset, Tauri reads `TAURI_WEBDRIVER_PORT` and Dioxus reads `WDIO_EMBEDDED_PORT` from the environment.
+   * @default 4445 (Tauri), 4444 (Dioxus)
    */
   embeddedPort?: number;
 }
@@ -159,7 +158,7 @@ export interface LogCaptureConfig {
 }
 
 /**
- * Mock lifecycle configuration - shared between Electron and Tauri services
+ * Options that clean up every mock before each test, in every service.
  */
 export interface MockLifecycleConfig {
   /**
@@ -169,35 +168,17 @@ export interface MockLifecycleConfig {
    */
   clearMocks?: boolean;
   /**
-   * Optional prefix to filter which mocks to clear before each test.
-   * Only used when clearMocks is true.
-   * @default undefined
-   */
-  clearMocksPrefix?: string;
-  /**
    * If true, all mocks will be reset (implementation + history) before each test.
    * Equivalent to calling `resetAllMocks()` before each test.
    * @default false
    */
   resetMocks?: boolean;
   /**
-   * Optional prefix to filter which mocks to reset before each test.
-   * Only used when resetMocks is true.
-   * @default undefined
-   */
-  resetMocksPrefix?: string;
-  /**
    * If true, all mocks will be restored to their original implementations before each test.
    * Equivalent to calling `restoreAllMocks()` before each test.
    * @default false
    */
   restoreMocks?: boolean;
-  /**
-   * Optional prefix to filter which mocks to restore before each test.
-   * Only used when restoreMocks is true.
-   * @default undefined
-   */
-  restoreMocksPrefix?: string;
 }
 
 /**

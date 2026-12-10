@@ -1,6 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import type { AbstractFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
+import mockStore from './mockStore.js';
 
 const log = createLogger('electron-service', 'mock');
 
@@ -57,24 +58,24 @@ export async function restoreElectronFunctionality(
       try {
         const electronApi = electron[apiName as keyof typeof electron] as unknown as Record<
           string,
-          { mockRestore?: () => void }
+          ((() => unknown) & { mockRestore?: () => void }) | undefined
         >;
-        const fn = electronApi[funcName];
-
-        if (fn?.mockRestore) {
-          fn.mockRestore();
-          return 'SUCCESS_MOCK_RESTORE';
-        }
-
         const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
         const originalFn = originalApi?.[apiName]?.[funcName];
-        if (originalFn) {
-          const targetApi = electron[apiName as keyof typeof electron] as unknown as Record<string, () => unknown>;
-          targetApi[funcName] = originalFn;
-          return 'SUCCESS_FALLBACK';
-        }
+        const spy = electronApi?.[funcName];
 
-        return 'NO_RESTORE_AVAILABLE';
+        // Also restore the spy itself, so a copy the app saved calls the original.
+        spy?.mockRestore?.();
+        if (originalFn) {
+          electronApi[funcName] = originalFn;
+          return 'SUCCESS';
+        }
+        if (!spy?.mockRestore) {
+          return 'NO_RESTORE_AVAILABLE';
+        }
+        // The API has no original function, so delete the spy.
+        delete electronApi[funcName];
+        return 'SUCCESS_MOCK_RESTORE';
       } catch (e) {
         return `ERROR: ${String(e)}`;
       }
@@ -115,6 +116,8 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     browserToUse,
   } = opts;
   const path = innerMockPath(accessor);
+  // The store's key, read before a user can rename the mock.
+  const storeKey = outerMock.getMockName();
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
     await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
@@ -318,21 +321,35 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     return mock;
   };
 
+  let ownsApi = true;
   mock.mockRestore = async () => {
+    // Mocks are installed by API path, so only the mock that owns the API may restore it.
+    if (!ownsApi) {
+      return mock;
+    }
+    let result: string | undefined;
     if (accessor.kind === 'api') {
-      await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
+      result = await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
     } else if (accessor.kind === 'prototype') {
-      await browserToUse.electron.execute<void, [string, string, ExecuteOpts]>(
+      result = await browserToUse.electron.execute<string | undefined, [string, string, ExecuteOpts]>(
         (electron, className, methodName) => {
-          const cls = electron[className as keyof typeof electron] as unknown as {
-            prototype: Record<string, () => unknown>;
-          };
-          const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
-          const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
-          if (originalFn !== undefined) {
-            cls.prototype[methodName] = originalFn;
-          } else {
-            delete cls.prototype[methodName];
+          try {
+            const cls = electron[className as keyof typeof electron] as unknown as
+              | { prototype: Record<string, () => unknown> }
+              | undefined;
+            if (!cls) {
+              return undefined;
+            }
+            const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
+            const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
+            if (originalFn !== undefined) {
+              cls.prototype[methodName] = originalFn;
+            } else {
+              delete cls.prototype[methodName];
+            }
+            return undefined;
+          } catch (e) {
+            return `ERROR: ${String(e)}`;
           }
         },
         accessor.className,
@@ -353,7 +370,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         { internal: true },
       );
     }
+    // Internal commands swallow errors, so each script returns its error as a string instead.
+    // On the multiremote root, there's one result per instance.
+    const error = [result].flat().find((r) => typeof r === 'string' && r.startsWith('ERROR: '));
+    if (error) {
+      throw new Error(`Failed to restore ${storeKey}: ${error.slice('ERROR: '.length)}`);
+    }
     outerMockClear();
+    mockStore.deleteMock(browserToUse, storeKey);
+    ownsApi = false;
     return mock;
   };
 

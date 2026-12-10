@@ -1,6 +1,6 @@
 {
   "name": "@wdio/electron-service",
-  "version": "11.0.0-next.0",
+  "version": "11.0.0-next.1",
   "description": "WebdriverIO service to enable Electron testing",
   "author": "Sam Maister <goosewobbler@protonmail.com>",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/electron-service",
@@ -47,15 +47,11 @@
     "tests"
   ],
   "peerDependencies": {
-    "@wdio/globals": "^9.33.0 || ^10.2.0",
     "@wdio/types": "^9.33.0 || ^10.2.0",
     "electron": "*",
     "webdriverio": "^9.33.0 || ^10.2.0"
   },
   "peerDependenciesMeta": {
-    "@wdio/globals": {
-      "optional": true
-    },
     "@wdio/types": {
       "optional": true
     },
@@ -77,7 +73,7 @@
     "compare-versions": "^6.1.1",
     "debug": "^4.4.3",
     "deepmerge-ts": "^8.0.2",
-    "electron-to-chromium": "^1.5.494",
+    "electron-to-chromium": "^1.5.497",
     "fast-copy": "^4.3.4",
     "find-versions": "^6.0.0",
     "get-port": "^7.1.0",
@@ -87,20 +83,19 @@
   },
   "devDependencies": {
     "@electron-forge/shared-types": "^8.0.1",
-    "@puppeteer/browsers": "^3.2.7",
+    "@puppeteer/browsers": "^3.3.1",
     "@repo/test-utils": "workspace:*",
     "@types/debug": "^4.1.12",
     "@types/electron-to-chromium": "^1.5.0",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "@wdio/bundler": "workspace:*",
-    "@wdio/globals": "catalog:default",
     "@wdio/types": "catalog:default",
     "@wdio/utils": "catalog:default",
     "builder-util": "^26.16.0",
-    "devtools-protocol": "^0.0.1754134",
+    "devtools-protocol": "^0.0.1759784",
     "electron": "catalog:default",
-    "nock": "^15.0.6",
+    "nock": "^15.0.7",
     "shx": "^0.4.0",
     "tinyspy": "^4.0.6",
     "tslib": "^2.9.1",

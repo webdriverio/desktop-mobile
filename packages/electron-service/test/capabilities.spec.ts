@@ -35,19 +35,49 @@ describe('Capabilities Utilities', () => {
       });
     });
 
-    it('should deduplicate arguments when the same flag exists in both existing and app args', () => {
+    it('should preserve repeated values across distinct flags in order', () => {
       const options = {
-        appArgs: ['--no-sandbox', 'foo=bar'],
+        appArgs: ['--input', 'a.txt', '--output', 'a.txt'],
         appBinaryPath: '/path/to/apps',
       };
       const cap = {
         'goog:chromeOptions': {
           windowTypes: ['app'],
-          args: ['--no-sandbox', '--disable-web-security'],
         },
       };
       expect(getChromeOptions(options, cap)).toStrictEqual({
-        args: ['--no-sandbox', '--disable-web-security', 'foo=bar'],
+        args: ['--input', 'a.txt', '--output', 'a.txt'],
+        binary: '/path/to/apps',
+        windowTypes: ['app'],
+      });
+    });
+
+    it('should preserve repeated flag-value pairs and positional arguments', () => {
+      const options = {
+        appArgs: ['--add-feature', 'a', '--add-feature', 'b', '-p', '1', '-p', '2', 'file.txt', 'file.txt'],
+        appBinaryPath: '/path/to/apps',
+      };
+      const cap = {};
+      expect(getChromeOptions(options, cap)).toStrictEqual({
+        args: ['--add-feature', 'a', '--add-feature', 'b', '-p', '1', '-p', '2', 'file.txt', 'file.txt'],
+        binary: '/path/to/apps',
+        windowTypes: ['app', 'webview'],
+      });
+    });
+
+    it('should preserve repeated flags and values across existing chrome options and app args in order', () => {
+      const options = {
+        appArgs: ['--flag', 'val2', '--no-sandbox', 'val1'],
+        appBinaryPath: '/path/to/apps',
+      };
+      const cap = {
+        'goog:chromeOptions': {
+          windowTypes: ['app'],
+          args: ['--flag', 'val1', '--no-sandbox', '--disable-web-security'],
+        },
+      };
+      expect(getChromeOptions(options, cap)).toStrictEqual({
+        args: ['--flag', 'val1', '--no-sandbox', '--disable-web-security', '--flag', 'val2', '--no-sandbox', 'val1'],
         binary: '/path/to/apps',
         windowTypes: ['app'],
       });
@@ -144,6 +174,14 @@ describe('Capabilities Utilities', () => {
         const caps = getElectronCapabilities(cap);
         expect(caps).toStrictEqual([]);
       });
+    });
+
+    it('should return an empty array for non-Electron capabilities with an undefined value', () => {
+      expect(getElectronCapabilities({ browserName: 'chrome', browserVersion: undefined })).toStrictEqual([]);
+    });
+
+    it('should return an empty array for capabilities without a browserName that hold an undefined value', () => {
+      expect(getElectronCapabilities({ platformName: 'Android', 'appium:udid': undefined })).toStrictEqual([]);
     });
   });
 });

@@ -30,7 +30,7 @@ describe('clearAllMocks', () => {
     }
   });
 
-  it('should filter by prefix', async () => {
+  it('should filter by target', async () => {
     const store = storeWith('api.fetch', 'api2.post', 'api.get');
     await clearAllMocks(store, 'api');
     const mocks = Object.fromEntries(store.getMocks());

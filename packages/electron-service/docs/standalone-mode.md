@@ -2,34 +2,26 @@
 
 You can also use the service without the WDIO testrunner, e.g. in a normal Node.js script.
 
-The service takes `webdriverio` and `@wdio/globals` as peer dependencies, which the testrunner normally provides. Without it, install them next to the service:
+Install its peer dependencies first, as the [Quick Start](./quick-start.md#manual-setup) describes.
 
-```sh
-npm install --save-dev @wdio/electron-service webdriverio @wdio/globals
-```
-
-The `startWdioSession` method accepts `ElectronServiceCapabilities`, which are the capabilities specified in a regular [WDIO configuration](./configuration.md).
-
-The method creates a new WDIO session using your configuration and returns the WebdriverIO browser object:
+`startWdioSession()` takes one capabilities object, an `ElectronCapabilities`, and returns the WebdriverIO browser object:
 
 ```TS
 import { startWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron', // you need to specify browserName
-    browserVersion: '33.2.1',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-    },
-    'goog:chromeOptions': {
-      args: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
-    },
-    'wdio:chromedriverOptions': {
-      binary: '/path/to/chromedriver',
-    },
+const browser = await startWdioSession({
+  browserName: 'electron', // you need to specify browserName
+  browserVersion: '33.2.1',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
   },
-]);
+  'goog:chromeOptions': {
+    args: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
+  },
+  'wdio:chromedriverOptions': {
+    binary: '/path/to/chromedriver',
+  },
+});
 
 const appName = await browser.electron.execute((electron) => electron.app.getName());
 ```
@@ -44,20 +36,19 @@ const caps = createElectronCapabilities({
   appArgs: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 ```
 
-The second, optional parameter takes `ElectronServiceGlobalOptions`, such as `rootDir` and mocking preferences for the session. It also takes standalone session options, such as `connectionRetryTimeout`:
+The second, optional parameter takes `ElectronServiceGlobalOptions`, the service-level options such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config. The `wdio:electronServiceOptions` in the capabilities take precedence over them, as in a WebdriverIO config. It also takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
 
 ```TS
-const browser = await startWdioSession([{ ... }], {
+const browser = await startWdioSession(caps, {
   rootDir: '/path/to/dir',
-  clearMocks: false,
-  resetMocks: false,
-  restoreMocks: true,
   connectionRetryTimeout: 180000,
 });
 ```
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 ## Log Capture in Standalone Mode
 
@@ -68,19 +59,17 @@ Standalone mode supports capturing console logs from both main and renderer proc
 ```ts
 import { startWdioSession, cleanupWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      captureRendererLogs: true,
-      mainProcessLogLevel: 'info',
-      rendererLogLevel: 'info',
-      logDir: './test-logs', // Required for standalone mode
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    captureRendererLogs: true,
+    mainProcessLogLevel: 'info',
+    rendererLogLevel: 'info',
+    logDir: './test-logs', // Required for standalone mode
   },
-]);
+});
 
 // Execute code in the main process - logs will be captured with [Electron:MainProcess] prefix
 await browser.electron.execute((electron) => {
@@ -118,19 +107,17 @@ Logs are written to `{logDir}/wdio-{timestamp}.log`:
 Control which logs are captured by setting minimum log levels:
 
 ```ts
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      mainProcessLogLevel: 'warn', // Only warn and error
-      captureRendererLogs: true,
-      rendererLogLevel: 'debug', // Debug, info, warn, and error
-      logDir: './logs',
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    mainProcessLogLevel: 'warn', // Only warn and error
+    captureRendererLogs: true,
+    rendererLogLevel: 'debug', // Debug, info, warn, and error
+    logDir: './logs',
   },
-]);
+});
 ```
 
 ### Reading Logs Programmatically
@@ -149,12 +136,8 @@ const logContent = readFileSync(join(logDir, latestLog), 'utf-8');
 const mainProcessLogs = logContent.split('\n').filter((line) => line.includes('[Electron:MainProcess]'));
 ```
 
-### Important Notes
+### Notes
 
-- **`logDir` is required**: Logs cannot be captured in standalone mode without specifying `logDir`
-- **Automatic cleanup**: Call `cleanupWdioSession()` to ensure log files are properly closed
-- **CDP requirements**:
-  - **Main process logs**: Require the `EnableNodeCliInspectArguments` fuse to be enabled
-  - **Renderer process logs**: Work independently via Puppeteer, no fuse requirement
-  - If the CDP bridge is unavailable, only main process logs will be disabled (renderer logs continue to work)
-- **No WDIO logger**: In standalone mode, logs are written to files, not forwarded to WDIO's logger
+- Without `logDir`, standalone mode captures no logs.
+- Call `cleanupWdioSession()` so the log file is closed.
+- Each kind of capture needs what it needs under the test runner; see [Log Forwarding](./log-forwarding.md#log-capture-requirements).

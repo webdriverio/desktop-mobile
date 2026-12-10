@@ -20,9 +20,9 @@ import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge
 const log = createLogger(SERVICE_NAME, 'service');
 
 const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks', 'mockRestore'],
+  ['clearMocks', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
 interface MockOwner {
@@ -56,6 +56,7 @@ export default class ElectrobunWorkerService {
   private mockOwners: MockOwner[] = [];
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
+  private warnedOptions = new Set<string>();
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
     const capOptions = (capabilities as { 'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions })[
@@ -143,6 +144,14 @@ export default class ElectrobunWorkerService {
       | undefined;
     const debuggerAddress = caps?.['goog:chromeOptions']?.debuggerAddress ?? caps?.['ms:edgeOptions']?.debuggerAddress;
 
+    if (this.instanceOptions(context).captureFrontendLogs) {
+      this.warnOnce(
+        'captureFrontendLogs',
+        'captureFrontendLogs has no effect on macOS and Windows yet. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
+
     if (!debuggerAddress) {
       log.warn(
         'No goog:chromeOptions/ms:edgeOptions debuggerAddress on the capability — cannot attach the CDP bridge. ' +
@@ -190,9 +199,25 @@ export default class ElectrobunWorkerService {
     log.info('Installing browser.electrobun.* over W3C WebDriver (WebKitGTK)');
     const evalBridge = createWebDriverEvalBridge(browser);
     const mockStore = this.addMockStore(context);
-    const drain = await installConsoleShim(browser);
-    this.consoleDrains.push(drain);
+    const { captureBackendLogs, captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
+    if (captureFrontendLogs) {
+      this.consoleDrains.push(await installConsoleShim(browser, frontendLogLevel));
+    }
+    if (captureBackendLogs) {
+      this.warnOnce(
+        'captureBackendLogs',
+        'captureBackendLogs has no effect on Linux, where WebKitWebDriver starts the app. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
     installApiW3C(browser, evalBridge, mockStore);
+  }
+
+  private warnOnce(option: string, message: string): void {
+    if (!this.warnedOptions.has(option)) {
+      this.warnedOptions.add(option);
+      log.warn(message);
+    }
   }
 
   private addMockStore(context: InstanceContext): ElectrobunMockStore {
@@ -204,10 +229,8 @@ export default class ElectrobunWorkerService {
   async beforeTest(): Promise<void> {
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, prefixOption, commandName, op] of MOCK_OPTION_OPS) {
-      const targets = this.mockOwners.flatMap(({ name, store, options }) =>
-        options[option] ? [{ name, store, prefix: options[prefixOption] }] : [],
-      );
+    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
+      const targets = this.mockOwners.filter(({ options }) => options[option]);
       if (targets.length === 0) {
         continue;
       }
@@ -384,9 +407,9 @@ function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: 
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
@@ -436,9 +459,9 @@ function installApiW3C(
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
