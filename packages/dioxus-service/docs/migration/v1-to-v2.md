@@ -125,13 +125,31 @@ No change is needed unless your own tooling connects to the server directly and 
 
 ### Mocking
 
+#### The `*MocksPrefix` options are removed
+
+`clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix` are removed. `clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To limit one to some commands, call the bulk method with the prefix in a `beforeEach` hook.
+
+**Before (v1):**
+
+```ts
+services: [['@wdio/dioxus-service', { restoreMocks: true, restoreMocksPrefix: 'clipboard' }]],
+```
+
+**After (v2):**
+
+```ts
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('clipboard');
+});
+```
+
 #### Each multiremote instance has its own mocks
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
 
 #### `clearMocks`, `resetMocks` and `restoreMocks` take effect
 
-`clearMocks`, `resetMocks` and `restoreMocks`, including their `*Prefix` options, now run before each test. Remove them if your tests rely on mocks carrying over between tests.
+`clearMocks`, `resetMocks` and `restoreMocks` now run before each test. Remove them if your tests rely on mocks carrying over between tests.
 
 #### `undefined` arguments in call data
 

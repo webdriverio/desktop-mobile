@@ -20,9 +20,9 @@ import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge
 const log = createLogger(SERVICE_NAME, 'service');
 
 const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks', 'mockRestore'],
+  ['clearMocks', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
 interface MockOwner {
@@ -229,10 +229,8 @@ export default class ElectrobunWorkerService {
   async beforeTest(): Promise<void> {
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, prefixOption, commandName, op] of MOCK_OPTION_OPS) {
-      const targets = this.mockOwners.flatMap(({ name, store, options }) =>
-        options[option] ? [{ name, store, prefix: options[prefixOption] }] : [],
-      );
+    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
+      const targets = this.mockOwners.filter(({ options }) => options[option]);
       if (targets.length === 0) {
         continue;
       }

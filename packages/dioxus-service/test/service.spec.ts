@@ -218,13 +218,13 @@ describe('DioxusWorkerService', () => {
       { option: 'clearMocks', method: 'mockClear' },
       { option: 'resetMocks', method: 'mockReset' },
       { option: 'restoreMocks', method: 'mockRestore' },
-    ] as const)('should run $method on the mocks matching the prefix with $option', async ({ option, method }) => {
-      const { service, fsRead, netFetch } = await setUp({ [option]: true, [`${option}Prefix`]: 'fs' });
+    ] as const)('should run $method on every mock with $option', async ({ option, method }) => {
+      const { service, fsRead, netFetch } = await setUp({ [option]: true });
 
       await service.beforeTest({}, {});
 
       expect(fsRead[method]).toHaveBeenCalledOnce();
-      expect(netFetch[method]).not.toHaveBeenCalled();
+      expect(netFetch[method]).toHaveBeenCalledOnce();
     });
 
     it('should read the options from wdio:dioxusServiceOptions', async () => {
@@ -402,20 +402,6 @@ describe('DioxusWorkerService', () => {
       expect(mockA.mockReset).toHaveBeenCalledOnce();
       expect(mockB.mockReset).not.toHaveBeenCalled();
       expect(rootMock.mockReset).toHaveBeenCalledOnce();
-    });
-
-    it("should use an instance's own prefix, and the service's where the instance sets none", async () => {
-      const { service, mocks } = await setUp(
-        { clearMocks: true, clearMocksPrefix: 'fs' },
-        { browserA: { clearMocksPrefix: 'gr' }, browserB: { clearMocks: true } },
-      );
-      const [mockA, mockB, rootMock] = mocks;
-
-      await service.beforeTest({}, {});
-
-      expect(mockA.mockClear).toHaveBeenCalledOnce();
-      expect(mockB.mockClear).not.toHaveBeenCalled();
-      expect(rootMock.mockClear).not.toHaveBeenCalled();
     });
 
     it("should read an instance's options from the capabilities its session requested", async () => {

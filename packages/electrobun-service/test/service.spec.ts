@@ -655,19 +655,16 @@ describe('ElectrobunWorkerService', () => {
       expect(mock.mockRestore).not.toHaveBeenCalled();
     });
 
-    it('should read the options and prefix from the capability', async () => {
+    it('should read the options from the capability', async () => {
       const browser = makeBrowser();
-      const cap = optionsCap(9333, { resetMocks: true, resetMocksPrefix: 'api' });
+      const cap = optionsCap(9333, { resetMocks: true });
       const service = new ElectrobunWorkerService({}, cap);
       await service.before(cap, [], browser);
-      const { electrobun } = browser as unknown as Installed;
-      const apiMock = await spyOnLifecycle(electrobun, 'api.fetchData');
-      const otherMock = await spyOnLifecycle(electrobun, 'apiAuth.login');
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
 
       await service.beforeTest();
 
-      expect(apiMock.mockReset).toHaveBeenCalledOnce();
-      expect(otherMock.mockReset).not.toHaveBeenCalled();
+      expect(mock.mockReset).toHaveBeenCalledOnce();
     });
 
     it('should do nothing in browser mode', async () => {
@@ -707,18 +704,6 @@ describe('ElectrobunWorkerService', () => {
         const { service, mockA, mockB } = await setUpMultiremote(
           { clearMocks: true },
           { browserB: { clearMocks: false } },
-        );
-
-        await service.beforeTest();
-
-        expect(mockA.mockClear).toHaveBeenCalledOnce();
-        expect(mockB.mockClear).not.toHaveBeenCalled();
-      });
-
-      it("should use an instance's own prefix, or else the service-level one", async () => {
-        const { service, mockA, mockB } = await setUpMultiremote(
-          { clearMocks: true, clearMocksPrefix: 'api' },
-          { browserB: { clearMocksPrefix: 'other' } },
         );
 
         await service.beforeTest();

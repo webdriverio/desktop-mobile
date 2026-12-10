@@ -11,7 +11,6 @@ import { createLogger, errorMessage } from '@wdio/native-utils';
 import {
   clearAllMocks,
   isMockFunction as isMockFunctionUtil,
-  prefixCovers,
   resetAllMocks,
   restoreAllMocks,
 } from './commands/allMocks.js';
@@ -220,18 +219,8 @@ export default class FlutterWorkerService {
     if (!store || !wantsLifecycle || store.getMocks().length === 0) {
       return;
     }
-    // Precedence: restore (removes the mock) ⊃ reset (clears value + calls) ⊃ clear (clears calls).
-    // Skip an earlier op when a higher-precedence one runs on the SAME prefix — otherwise we redo
-    // work the next op immediately discards (e.g. reset then restore on the same scope).
-    const { clearMocks, resetMocks, restoreMocks, clearMocksPrefix, resetMocksPrefix, restoreMocksPrefix } =
-      this.options;
-    // Skip a lower-precedence op when a higher one runs on a scope that already *covers* it —
-    // containment, not just an exact-prefix match: a restore-all (or reset of 'Foo') also makes a
-    // clear of 'Foo.Bar' redundant.
-    const clearRedundant =
-      (resetMocks && prefixCovers(resetMocksPrefix, clearMocksPrefix)) ||
-      (restoreMocks && prefixCovers(restoreMocksPrefix, clearMocksPrefix));
-    const resetRedundant = restoreMocks && prefixCovers(restoreMocksPrefix, resetMocksPrefix);
+    const { clearMocks, resetMocks, restoreMocks } = this.options;
+    // Restore covers reset, and both cover clear, so skip a pass the next one would redo.
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
     const attempt = async (op: () => Promise<void>) => {
@@ -241,14 +230,14 @@ export default class FlutterWorkerService {
         failures.push(error);
       }
     };
-    if (clearMocks && !clearRedundant) {
-      await attempt(() => clearAllMocks(store, clearMocksPrefix));
+    if (clearMocks && !resetMocks && !restoreMocks) {
+      await attempt(() => clearAllMocks(store));
     }
-    if (resetMocks && !resetRedundant) {
-      await attempt(() => resetAllMocks(store, resetMocksPrefix));
+    if (resetMocks && !restoreMocks) {
+      await attempt(() => resetAllMocks(store));
     }
     if (restoreMocks) {
-      await attempt(() => restoreAllMocks(store, restoreMocksPrefix));
+      await attempt(() => restoreAllMocks(store));
     }
     if (failures.length > 0) {
       throw failures.length === 1
