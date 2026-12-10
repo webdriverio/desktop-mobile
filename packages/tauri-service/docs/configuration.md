@@ -220,7 +220,7 @@ windowLabel: 'settings'; // Target the settings window by default
 **Note:**
 
 - Each capability or multiremote instance can set its own `windowLabel` in `wdio:tauriServiceOptions`. An instance that doesn't set one uses the service-level value.
-- Override at runtime with `browser.tauri.switchWindow(label)`
+- Override at runtime with `browser.tauri.switchWindow(label)` or `browser.switchToWindow(handle)`
 - Per-call override with `browser.tauri.execute(fn, withExecuteOptions({ windowLabel: 'x' }))` is supported
 
 ---

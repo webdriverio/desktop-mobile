@@ -4,6 +4,7 @@ import * as pluginCacheModule from '../src/pluginCache.js';
 import {
   clearWindowState,
   ensureActiveWindowFocus,
+  followSessionWindow,
   getActiveWindowLabel,
   getCurrentDevtoolsPort,
   getLastCommand,
@@ -168,6 +169,26 @@ describe('window management', () => {
 
         expect(mockBrowser.switchToWindow).toHaveBeenCalledWith('splash');
         expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(1);
+      });
+
+      it('should mark its own window switches as internal', async () => {
+        const internal: boolean[] = [];
+        const mockBrowser = {
+          sessionId: 'embedded-internal',
+          tauri: {
+            execute: vi.fn().mockResolvedValueOnce(['main', 'splash']),
+          },
+          switchToWindow: vi.fn(async () => {
+            internal.push(isInternalWindowSwitch(mockBrowser));
+          }),
+          getWindowHandle: vi.fn().mockReturnValue('main'),
+        } as unknown as WebdriverIO.Browser;
+
+        await switchWindowByLabel(mockBrowser, 'splash');
+
+        expect(internal).toEqual([true]);
+        expect(isInternalWindowSwitch(mockBrowser)).toBe(false);
+        expect(getCurrentWindowLabel(mockBrowser)).toBe('splash');
       });
 
       it('should not call getWindowHandles for embedded provider', async () => {
@@ -557,6 +578,94 @@ describe('window management', () => {
       await ensureActiveWindowFocus(mockBrowser, 'findElement');
 
       expect(mockBrowser.getWindowHandles).toHaveBeenCalled();
+    });
+
+    it('should point the window label at the window it switched to', async () => {
+      const mockBrowser = {
+        sessionId: 'focus-label',
+        tauri: {
+          execute: vi
+            .fn()
+            .mockResolvedValueOnce([{ label: 'settings', title: 'Settings', is_visible: true, is_focused: true }]),
+        },
+        getTitle: vi
+          .fn()
+          .mockResolvedValueOnce('Main Window')
+          .mockResolvedValueOnce('Main Window')
+          .mockResolvedValueOnce('Settings')
+          .mockResolvedValue('Settings'),
+        getWindowHandles: vi.fn().mockResolvedValue(['handle1', 'handle2']),
+        switchToWindow: vi.fn().mockResolvedValue(undefined),
+      } as unknown as WebdriverIO.Browser;
+      const clearCacheSpy = vi.spyOn(pluginCacheModule, 'clearPluginAvailabilityCache');
+
+      await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('handle2');
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('settings');
+      expect(clearCacheSpy).toHaveBeenCalledWith(mockBrowser);
+      clearCacheSpy.mockRestore();
+    });
+
+    it('should keep the window label when no window has the active title', async () => {
+      const mockBrowser = {
+        sessionId: 'focus-no-match',
+        tauri: {
+          execute: vi
+            .fn()
+            .mockResolvedValueOnce([{ label: 'settings', title: 'Settings', is_visible: true, is_focused: true }]),
+        },
+        getTitle: vi.fn().mockResolvedValue('Main Window'),
+        getWindowHandles: vi.fn().mockResolvedValue(['handle1']),
+        switchToWindow: vi.fn().mockResolvedValue(undefined),
+      } as unknown as WebdriverIO.Browser;
+      setCurrentWindowLabel(mockBrowser, 'main');
+
+      await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+    });
+  });
+
+  describe('followSessionWindow', () => {
+    it('should take the label from the handle on the embedded provider', async () => {
+      const mockBrowser = {
+        sessionId: 'follow-embedded',
+        executeAsyncScript: vi.fn(),
+      } as unknown as WebdriverIO.Browser;
+
+      await followSessionWindow(mockBrowser, 'splash');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('splash');
+      expect(mockBrowser.executeAsyncScript).not.toHaveBeenCalled();
+    });
+
+    it("should read the label in the session's window on the external providers", async () => {
+      const mockBrowser = {
+        sessionId: 'follow-external',
+        executeAsyncScript: vi.fn().mockResolvedValue('splash'),
+      } as unknown as WebdriverIO.Browser;
+      setSessionProvider(mockBrowser, 'external');
+      const clearCacheSpy = vi.spyOn(pluginCacheModule, 'clearPluginAvailabilityCache');
+
+      await followSessionWindow(mockBrowser, 'uuid-bbb');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('splash');
+      expect(clearCacheSpy).toHaveBeenCalledWith(mockBrowser);
+      clearCacheSpy.mockRestore();
+    });
+
+    it('should keep the label when the window has none to report', async () => {
+      const mockBrowser = {
+        sessionId: 'follow-unknown',
+        executeAsyncScript: vi.fn().mockResolvedValue(null),
+      } as unknown as WebdriverIO.Browser;
+      setSessionProvider(mockBrowser, 'external');
+      setCurrentWindowLabel(mockBrowser, 'main');
+
+      await followSessionWindow(mockBrowser, 'uuid-ccc');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
     });
   });
 

@@ -24,7 +24,7 @@ With the embedded provider:
 - A DOM element or shadow root in the result comes back as a W3C reference, as from `browser.execute()`. Pass it to `browser.$()` to get an element.
 - Any other object that is iterable and has a numeric `length`, such as a `NodeList`, an `HTMLCollection`, `el.classList` or a typed array, comes back as an array.
 - A reference in the arguments, or an element from `browser.$()`, reaches the script as its node.
-- The script runs in the top document of the window the service targets, as the mocks do: the [`windowLabel`](./configuration.md#windowlabel-string-optional) option's window (`main` unless set), the one `browser.tauri.switchWindow()` chose, or the one a per-call `windowLabel` names.
+- The script runs in the top document of the window the service targets, as the mocks do: the [`windowLabel`](./configuration.md#windowlabel-string-optional) option's window (`main` unless set), the window the session last moved to, or the one a per-call `windowLabel` names.
 
 As with `browser.$()`, a reference only works in the document it came from. One in the result works while the session is in that window and not in a frame, and one passed in must come from that window's top document.
 
@@ -277,6 +277,8 @@ See [Deeplink Testing](./deeplink-testing.md) for full usage guide.
 ### `browser.tauri.switchWindow(label)`
 
 Switch the active Tauri window for subsequent operations. Changes the window that `browser.tauri.execute()` and other Tauri-specific operations target. Existing mocks stay in the window they were created in.
+
+`browser.switchToWindow()` changes the target as well. So does the service, when it moves the session to the window with focus before an element command, which it stops doing once you switch windows yourself.
 
 **Parameters:**
 

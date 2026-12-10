@@ -52,6 +52,7 @@ vi.mock('../src/window.js', async (importOriginal) => {
     ...actual,
     clearWindowState: vi.fn(),
     ensureActiveWindowFocus: vi.fn().mockResolvedValue(undefined),
+    followSessionWindow: vi.fn().mockResolvedValue(undefined),
     listWindowLabels: vi.fn().mockResolvedValue(['main']),
     suppressActiveWindowFocus: vi.fn(),
     switchWindowByLabel: vi.fn().mockResolvedValue(undefined),
@@ -78,6 +79,7 @@ import type { TauriCapabilities, TauriServiceOptions } from '../src/types.js';
 import {
   clearWindowState,
   ensureActiveWindowFocus,
+  followSessionWindow,
   listWindowLabels,
   suppressActiveWindowFocus,
   withInternalWindowSwitch,
@@ -1635,6 +1637,25 @@ describe('TauriWorkerService', () => {
       expect(suppressActiveWindowFocus).toHaveBeenCalledWith(mockBrowser);
     });
 
+    it('should point the window label at the window a successful switchToWindow moved to', async () => {
+      const mockBrowser = createMockBrowser();
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+      (service as any).browser = mockBrowser;
+
+      await service.afterCommand('switchToWindow', ['splash'], undefined);
+
+      expect(followSessionWindow).toHaveBeenCalledWith(mockBrowser, 'splash');
+    });
+
+    it('should not fail the command when the window label cannot be followed', async () => {
+      vi.mocked(followSessionWindow).mockRejectedValueOnce(new Error('session gone'));
+      const mockBrowser = createMockBrowser();
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+      (service as any).browser = mockBrowser;
+
+      await expect(service.afterCommand('switchToWindow', ['splash'], undefined)).resolves.toBeUndefined();
+    });
+
     it('should not suppress focus recovery when the switch failed', async () => {
       const mockBrowser = createMockBrowser();
       const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
@@ -1643,6 +1664,7 @@ describe('TauriWorkerService', () => {
       await service.afterCommand('switchToWindow', ['missing'], undefined, new Error('no such window'));
 
       expect(suppressActiveWindowFocus).not.toHaveBeenCalled();
+      expect(followSessionWindow).not.toHaveBeenCalled();
     });
 
     it('should not suppress focus recovery for the service own recovery switch', async () => {
@@ -1655,6 +1677,7 @@ describe('TauriWorkerService', () => {
       });
 
       expect(suppressActiveWindowFocus).not.toHaveBeenCalled();
+      expect(followSessionWindow).not.toHaveBeenCalled();
     });
 
     it('should ignore commands other than switchToWindow', async () => {

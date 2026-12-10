@@ -290,6 +290,18 @@ This applies to `browser.execute()` with the `embedded` provider, and to `browse
 
 With the `external` and `crabnebula` providers, `browser.tauri.execute()` now runs in the session's current window, or the frame chosen with `switchToFrame()`. A script's error comes through without the `Promise error: Failed to execute script:` prefix, so update tests that match it.
 
+#### `browser.tauri.execute()` follows the session's window
+
+`browser.tauri.execute()` and `browser.tauri.mock()` target the window the WebDriver session is in. `browser.switchToWindow()` moves them, as `browser.tauri.switchWindow()` does, and so does the service when it moves the session to the window with focus before an element command. In v1 they stayed in the `windowLabel` window, or the last one `switchWindow()` chose, so a script could run in one window while `browser.$()` searched another.
+
+Mocks stay in the window they were registered in. To run a script in another window without moving the session, pass the window to the call:
+
+```ts
+import { withExecuteOptions } from '@wdio/tauri-service';
+
+await browser.tauri.execute(({ core }) => core.invoke('get_settings'), withExecuteOptions({ windowLabel: 'settings' }));
+```
+
 ### Embedded driver behaviour
 
 These changes apply to the default `embedded` provider. The crate's [Keyboard Events](https://github.com/webdriverio/desktop-mobile/blob/tauri-plugin-wdio-webdriver@v2.0.0/packages/tauri-plugin-webdriver/README.md#keyboard-events) section covers the detailed behaviour.

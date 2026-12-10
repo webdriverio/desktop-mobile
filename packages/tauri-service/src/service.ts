@@ -35,6 +35,7 @@ import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, Taur
 import {
   clearWindowState,
   ensureActiveWindowFocus,
+  followSessionWindow,
   isInternalWindowSwitch,
   listWindowLabels,
   suppressActiveWindowFocus,
@@ -287,7 +288,7 @@ export default class TauriWorkerService {
     }
   }
 
-  async afterCommand(commandName: string, _args: unknown[], _result: unknown, error?: Error): Promise<void> {
+  async afterCommand(commandName: string, args: unknown[], _result: unknown, error?: Error): Promise<void> {
     if (commandName !== 'switchToWindow' || !this.browser || isMultiremote(this.browser)) {
       return;
     }
@@ -303,6 +304,13 @@ export default class TauriWorkerService {
     }
 
     suppressActiveWindowFocus(browser);
+
+    const [handle] = args;
+    if (typeof handle === 'string') {
+      await followSessionWindow(browser, handle).catch((followError: unknown) => {
+        log.warn('Failed to follow the window switchToWindow() moved the session to:', followError);
+      });
+    }
   }
 
   async afterTest(_test: unknown, _context: unknown, _results: unknown): Promise<void> {
