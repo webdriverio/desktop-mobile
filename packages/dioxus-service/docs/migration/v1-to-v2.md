@@ -279,7 +279,7 @@ const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/m
 
 #### Standalone service options
 
-A standalone session's worker now gets the service-level options from [`startWdioSession()`](../api-reference.md#startwdiosessioncapabilities-globaloptions)'s second argument, with the capability's options merged over them, as the launcher always did. A `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
+A standalone session's worker now gets the service-level options from [`startWdioSession()`](../api-reference.md#startwdiosessioncapabilities-globaloptions)'s second argument, with the `wdio:dioxusServiceOptions` in the capabilities merged over them, as the launcher always did. A `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
 
 `clearMocks`, `resetMocks` and `restoreMocks` now log a warning in standalone mode, where no test runs to apply them. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` instead.
 

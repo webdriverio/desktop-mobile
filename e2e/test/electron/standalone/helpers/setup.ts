@@ -51,11 +51,11 @@ export async function setupStandaloneTest(options: StandaloneTestOptions = {}): 
   const isScript = appDirName.includes('script');
   const entryPoint = path.join(appDir, 'dist', 'main', 'index.js');
 
-  let sessionOptions: ElectronStandaloneCapability;
+  let capabilities: ElectronStandaloneCapability;
 
   if (isScript && fs.existsSync(entryPoint)) {
     // Script mode: use entry point
-    sessionOptions = createElectronCapabilities({
+    capabilities = createElectronCapabilities({
       appEntryPoint: entryPoint,
       appArgs: ['foo', 'bar=baz'],
       ...options.logConfig,
@@ -63,7 +63,7 @@ export async function setupStandaloneTest(options: StandaloneTestOptions = {}): 
   } else {
     // Binary mode: resolve binary path
     const appBinaryPath = await getElectronBinaryPath(appDir);
-    sessionOptions = createElectronCapabilities({
+    capabilities = createElectronCapabilities({
       appBinaryPath,
       appArgs: ['foo', 'bar=baz'],
       ...options.logConfig,
@@ -73,7 +73,7 @@ export async function setupStandaloneTest(options: StandaloneTestOptions = {}): 
   const display = await startDisplay();
 
   // Start the session
-  const browser = await startWdioSession(sessionOptions);
+  const browser = await startWdioSession(capabilities);
 
   // Wait for browser to be fully initialized
   await new Promise((resolve) => setTimeout(resolve, 1000));

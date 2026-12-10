@@ -4,7 +4,7 @@ You can also use the service without the WDIO testrunner, e.g. in a normal Node.
 
 Install its peer dependencies first, as the [Quick Start](./quick-start.md#manual-setup) describes.
 
-`startWdioSession()` takes one capability, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object:
+`startWdioSession()` takes one capabilities object, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object:
 
 ```TS
 import { startWdioSession } from '@wdio/electron-service';
@@ -39,7 +39,7 @@ const caps = createElectronCapabilities({
 const browser = await startWdioSession(caps);
 ```
 
-The second, optional parameter takes `ElectronServiceGlobalOptions`, the service-level options such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config. The capability's `wdio:electronServiceOptions` take precedence over them. It also takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
+The second, optional parameter takes `ElectronServiceGlobalOptions`, the service-level options such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config. The `wdio:electronServiceOptions` in the capabilities take precedence over them, as in a WebdriverIO config. It also takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
 
 ```TS
 const browser = await startWdioSession(caps, {

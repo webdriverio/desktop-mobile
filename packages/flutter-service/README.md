@@ -251,7 +251,7 @@ try {
 }
 ```
 
-The optional second argument takes the service options, as you'd pass them to the service in a WebdriverIO config, with the capability's `wdio:flutterServiceOptions` taking precedence. It also sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.flutter.clearAllMocks()` and the like yourself.
+The optional second argument takes the service options, as you'd pass them to the service in a WebdriverIO config, with the `wdio:flutterServiceOptions` in the capabilities taking precedence. It also sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.flutter.clearAllMocks()` and the like yourself.
 
 ## Known Limitations
 

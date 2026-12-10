@@ -162,14 +162,17 @@ describe('session', () => {
   });
 
   describe('init option merging', () => {
-    it('should merge globalOptions into the launcher and worker options (capability wins)', async () => {
-      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app', cdpConnectionTimeout: 5000 });
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
+      const capabilities = createElectrobunCapabilities({
+        appBinaryPath: '/apps/Demo.app',
+        cdpConnectionTimeout: 5000,
+      });
 
-      await init(cap, { cdpConnectionTimeout: 1000, remoteDebuggingPort: 9333 });
+      await init(capabilities, { cdpConnectionTimeout: 1000, remoteDebuggingPort: 9333 });
 
       const expected = { cdpConnectionTimeout: 5000, remoteDebuggingPort: 9333, appBinaryPath: '/apps/Demo.app' };
-      expect(launcherCtorArgs[0]?.[0]).toMatchObject(expected);
-      expect(serviceCtorArgs[0]?.[0]).toMatchObject(expected);
+      expect(launcherCtorArgs[0]?.[0]).toEqual(expected);
+      expect(serviceCtorArgs[0]?.[0]).toEqual(expected);
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
     });
 
