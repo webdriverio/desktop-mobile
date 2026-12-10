@@ -122,7 +122,7 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 ### Standalone Sessions
 
-`startWdioSession(capability, globalOptions?)` starts a session without the test runner, and `createElectrobunCapabilities(options)` builds its capability. `globalOptions` takes the service-level options, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.electrobun.clearAllMocks()` and the like yourself. End the session with `cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
+`startWdioSession(capabilities, globalOptions?)` starts a session without the test runner, and `createElectrobunCapabilities(options)` builds its capability. `globalOptions` takes the service-level options, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.electrobun.clearAllMocks()` and the like yourself. End the session with `cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
 
 ## Browser Mode
 

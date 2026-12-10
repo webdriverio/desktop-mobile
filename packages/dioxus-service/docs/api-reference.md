@@ -434,13 +434,13 @@ console.log(after); // 'default'
 
 ## Package Exports
 
-### `startWdioSession(capability, globalOptions?)`
+### `startWdioSession(capabilities, globalOptions?)`
 
 Initialize the Dioxus service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
 
 **Parameters:**
 
-- `capability` (`DioxusCapabilities`) - One capability, typically built with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions)
+- `capabilities` (`DioxusCapabilities`) - One capability, typically built with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions)
 - `globalOptions?` (`DioxusServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `dioxusDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The capability's `'wdio:dioxusServiceOptions'` take precedence over them, as in a WebdriverIO config.
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.

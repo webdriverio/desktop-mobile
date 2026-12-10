@@ -385,7 +385,7 @@ const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 1
 await cleanupWdioSession(browser);
 ```
 
-See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-globaloptions).
+See [`startWdioSession`](../api-reference.md#startwdiosessioncapabilities-globaloptions).
 
 ### Browser mode
 

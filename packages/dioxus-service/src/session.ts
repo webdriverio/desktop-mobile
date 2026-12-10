@@ -84,7 +84,7 @@ export async function init(
 
   const capabilities = copyCapabilities(callerCapabilities);
   const serviceOptions = standaloneServiceOptions<DioxusServiceOptions & DioxusServiceGlobalOptions>({
-    capability: capabilities,
+    capabilities,
     capabilityKey: 'wdio:dioxusServiceOptions',
     globalOptions,
     apiName: 'dioxus',

@@ -19,7 +19,7 @@ describe('standaloneRequestTimeout', () => {
 describe('standaloneServiceOptions', () => {
   const makeLog = () => ({ warn: vi.fn() }) as unknown as Logger & { warn: ReturnType<typeof vi.fn> };
   const source = (capabilityOptions: object | undefined, globalOptions?: object, log = makeLog()) => ({
-    capability: capabilityOptions ? { 'wdio:testServiceOptions': capabilityOptions } : {},
+    capabilities: capabilityOptions ? { 'wdio:testServiceOptions': capabilityOptions } : {},
     capabilityKey: 'wdio:testServiceOptions',
     globalOptions,
     apiName: 'tauri',

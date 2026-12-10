@@ -15,7 +15,7 @@ const MOCK_LIFECYCLE_OPTIONS = [
 ] as const;
 
 export interface StandaloneServiceOptionsSource {
-  capability: object;
+  capabilities: object;
   /** The capability key holding the service options, such as `wdio:tauriServiceOptions`. */
   capabilityKey: string;
   /** The service-level options from `startWdioSession()`'s second argument. */
@@ -30,13 +30,13 @@ export interface StandaloneServiceOptionsSource {
  * testrunner merges them. The launcher and worker both get the result, so they can't disagree.
  */
 export function standaloneServiceOptions<TOptions extends object>({
-  capability,
+  capabilities,
   capabilityKey,
   globalOptions,
   apiName,
   log,
 }: StandaloneServiceOptionsSource): TOptions {
-  const capabilityOptions = (capability as Record<string, unknown>)[capabilityKey] ?? {};
+  const capabilityOptions = (capabilities as Record<string, unknown>)[capabilityKey] ?? {};
   const definedCapabilityOptions = Object.fromEntries(
     Object.entries(capabilityOptions).filter(([, value]) => value !== undefined),
   );

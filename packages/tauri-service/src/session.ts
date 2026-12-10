@@ -102,7 +102,7 @@ export async function init(
 
   const capabilities = copyCapabilities(callerCapabilities);
   const serviceOptions = standaloneServiceOptions<TauriServiceGlobalOptions>({
-    capability: capabilities,
+    capabilities,
     capabilityKey: 'wdio:tauriServiceOptions',
     globalOptions,
     apiName: 'tauri',

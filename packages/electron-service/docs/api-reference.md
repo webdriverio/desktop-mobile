@@ -181,7 +181,7 @@ startWdioSession(
 
 | Parameter       | Type                                                      | Description                                                                                                                                                                                                   |
 | --------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capability`    | `ElectronStandaloneCapability`                            | One capability, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                                           |
+| `capabilities`  | `ElectronStandaloneCapability`                            | One capability, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                                           |
 | `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. The service-level options, such as `rootDir`, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The capability's `wdio:electronServiceOptions` take precedence. |
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.

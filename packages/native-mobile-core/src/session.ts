@@ -60,7 +60,7 @@ export interface MobileSessionDeps<TOptions, TCap> {
 }
 
 export interface MobileSession<TOptions, TCap> {
-  init(capability: TCap, options?: TOptions & MobileSessionOptions): Promise<WebdriverIO.Browser>;
+  init(capabilities: TCap, options?: TOptions & MobileSessionOptions): Promise<WebdriverIO.Browser>;
   cleanup(browser: WebdriverIO.Browser): Promise<void>;
 }
 
@@ -81,7 +81,7 @@ export function createMobileSession<TOptions extends object, TCap extends object
   }
 
   async function init(
-    capability: TCap,
+    capabilities: TCap,
     options: TOptions & MobileSessionOptions = {} as TOptions & MobileSessionOptions,
   ): Promise<WebdriverIO.Browser> {
     log.debug('Initializing mobile service in standalone mode…');
@@ -92,21 +92,21 @@ export function createMobileSession<TOptions extends object, TCap extends object
     );
     const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
     const opts = standaloneServiceOptions<TOptions>({
-      capability,
+      capabilities,
       capabilityKey: deps.capabilityKey,
       globalOptions,
       apiName: deps.apiName,
       log,
     });
-    const launcher = new deps.LauncherClass(opts, capability, testRunnerOpts);
+    const launcher = new deps.LauncherClass(opts, capabilities, testRunnerOpts);
 
-    // Mutates `capability` in place - remote() opens the session with the result.
-    await launcher.onPrepare(testRunnerOpts, [capability]);
+    // Mutates `capabilities` in place - remote() opens the session with the result.
+    await launcher.onPrepare(testRunnerOpts, [capabilities]);
 
     // Construct the worker before opening the session
     let service: MobileWorkerLike<TCap>;
     try {
-      service = new deps.WorkerClass(opts, capability);
+      service = new deps.WorkerClass(opts, capabilities);
     } catch (error) {
       return failStartup(launcher, error);
     }
@@ -119,7 +119,7 @@ export function createMobileSession<TOptions extends object, TCap extends object
       ...deps.defaultConnection,
       ...connection,
       ...standaloneRequestTimeout({ connectionRetryTimeout }),
-      capabilities: capability as WebdriverIO.Capabilities,
+      capabilities: capabilities as WebdriverIO.Capabilities,
     }).catch((error: unknown) => {
       log.error(`Failed to create remote session: ${errorMessage(error)}`);
       return failStartup(launcher, error);
@@ -128,7 +128,7 @@ export function createMobileSession<TOptions extends object, TCap extends object
     activeLaunchers.set(browser, launcher);
 
     try {
-      await service.before(capability, [], browser);
+      await service.before(capabilities, [], browser);
     } catch (error) {
       await safeDeleteSession(browser, 'service.before cleanup', log, { timeoutMs: APPIUM_DELETE_SESSION_TIMEOUT_MS });
       activeLaunchers.delete(browser);

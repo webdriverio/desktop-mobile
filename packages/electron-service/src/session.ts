@@ -38,13 +38,13 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 }
 
 export async function init(
-  capability: ElectronStandaloneCapability,
+  capabilities: ElectronStandaloneCapability,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
 
   const serviceOptions = standaloneServiceOptions<ElectronServiceOptions & ElectronServiceGlobalOptions>({
-    capability,
+    capabilities,
     capabilityKey: CUSTOM_CAPABILITY_NAME,
     globalOptions,
     apiName: 'electron',
@@ -61,19 +61,19 @@ export async function init(
   }
 
   const testRunnerOpts = {} as Options.Testrunner;
-  const capabilities = [capability] as unknown as ElectronServiceCapabilities;
-  const launcher = new ElectronLaunchService(serviceOptions, capabilities, testRunnerOpts);
+  const capabilityList = [capabilities] as unknown as ElectronServiceCapabilities;
+  const launcher = new ElectronLaunchService(serviceOptions, capabilityList, testRunnerOpts);
 
-  await launcher.onPrepare(testRunnerOpts, capabilities);
+  await launcher.onPrepare(testRunnerOpts, capabilityList);
 
-  await launcher.onWorkerStart('', [capability] as WebdriverIO.Capabilities);
+  await launcher.onWorkerStart('', [capabilities] as WebdriverIO.Capabilities);
 
-  log.debug('Session capabilities:', JSON.stringify(capability, null, 2));
+  log.debug('Session capabilities:', JSON.stringify(capabilities, null, 2));
 
-  const service = new ElectronWorkerService(serviceOptions, capability);
+  const service = new ElectronWorkerService(serviceOptions, capabilities);
 
   const browser = await remote({
-    capabilities: capability,
+    capabilities,
     ...standaloneRequestTimeout(globalOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
@@ -83,7 +83,7 @@ export async function init(
   activeLaunchers.set(browser, launcher);
 
   try {
-    await service.before(capability, [], browser);
+    await service.before(capabilities, [], browser);
   } catch (error) {
     // remote() already opened the session, so close it here before the failure propagates.
     await safeDeleteSession(browser, 'service.before cleanup', log);
