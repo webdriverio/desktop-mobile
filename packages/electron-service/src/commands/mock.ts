@@ -62,9 +62,6 @@ export async function mock(
 
   // If no funcName, treat as class mock
   if (!funcName) {
-    log.debug(`[${apiName}] Creating class mock`);
-    // For class mocks, we don't cache in mockStore (each call creates fresh mocks)
-    // This is because class mocks are more complex objects with multiple method mocks
     return createClassMock(apiName, browserContext);
   }
 

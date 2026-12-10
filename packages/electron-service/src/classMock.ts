@@ -7,6 +7,10 @@ import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
 const log = createLogger('electron-service', 'mock');
 
+type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[] };
+
+const classMocks = new WeakMap<WebdriverIO.Browser, Map<string, ClassMockEntry>>();
+
 // ============================================================================
 // Prototype mock — one instance method on a class
 // ============================================================================
@@ -80,12 +84,32 @@ async function createPrototypeMock(
  * Creates a mock for an Electron class (e.g. Tray, BrowserWindow).
  * Returns a stub with a `__constructor` mock for tracking instantiation and
  * an `ElectronFunctionMock` for each instance method found on the prototype chain.
+ * A class that is already mocked gets its existing mock back, reset.
  */
 export async function createClassMock(
   className: string,
   browserContext?: WebdriverIO.Browser,
 ): Promise<ElectronClassMock> {
   const browserToUse = browserContext || browser;
+
+  const existing = classMocks.get(browserToUse)?.get(className);
+  if (existing) {
+    const stored = new Set(mockStore.getMocks(browserToUse).map(([, mock]) => mock));
+    const live = existing.mocks.filter((mock) => stored.has(mock));
+    if (live.length === existing.mocks.length) {
+      log.debug(`[${className}] Found existing class mock, resetting`);
+      await runBulkMockOp(
+        live.map((mock) => [mock.getMockName(), mock] as const),
+        'mockReset',
+      );
+      return existing.classMock;
+    }
+    // A partly restored mock would leave spies behind for the new mock to record as the originals.
+    await runBulkMockOp(
+      live.map((mock) => [mock.getMockName(), mock] as const),
+      'mockRestore',
+    );
+  }
 
   const methodNames = await browserToUse.electron.execute<string[] | null, [string, ExecuteOpts]>(
     (electron, className) => {
@@ -210,11 +234,9 @@ export async function createClassMock(
   stubInstance.__constructor = constructorMock;
   mockStore.setMock(browserToUse, constructorMock);
 
+  const mocks = [...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock), constructorMock];
+
   stubInstance.mockRestore = async () => {
-    const mocks = [
-      ...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock),
-      constructorMock,
-    ];
     await runBulkMockOp(
       mocks.map((mock) => [mock.getMockName(), mock] as const),
       'mockRestore',
@@ -223,5 +245,13 @@ export async function createClassMock(
 
   (stubInstance as ElectronClassMock).getMockName = () => `electron.${className}`;
 
-  return stubInstance as ElectronClassMock;
+  const classMock = stubInstance as ElectronClassMock;
+  let browserClassMocks = classMocks.get(browserToUse);
+  if (!browserClassMocks) {
+    browserClassMocks = new Map();
+    classMocks.set(browserToUse, browserClassMocks);
+  }
+  browserClassMocks.set(className, { classMock, mocks });
+
+  return classMock;
 }

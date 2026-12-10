@@ -298,6 +298,81 @@ describe('createClassMock()', () => {
     expect((globalThis as Record<string, Record<string, unknown>>).__electronClassMocks.Tray).toBeUndefined();
   });
 
+  describe('when the class is already mocked', () => {
+    class MockTray {
+      setImage() {}
+    }
+    const realSetImage = MockTray.prototype.setImage;
+
+    beforeEach(() => {
+      mockStore.clear();
+      MockTray.prototype.setImage = realSetImage;
+      mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
+    });
+
+    it('should return the existing mock, reset', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.setImage.mockReturnValue('image');
+      new (appClass('Tray'))().setImage();
+      await mockTray.__constructor.update();
+      await mockTray.setImage.update();
+      await mockTray.__constructor.mockReturnValue({ fake: 'tray' });
+
+      const again = await createClassMock('Tray');
+
+      expect(again).toBe(mockTray);
+      expect(mockTray.__constructor).not.toHaveBeenCalled();
+      expect(mockTray.setImage).not.toHaveBeenCalled();
+      const tray = new (appClass('Tray'))();
+      expect(tray).toBeInstanceOf(MockTray);
+      expect(tray.setImage()).toBeUndefined();
+    });
+
+    it('should put the real class and its methods back on restore', async () => {
+      await createClassMock('Tray');
+      const mockTray = await createClassMock('Tray');
+
+      await mockTray.mockRestore();
+
+      expect(appClass('Tray')).toBe(MockTray);
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
+      expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
+    });
+
+    it('should create a new mock once the existing one is restored', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.mockRestore();
+
+      const again = await createClassMock('Tray');
+
+      expect(again).not.toBe(mockTray);
+      expect(mockStore.getMock(globalThis.browser, 'electron.Tray.setImage')).toBe(again.setImage);
+    });
+
+    it('should restore the rest of a partly restored mock before creating a new one', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.__constructor.mockRestore();
+
+      const again = await createClassMock('Tray');
+      await again.mockRestore();
+
+      expect(again).not.toBe(mockTray);
+      expect(appClass('Tray')).toBe(MockTray);
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
+    });
+
+    it('should keep separate class mocks for each instance', async () => {
+      const instance = {
+        electron: { execute: vi.fn(makeAppExecute({ Tray: MockTray })) },
+      } as unknown as WebdriverIO.Browser;
+      const mockTray = await createClassMock('Tray');
+
+      const instanceTray = await createClassMock('Tray', instance);
+
+      expect(instanceTray).not.toBe(mockTray);
+    });
+  });
+
   it('should return electron.ClassName from getMockName', async () => {
     class MockTray {
       setImage() {}
