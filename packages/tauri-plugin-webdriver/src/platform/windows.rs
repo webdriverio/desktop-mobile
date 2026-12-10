@@ -646,14 +646,13 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
 
     let rx = async_state.register(async_id.clone());
 
-    // Build wrapper script using postMessage. Through the top window, as it runs in the selected
-    // frame, and WebView2 may not give a frame its own `chrome.webview`
+    // Build wrapper script using postMessage
     let wrapper = format!(
       r"(function() {{
                 {refs_js}
                 {deserialize_arg_js}
                 var __done = function(r) {{
-                    window.top.chrome.webview.postMessage(JSON.stringify({{
+                    window.chrome.webview.postMessage(JSON.stringify({{
                         handler: '{HANDLER_NAME}',
                         id: '{async_id}',
                         result: {result_js},
@@ -665,7 +664,7 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
                     __args.push(__done);
                     (function() {{ {script} }}).apply(null, __args);
                 }} catch (e) {{
-                    window.top.chrome.webview.postMessage(JSON.stringify({{
+                    window.chrome.webview.postMessage(JSON.stringify({{
                         handler: '{HANDLER_NAME}',
                         id: '{async_id}',
                         result: null,
