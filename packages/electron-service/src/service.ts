@@ -6,7 +6,6 @@ import type {
   ElectronFunctionMock,
   ElectronInterface,
   ElectronMock,
-  ElectronMockReadAccessor,
   ElectronServiceAPI,
   ElectronServiceGlobalOptions,
   ElectronType,
@@ -37,7 +36,7 @@ import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
 import { createElectronBrowserModeMock } from './mock.js';
-import type { MockAccessor, MockApplyData } from './mockFactory.js';
+import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { readNativeMocks } from './nativeMockSync.js';
 import { ServiceConfig } from './serviceConfig.js';
@@ -128,11 +127,10 @@ class MockUpdateScheduler {
     const browserMode: Array<[string, ElectronMock]> = [];
     const legacy: Array<[string, ElectronMock]> = [];
     for (const entry of mocks) {
-      const [, m] = entry;
-      const acc = (m as { __accessor?: ElectronMockReadAccessor }).__accessor;
-      if (acc?.kind === 'browser') {
+      const kind = getMockSyncHooks(entry[1])?.accessor.kind;
+      if (kind === 'browser') {
         browserMode.push(entry);
-      } else if (acc && typeof (m as { __applyCalls?: unknown }).__applyCalls === 'function') {
+      } else if (kind) {
         native.push(entry);
       } else {
         legacy.push(entry);
@@ -201,24 +199,28 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
 
 /**
  * Reads every registered native mock's record in one browser.electron.execute() round trip, then
- * each mock applies its own via __applyCalls.
+ * each mock applies its own through its applyCalls hook.
  */
 async function batchUpdateNativeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
 ): Promise<void> {
+  const hooked = entries.flatMap(([id, m]) => {
+    const hooks = getMockSyncHooks(m);
+    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, accessor: hooks.accessor, hooks }] : [];
+  });
   const records = await readNativeMocks(
     browser,
-    entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
+    hooked.map(({ id, accessor }) => [id, accessor]),
   );
   const failures: Error[] = [];
-  for (const [id, m] of entries) {
+  for (const { id, hooks } of hooked) {
     const read = records[id];
     if (!read.ok) {
       failures.push(read.error);
       continue;
     }
-    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(read.value);
+    hooks.applyCalls(read.value);
   }
   if (failures.length > 0) {
     throw new MockReadErrors(failures);
@@ -232,7 +234,7 @@ async function batchUpdateNativeMocks(
  * then the batch wrapper invokes them inside one round-trip. Ids and scripts
  * are passed as WebDriver args, not spliced into the script source. Raw
  * payloads run through parseCallData() per mock to restore the `undefined`
- * and `Error` markers, then go to __applyCalls.
+ * and `Error` markers, then go to each mock's applyCalls hook.
  */
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
@@ -243,8 +245,8 @@ async function batchUpdateBrowserModeMocks(
   }
   const ids = entries.map(([id]) => id);
   const channels = entries.map(([, m]) => {
-    const acc = (m as { __accessor: ElectronMockReadAccessor }).__accessor;
-    return acc.kind === 'browser' ? acc.channel : '';
+    const accessor = getMockSyncHooks(m)?.accessor;
+    return accessor?.kind === 'browser' ? accessor.channel : '';
   });
   // One script per channel — same source the per-mock update() path uses, so
   // both paths share a single Error-serialisation contract.
@@ -281,15 +283,7 @@ async function batchUpdateBrowserModeMocks(
       continue;
     }
     const parsed = browserInterceptor.parseCallData(slice);
-    (
-      m as {
-        __applyCalls?: (d: {
-          calls: unknown[][];
-          results?: Array<{ type: string; value: unknown }>;
-          invocationCallOrder?: number[];
-        }) => void;
-      }
-    ).__applyCalls?.(parsed);
+    getMockSyncHooks(m)?.applyCalls(parsed);
   }
   if (failures.length > 0) {
     throw new MockReadErrors(failures);

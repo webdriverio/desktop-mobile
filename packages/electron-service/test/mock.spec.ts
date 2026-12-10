@@ -3,6 +3,7 @@ import type { ElectronInterface, ElectronType } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createElectronBrowserModeMock, createMock } from '../src/mock.js';
+import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
 
 let mockFn: Mock;
@@ -93,6 +94,15 @@ describe('Mock API', () => {
       expect(mock.mockReset).toStrictEqual(expect.any(Function));
       expect(mock.mockRestore).toStrictEqual(expect.any(Function));
       expect(mock.update).toStrictEqual(expect.any(Function));
+    });
+
+    it('should register sync hooks that locate the inner mock', async () => {
+      const mock = await createMock('app', 'getName');
+
+      expect(getMockSyncHooks(mock)).toStrictEqual({
+        accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
+        applyCalls: expect.any(Function),
+      });
     });
 
     it('should initialise the inner mock', async () => {
@@ -741,6 +751,14 @@ describe('createElectronBrowserModeMock()', () => {
   it('should set __isElectronMock to true', async () => {
     const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
     expect(mock.__isElectronMock).toBe(true);
+  });
+
+  it("should register sync hooks that locate the page's mock", async () => {
+    const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
+    expect(getMockSyncHooks(mock)).toStrictEqual({
+      accessor: { kind: 'browser', channel: 'my-channel' },
+      applyCalls: expect.any(Function),
+    });
   });
 
   it('should call browser.execute once during construction to register the channel', async () => {
