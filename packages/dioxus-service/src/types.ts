@@ -4,12 +4,6 @@
 
 import type { DioxusServiceOptions as BaseDioxusServiceOptions } from '@wdio/native-types';
 
-export type {
-  DioxusCapabilities,
-  DioxusDriverProvider,
-  DioxusServiceGlobalOptions,
-  DioxusStandaloneCapability,
-  DioxusStandaloneServiceOptions,
-} from '@wdio/native-types';
+export type { DioxusCapabilities, DioxusDriverProvider, DioxusServiceGlobalOptions } from '@wdio/native-types';
 
 export type DioxusServiceOptions = BaseDioxusServiceOptions;

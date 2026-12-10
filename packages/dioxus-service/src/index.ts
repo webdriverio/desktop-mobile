@@ -22,6 +22,4 @@ export type {
   DioxusDriverProvider,
   DioxusServiceGlobalOptions,
   DioxusServiceOptions,
-  DioxusStandaloneCapability,
-  DioxusStandaloneServiceOptions,
 } from './types.js';

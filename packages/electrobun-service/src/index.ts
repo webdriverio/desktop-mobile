@@ -22,10 +22,4 @@ export {
   createElectrobunCapabilities,
   init as startWdioSession,
 } from './session.js';
-export type {
-  ElectrobunCapabilities,
-  ElectrobunServiceGlobalOptions,
-  ElectrobunServiceOptions,
-  ElectrobunStandaloneCapability,
-  ElectrobunStandaloneServiceOptions,
-} from './types.js';
+export type { ElectrobunCapabilities, ElectrobunServiceGlobalOptions, ElectrobunServiceOptions } from './types.js';

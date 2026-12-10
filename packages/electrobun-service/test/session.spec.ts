@@ -14,12 +14,12 @@ const launcherCtorArgs: unknown[][] = [];
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
-    constructor(...args: unknown[]) {
-      launcherCtorArgs.push(args);
-    }
     onPrepare = onPrepareMock;
     onWorkerStart = onWorkerStartMock;
     onComplete = onCompleteMock;
+    constructor(...args: unknown[]) {
+      launcherCtorArgs.push(args);
+    }
   },
 }));
 
@@ -161,19 +161,19 @@ describe('session', () => {
     });
   });
 
-  describe('init options', () => {
-    it("should give the launcher and worker the capability's service options, service-level ones included", async () => {
-      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app', remoteDebuggingPort: 9333 });
+  describe('init option merging', () => {
+    it('should merge globalOptions into the launcher and worker options (capability wins)', async () => {
+      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app', cdpConnectionTimeout: 5000 });
 
-      await init(cap);
+      await init(cap, { cdpConnectionTimeout: 1000, remoteDebuggingPort: 9333 });
 
-      const serviceOptions = { appBinaryPath: '/apps/Demo.app', remoteDebuggingPort: 9333 };
-      expect(launcherCtorArgs[0]?.[0]).toEqual(serviceOptions);
-      expect(serviceCtorArgs[0]?.[0]).toEqual(serviceOptions);
+      const expected = { cdpConnectionTimeout: 5000, remoteDebuggingPort: 9333, appBinaryPath: '/apps/Demo.app' };
+      expect(launcherCtorArgs[0]?.[0]).toMatchObject(expected);
+      expect(serviceCtorArgs[0]?.[0]).toMatchObject(expected);
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
     });
 
-    it('should forward connectionRetryTimeout from the session options to remote()', async () => {
+    it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
       const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' });
 
       await init(cap, { connectionRetryTimeout: 180_000 });

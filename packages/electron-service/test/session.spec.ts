@@ -101,14 +101,17 @@ describe('Session Management', () => {
       expect(onWorkerStartMock).toHaveBeenCalledWith('', [expectedCaps]);
     });
 
-    it("should give the launcher and worker the capability's service options, service-level ones included", async () => {
-      const serviceOptions = { appBinaryPath: '/path/to/binary', rootDir: '/path/to/root', mode: 'browser' as const };
-      const caps = { browserName: 'electron' as const, 'wdio:electronServiceOptions': serviceOptions };
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
+      const caps = {
+        browserName: 'electron' as const,
+        'wdio:electronServiceOptions': { appBinaryPath: '/path/to/binary', mode: 'native' as const },
+      };
 
-      await init(caps);
+      await init(caps, { rootDir: '/path/to/root', mode: 'browser' });
 
-      expect(launcherConstructorMock).toHaveBeenCalledWith(serviceOptions, [caps], {});
-      expect(serviceConstructorMock).toHaveBeenCalledWith(serviceOptions, caps);
+      const expected = { appBinaryPath: '/path/to/binary', rootDir: '/path/to/root', mode: 'native' };
+      expect(launcherConstructorMock).toHaveBeenCalledWith(expected, [caps], {});
+      expect(serviceConstructorMock).toHaveBeenCalledWith(expected, caps);
     });
 
     it('should call before with the expected parameters', async () => {
@@ -118,7 +121,7 @@ describe('Session Management', () => {
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
     });
 
-    it('should forward connectionRetryTimeout from the session options to remote()', async () => {
+    it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
       const caps = baseCaps();
       await init(caps, { connectionRetryTimeout: 180_000 });
       expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ connectionRetryTimeout: 180_000 }));
@@ -132,7 +135,7 @@ describe('Session Management', () => {
           captureMainProcessLogs: true,
           logDir: '/logs',
         },
-      } as unknown as import('@wdio/native-types').ElectronServiceCapabilities);
+      });
 
       expect(mockInitialize).toHaveBeenCalledWith('/logs');
     });
@@ -145,7 +148,13 @@ describe('Session Management', () => {
           captureRendererLogs: true,
           logDir: '/logs',
         },
-      } as unknown as import('@wdio/native-types').ElectronServiceCapabilities);
+      });
+
+      expect(mockInitialize).toHaveBeenCalledWith('/logs');
+    });
+
+    it('should initialize log writer from the global log options', async () => {
+      await init(baseCaps(), { captureMainProcessLogs: true, logDir: '/logs' });
 
       expect(mockInitialize).toHaveBeenCalledWith('/logs');
     });
@@ -157,7 +166,7 @@ describe('Session Management', () => {
           appBinaryPath: '/path/to/app',
           captureMainProcessLogs: true,
         },
-      } as unknown as import('@wdio/native-types').ElectronServiceCapabilities);
+      });
 
       expect(mockInitialize).not.toHaveBeenCalled();
     });

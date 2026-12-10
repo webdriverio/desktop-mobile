@@ -197,16 +197,6 @@ export interface DioxusCapabilities {
   'wdio:dioxusServiceOptions'?: DioxusServiceOptions;
 }
 
-/** Every Dioxus service option: a standalone session reads them all from its capability. */
-export type DioxusStandaloneServiceOptions = DioxusServiceOptions & DioxusServiceGlobalOptions;
-
-/**
- * A capability for a standalone session, which reads every service option from it, service-level options included.
- */
-export interface DioxusStandaloneCapability extends Omit<DioxusCapabilities, 'wdio:dioxusServiceOptions'> {
-  'wdio:dioxusServiceOptions'?: DioxusStandaloneServiceOptions;
-}
-
 /**
  * Browser extension for Dioxus service
  */

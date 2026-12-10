@@ -236,7 +236,7 @@ Apps with their own `with_on_window` callback need a change to enable it: see [A
 
 - Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
 - Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
-- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`. A standalone session takes it on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability). A command or object `devServer` also needs `devServerUrl` at service level.
+- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`. A standalone session still takes it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
 
 **Before (v1):**
 
@@ -277,25 +277,11 @@ const capabilities = createDioxusCapabilities('./target/debug/my_app', { appArgs
 const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] });
 ```
 
-#### `startWdioSession()` takes one capability
+#### Standalone service options
 
-[`startWdioSession()`](../api-reference.md#startwdiosessioncapability-sessionoptions) reads every service option from the capability, including service-level ones such as `devServer` and `dioxusDriverPort`, and its second argument only takes `connectionRetryTimeout`. Move any service options you passed in the second argument into `createDioxusCapabilities()`. The worker now gets them too, so a `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
+A standalone session's worker now gets the service-level options from [`startWdioSession()`](../api-reference.md#startwdiosessioncapability-globaloptions)'s second argument, with the capability's options merged over them, as the launcher always did. A `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
 
 `clearMocks`, `resetMocks` and `restoreMocks` now log a warning in standalone mode, where no test runs to apply them. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` instead.
-
-**Before (v1):**
-
-```ts
-const capabilities = createDioxusCapabilities('./target/debug/my_app');
-const browser = await startWdioSession(capabilities, { dioxusDriverPort: 4445 });
-```
-
-**After (v2):**
-
-```ts
-const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', dioxusDriverPort: 4445 });
-const browser = await startWdioSession(capabilities);
-```
 
 #### Sessions
 
@@ -309,7 +295,7 @@ For example, a capability with `startTimeout: 30_000` previously produced a 120-
 const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 120_000 });
 ```
 
-See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-sessionoptions).
+See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-globaloptions).
 
 ## Verification
 

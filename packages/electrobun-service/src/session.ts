@@ -1,8 +1,9 @@
 // Standalone (`remote()`) session helpers for `@wdio/electrobun-service`.
 
 import type {
-  ElectrobunStandaloneCapability,
-  ElectrobunStandaloneServiceOptions,
+  ElectrobunCapabilities,
+  ElectrobunServiceGlobalOptions,
+  ElectrobunServiceOptions,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -35,17 +36,18 @@ function failStartup(launcher: ElectrobunLaunchService, error: unknown): Promise
 }
 
 export async function init(
-  capability: ElectrobunStandaloneCapability,
-  sessionOptions?: StandaloneSessionOptions,
+  capability: ElectrobunCapabilities,
+  globalOptions?: ElectrobunServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electrobun service in standalone mode…');
 
-  const serviceOptions = standaloneServiceOptions<ElectrobunStandaloneServiceOptions>(
+  const serviceOptions = standaloneServiceOptions<ElectrobunServiceOptions & ElectrobunServiceGlobalOptions>({
     capability,
-    CUSTOM_CAPABILITY_NAME,
-    'electrobun',
+    capabilityKey: CUSTOM_CAPABILITY_NAME,
+    globalOptions,
+    apiName: 'electrobun',
     log,
-  );
+  });
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
   const launcher = new ElectrobunLaunchService(serviceOptions, capability, testRunnerOpts);
 
@@ -60,7 +62,7 @@ export async function init(
 
   const browser = await remote({
     capabilities: capability as WebdriverIO.Capabilities,
-    ...standaloneRequestTimeout(sessionOptions),
+    ...standaloneRequestTimeout(globalOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);
@@ -126,15 +128,8 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Electrobun standalone session cleaned up');
 }
 
-/**
- * Build a capability for `startWdioSession()` or a WebdriverIO config.
- *
- * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
- * `devServer` and `remoteDebuggingPort` only take effect in the service's own options.
- */
-export function createElectrobunCapabilities(
-  options: ElectrobunStandaloneServiceOptions,
-): ElectrobunStandaloneCapability {
+/** Build a minimal ElectrobunCapabilities object for standalone use. */
+export function createElectrobunCapabilities(options: ElectrobunServiceOptions): ElectrobunCapabilities {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Electrobun standalone sessions');
   }

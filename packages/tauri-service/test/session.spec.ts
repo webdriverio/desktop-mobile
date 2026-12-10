@@ -86,7 +86,7 @@ import { DEFAULT_TEARDOWN_TIMEOUT_MS, PROCESS_TEARDOWN_TIMEOUT_MS } from '@wdio/
 import TauriLaunchService from '../src/launcher.js';
 import TauriWorkerService from '../src/service.js';
 import { cleanup, createTauriCapabilities, init } from '../src/session.js';
-import type { TauriCapabilities, TauriStandaloneCapability } from '../src/types.js';
+import type { TauriCapabilities } from '../src/types.js';
 
 function createMockBrowser(overrides: Record<string, unknown> = {}): WebdriverIO.Browser {
   return {
@@ -144,7 +144,7 @@ describe('session', () => {
       });
     });
 
-    it('should leave optional fields unset', () => {
+    it('should leave optional fields unset so global options are not overridden', () => {
       const caps = createTauriCapabilities({ appBinaryPath: '/app' });
 
       expect(caps['wdio:tauriServiceOptions']).toStrictEqual({ appBinaryPath: '/app' });
@@ -344,20 +344,17 @@ describe('session', () => {
       await expect(init(capabilities)).rejects.toThrow('Tauri driver port was not set on capabilities by onPrepare');
     });
 
-    it("should give the launcher the capability's service options, service-level ones included", async () => {
-      const capabilities = {
+    it('should create launcher with the given global options', async () => {
+      const capabilities: TauriCapabilities = {
         'tauri:options': { application: '/app' },
-        'wdio:tauriServiceOptions': { appBinaryPath: '/app', tauriDriverPort: 5555 },
-      } as TauriStandaloneCapability;
+      };
 
-      await expect(init(capabilities)).rejects.toThrow('Tauri driver port was not set');
+      await expect(init(capabilities, { tauriDriverPort: 5555 })).rejects.toThrow('Tauri driver port was not set');
 
-      expect(TauriLaunchService).toHaveBeenCalledWith({ appBinaryPath: '/app', tauriDriverPort: 5555 }, capabilities, {
-        capabilities: [],
-      });
+      expect(TauriLaunchService).toHaveBeenCalledWith({ tauriDriverPort: 5555 }, capabilities, { capabilities: [] });
     });
 
-    it('should create launcher with empty options when the capability has none', async () => {
+    it('should create launcher with empty global options when not provided', async () => {
       const capabilities: TauriCapabilities = {
         'tauri:options': { application: '/app' },
       };
@@ -447,7 +444,7 @@ describe('session', () => {
       expect(remoteCall).not.toHaveProperty('connectionRetryCount');
     });
 
-    it('should forward connectionRetryTimeout from the session options to remote()', async () => {
+    it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
@@ -556,7 +553,7 @@ describe('session', () => {
       expect(mockLog.warn).not.toHaveBeenCalledWith(expect.stringContaining('logs will not be captured'));
     });
 
-    it('should create TauriWorkerService with empty options when the capability has none', async () => {
+    it('should create TauriWorkerService with empty options when no global options are given', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
@@ -569,7 +566,7 @@ describe('session', () => {
       expect(TauriWorkerService).toHaveBeenCalledWith({}, { ...capabilities, port: 4444 });
     });
 
-    it("should pass the capability's service options to TauriWorkerService", async () => {
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
@@ -578,18 +575,20 @@ describe('session', () => {
         'wdio:tauriServiceOptions': { windowLabel: 'settings' },
       } as unknown as TauriCapabilities;
 
-      await init(capabilities);
+      await init(capabilities, { windowLabel: 'main', tauriDriverPort: 5555 });
 
-      expect(TauriWorkerService).toHaveBeenCalledWith({ windowLabel: 'settings' }, { ...capabilities, port: 4444 });
+      const expected = { windowLabel: 'settings', tauriDriverPort: 5555 };
+      expect(TauriLaunchService).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
+      expect(TauriWorkerService).toHaveBeenCalledWith(expected, { ...capabilities, port: 4444 });
     });
 
-    it('should give the worker the driverProvider set through createTauriCapabilities', async () => {
+    it('should keep a global driverProvider that createTauriCapabilities leaves undefined', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
-      const capabilities = createTauriCapabilities({ appBinaryPath: '/app', driverProvider: 'external' });
+      const capabilities = createTauriCapabilities({ appBinaryPath: '/app' });
 
-      await init(capabilities);
+      await init(capabilities, { driverProvider: 'external' });
 
       const [workerOptions, workerCapabilities] = vi.mocked(TauriWorkerService).mock.calls[0];
       const { default: RealTauriWorkerService } =
@@ -638,6 +637,45 @@ describe('session', () => {
       });
       expect(mockRemote.mock.calls[0][0]).toMatchObject({ hostname: '127.0.0.1', port: 4444 });
     });
+
+    it('should honour the log options from the global options', async () => {
+      await expect(
+        init(createTauriCapabilities({ appBinaryPath: '/app' }), {
+          captureBackendLogs: true,
+          logDir: '/tmp/global-logs',
+        }),
+      ).rejects.toMatchObject({ message: expect.stringContaining('Tauri driver port was not set') });
+
+      expect(mockLogWriterInitialize).toHaveBeenCalledWith('/tmp/global-logs');
+    });
+
+    it('should honour captureFrontendLogs from the global options combined with a capability logDir', async () => {
+      await expect(
+        init(
+          {
+            'tauri:options': { application: '/app' },
+            'wdio:tauriServiceOptions': { logDir: '/tmp/cap-logs' },
+          } as unknown as TauriCapabilities,
+          { captureFrontendLogs: true },
+        ),
+      ).rejects.toMatchObject({ message: expect.stringContaining('Tauri driver port was not set') });
+
+      expect(mockLogWriterInitialize).toHaveBeenCalledWith('/tmp/cap-logs');
+    });
+
+    it('should let capability log options override the global log options', async () => {
+      await expect(
+        init(
+          {
+            'tauri:options': { application: '/app' },
+            'wdio:tauriServiceOptions': { captureBackendLogs: false, logDir: '/tmp/cap-logs' },
+          } as unknown as TauriCapabilities,
+          { captureBackendLogs: true, logDir: '/tmp/global-logs' },
+        ),
+      ).rejects.toMatchObject({ message: expect.stringContaining('Tauri driver port was not set') });
+
+      expect(mockLogWriterInitialize).not.toHaveBeenCalled();
+    });
   });
 
   describe('browser mode', () => {
@@ -673,12 +711,21 @@ describe('session', () => {
       expect(mockBefore).toHaveBeenCalledWith(chromeSessionCapabilities, [], browser);
     });
 
-    it('should forward connectionRetryTimeout from the session options in browser mode', async () => {
+    it('should forward connectionRetryTimeout from globalOptions in browser mode', async () => {
       await init(browserModeCapabilities(), { connectionRetryTimeout: 90000 });
 
       expect(mockRemote).toHaveBeenCalledWith({
         capabilities: chromeSessionCapabilities,
         connectionRetryTimeout: 90000,
+      });
+    });
+
+    it('should open a browser-mode session when mode comes from the global options', async () => {
+      await init({} as TauriCapabilities, { mode: 'browser', devServerUrl });
+
+      expect(mockRemote).toHaveBeenCalledWith({ capabilities: { browserName: 'chrome' } });
+      expect(TauriWorkerService).toHaveBeenCalledWith(expect.objectContaining({ mode: 'browser' }), {
+        browserName: 'chrome',
       });
     });
 
@@ -731,6 +778,19 @@ describe('session', () => {
         'tauri:options': { application: '/app' },
         'wdio:tauriServiceOptions': { mode: 'browser', devServerUrl, captureBackendLogs: true },
       } as unknown as TauriCapabilities);
+
+      expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('unavailable in browser mode'));
+      expect(mockLog.info).not.toHaveBeenCalledWith(expect.stringContaining('logs will be written to'));
+    });
+
+    it('should warn that log capture is unavailable when browser mode comes from the global options', async () => {
+      await init(
+        {
+          'tauri:options': { application: '/app' },
+          'wdio:tauriServiceOptions': { captureBackendLogs: true },
+        } as unknown as TauriCapabilities,
+        { mode: 'browser', devServerUrl },
+      );
 
       expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('unavailable in browser mode'));
       expect(mockLog.info).not.toHaveBeenCalledWith(expect.stringContaining('logs will be written to'));

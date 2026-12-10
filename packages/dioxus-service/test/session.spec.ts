@@ -195,19 +195,20 @@ describe('session', () => {
       expect(browser).toBeDefined();
     });
 
-    it("should give the launcher and worker the capability's service options, service-level ones included", async () => {
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
       const caps = makeCaps();
-      const serviceOptions = {
+      caps['wdio:dioxusServiceOptions'] = { appBinaryPath: '/app/dioxus-app', windowLabel: 'settings' };
+
+      await init(caps, { windowLabel: 'main', dioxusDriverPort: 9600, driverProvider: 'embedded' });
+
+      const expected = {
         appBinaryPath: '/app/dioxus-app',
+        windowLabel: 'settings',
         dioxusDriverPort: 9600,
-        driverProvider: 'embedded' as const,
+        driverProvider: 'embedded',
       };
-      caps['wdio:dioxusServiceOptions'] = serviceOptions;
-
-      await init(caps);
-
-      expect(launcherConstructorMock).toHaveBeenCalledWith(serviceOptions, expect.anything(), expect.anything());
-      expect(serviceConstructorMock).toHaveBeenCalledWith(serviceOptions, expect.anything());
+      expect(launcherConstructorMock).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
+      expect(serviceConstructorMock).toHaveBeenCalledWith(expected, expect.anything());
     });
 
     it('should open a native session when the capability options hold a devServer function', async () => {
@@ -258,13 +259,13 @@ describe('session', () => {
       const caps = makeCaps();
       caps['wdio:dioxusServiceOptions'] = { ...caps['wdio:dioxusServiceOptions'], startTimeout: 20_000 };
 
-      await init(caps);
+      await init(caps, { startTimeout: 15_000 });
 
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryCount');
     });
 
-    it('should forward connectionRetryTimeout from the session options to remote()', async () => {
+    it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
       const caps = {
         ...createDioxusCapabilities({ appBinaryPath: '/app/dioxus-app' }),
         port: 9515,
@@ -364,12 +365,20 @@ describe('session', () => {
       expect(serviceBeforeMock).toHaveBeenCalledWith(caps, [], browser);
     });
 
-    it('should forward connectionRetryTimeout from the session options in browser mode', async () => {
+    it('should forward connectionRetryTimeout from globalOptions in browser mode', async () => {
       const caps = makeBrowserModeCaps();
 
       await init(caps, { connectionRetryTimeout: 90_000 });
 
       expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps, connectionRetryTimeout: 90_000 });
+    });
+
+    it('should open a browser-mode session when mode comes from the global options', async () => {
+      const caps = { browserName: 'chrome' } as DioxusCapabilities;
+
+      await init(caps, { mode: 'browser', devServerUrl });
+
+      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps });
     });
 
     it("should follow the launcher's browser-mode decision", async () => {

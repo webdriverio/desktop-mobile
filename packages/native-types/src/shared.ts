@@ -261,8 +261,8 @@ export interface BaseServiceGlobalOptions extends LogCaptureConfig, MockLifecycl
 }
 
 /**
- * How a standalone `startWdioSession()` session connects. The service options go on the capability instead. The
- * testrunner reads these from its own config.
+ * Options that standalone `startWdioSession()` takes alongside the service's global options. The
+ * testrunner reads these from its own config instead.
  */
 export interface StandaloneSessionOptions {
   /**

@@ -14,22 +14,38 @@ const MOCK_LIFECYCLE_OPTIONS = [
   ['restoreMocks', 'restoreAllMocks'],
 ] as const;
 
+export interface StandaloneServiceOptionsSource {
+  capability: object;
+  /** The capability key holding the service options, such as `wdio:tauriServiceOptions`. */
+  capabilityKey: string;
+  /** The service-level options from `startWdioSession()`'s second argument. */
+  globalOptions?: object;
+  /** The service's `browser` API name, such as `tauri`. */
+  apiName: string;
+  log: Logger;
+}
+
 /**
- * A standalone session's service options. They come from its capability only: with one capability there's nothing
- * for service-level options to cover, so the launcher and worker get these as theirs too.
+ * A standalone session's service options: the service-level options with the capability's merged over them, as the
+ * testrunner merges them. The launcher and worker both get the result, so they can't disagree.
  */
-export function standaloneServiceOptions<TOptions extends object>(
-  capability: object,
-  capabilityKey: string,
-  apiName: string,
-  log: Logger,
-): TOptions {
-  const options = ((capability as Record<string, unknown>)[capabilityKey] ?? {}) as TOptions;
+export function standaloneServiceOptions<TOptions extends object>({
+  capability,
+  capabilityKey,
+  globalOptions,
+  apiName,
+  log,
+}: StandaloneServiceOptionsSource): TOptions {
+  const capabilityOptions = (capability as Record<string, unknown>)[capabilityKey] ?? {};
+  const definedCapabilityOptions = Object.fromEntries(
+    Object.entries(capabilityOptions).filter(([, value]) => value !== undefined),
+  );
+  const options: Record<string, unknown> = { ...globalOptions, ...definedCapabilityOptions };
   // The worker applies these before each test, and a standalone session runs none.
   for (const [option, command] of MOCK_LIFECYCLE_OPTIONS) {
-    if ((options as Record<string, unknown>)[option]) {
+    if (options[option]) {
       log.warn(`${option} has no effect in a standalone session; call browser.${apiName}.${command}() instead`);
     }
   }
-  return options;
+  return options as TOptions;
 }

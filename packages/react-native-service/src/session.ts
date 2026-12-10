@@ -27,8 +27,8 @@ const session = createMobileSession<ReactNativeServiceGlobalOptions, ReactNative
 /**
  * Create a React Native standalone session. Drives launcher.onPrepare (capability
  * mutation) then opens the Appium session and installs `browser.reactNative.*`.
- * Appium itself is expected to be running; the session options' `hostname`, `port`,
- * `path` and `protocol` override its address (defaults to `localhost:4723/`).
+ * The second argument takes the service's global options, `connectionRetryTimeout`, and
+ * the running Appium server's `hostname`, `port`, `path` and `protocol` (defaults to `localhost:4723/`).
  */
 export const init = session.init;
 

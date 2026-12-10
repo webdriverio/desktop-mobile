@@ -154,7 +154,7 @@ Example: `'config/electron-builder-staging.config.js'`
 
 Where the service looks for your app's `package.json`, searching upward from it. It reads the `electron` dependency there to choose the Chromedriver version, and the Electron Forge or electron-builder config to [find your app binary](#automatic-detection-of-app-binary). Set it when your WebdriverIO config isn't next to your app's `package.json`, as in a monorepo, or in [standalone mode](./standalone-mode.md), which has no WebdriverIO config.
 
-Service level only. In standalone mode, set it on the capability, with the other service options.
+Service level only. In standalone mode, pass it in `startWdioSession()`'s second argument.
 
 Type: `string`
 Default: WebdriverIO's `rootDir`, else the current working directory

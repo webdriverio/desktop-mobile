@@ -4,7 +4,7 @@ You can also use the service without the WDIO testrunner, e.g. in a normal Node.
 
 Install its peer dependencies first, as the [Quick Start](./quick-start.md#manual-setup) describes.
 
-`startWdioSession()` takes one capability, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object. The capability holds every service option in `wdio:electronServiceOptions`, including the service-level ones such as `rootDir` and `devServer`:
+`startWdioSession()` takes one capability, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object:
 
 ```TS
 import { startWdioSession } from '@wdio/electron-service';
@@ -14,7 +14,6 @@ const browser = await startWdioSession({
   browserVersion: '33.2.1',
   'wdio:electronServiceOptions': {
     appBinaryPath: '/path/to/binary',
-    rootDir: '/path/to/dir',
   },
   'goog:chromeOptions': {
     args: ['--disable-dev-shm-usage', '--disable-gpu', '--headless'],
@@ -40,10 +39,13 @@ const caps = createElectronCapabilities({
 const browser = await startWdioSession(caps);
 ```
 
-The second, optional parameter sets how the session connects. It takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
+The second, optional parameter takes `ElectronServiceGlobalOptions`, the service-level options such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config. The capability's `wdio:electronServiceOptions` take precedence over them. It also takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request:
 
 ```TS
-const browser = await startWdioSession(caps, { connectionRetryTimeout: 180000 });
+const browser = await startWdioSession(caps, {
+  rootDir: '/path/to/dir',
+  connectionRetryTimeout: 180000,
+});
 ```
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.

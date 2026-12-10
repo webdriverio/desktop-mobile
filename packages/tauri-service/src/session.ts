@@ -16,7 +16,7 @@ import { remote } from 'webdriverio';
 import TauriLaunchService from './launcher.js';
 import TauriWorkerService from './service.js';
 import { hideSecrets } from './serviceConfig.js';
-import type { TauriCapabilities, TauriServiceGlobalOptions, TauriStandaloneCapability } from './types.js';
+import type { TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'service');
 
@@ -72,7 +72,7 @@ async function driverRemoteOptions(
 }
 
 // The launcher writes into these objects during onPrepare; copying them keeps the caller's capabilities intact.
-function copyCapabilities(capabilities: TauriStandaloneCapability): TauriStandaloneCapability {
+function copyCapabilities(capabilities: TauriCapabilities): TauriCapabilities {
   return {
     ...capabilities,
     ...(capabilities['tauri:options'] && { 'tauri:options': { ...capabilities['tauri:options'] } }),
@@ -83,7 +83,7 @@ function copyCapabilities(capabilities: TauriStandaloneCapability): TauriStandal
 }
 
 // Drops connection keys WebdriverIO would reject, and copies wdio:chromedriverOptions, which it mutates in place.
-function browserSessionCapabilities(capabilities: TauriStandaloneCapability): TauriStandaloneCapability {
+function browserSessionCapabilities(capabilities: TauriCapabilities): TauriCapabilities {
   const copy: Record<string, unknown> = { ...capabilities };
   delete copy.hostname;
   delete copy.port;
@@ -91,22 +91,23 @@ function browserSessionCapabilities(capabilities: TauriStandaloneCapability): Ta
   if (chromedriverOptions && typeof chromedriverOptions === 'object') {
     copy['wdio:chromedriverOptions'] = { ...chromedriverOptions };
   }
-  return copy as TauriStandaloneCapability;
+  return copy as TauriCapabilities;
 }
 
 export async function init(
-  callerCapabilities: TauriStandaloneCapability,
-  sessionOptions?: StandaloneSessionOptions,
+  callerCapabilities: TauriCapabilities,
+  globalOptions?: TauriServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Tauri service in standalone mode...');
 
   const capabilities = copyCapabilities(callerCapabilities);
-  const serviceOptions = standaloneServiceOptions<TauriServiceGlobalOptions>(
-    capabilities,
-    'wdio:tauriServiceOptions',
-    'tauri',
+  const serviceOptions = standaloneServiceOptions<TauriServiceGlobalOptions>({
+    capability: capabilities,
+    capabilityKey: 'wdio:tauriServiceOptions',
+    globalOptions,
+    apiName: 'tauri',
     log,
-  );
+  });
   if (serviceOptions.captureBackendLogs || serviceOptions.captureFrontendLogs) {
     if (serviceOptions.mode === 'browser') {
       log.warn('Log capture is unavailable in browser mode: there is no Tauri app process to capture logs from');
@@ -132,8 +133,8 @@ export async function init(
 
     // Browser mode has no Tauri driver: WebdriverIO starts and manages chromedriver itself.
     const remoteOptions = launcher.isBrowserMode
-      ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(sessionOptions) }
-      : await driverRemoteOptions(capabilities, sessionOptions);
+      ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(globalOptions) }
+      : await driverRemoteOptions(capabilities, globalOptions);
 
     const service = new TauriWorkerService(serviceOptions, capabilities);
 
@@ -196,15 +197,14 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 /**
  * Build a capability for `startWdioSession()` or a WebdriverIO config.
  *
- * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
- * `devServer` and `tauriDriverPort` only take effect in the service's own options.
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
-export function createTauriCapabilities(options: TauriServiceGlobalOptions): TauriStandaloneCapability {
+export function createTauriCapabilities(options: TauriServiceOptions): TauriCapabilities {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Tauri standalone sessions');
   }
 
-  const capability: TauriStandaloneCapability = {
+  const capability: TauriCapabilities = {
     browserName: 'tauri',
     'wdio:tauriServiceOptions': {
       ...options,

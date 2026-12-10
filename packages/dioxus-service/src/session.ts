@@ -12,7 +12,7 @@ import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
 import DioxusLaunchService from './launcher.js';
 import DioxusWorkerService from './service.js';
-import type { DioxusCapabilities, DioxusStandaloneCapability, DioxusStandaloneServiceOptions } from './types.js';
+import type { DioxusCapabilities, DioxusServiceGlobalOptions, DioxusServiceOptions } from './types.js';
 
 const log = createLogger('dioxus-service', 'session');
 
@@ -55,7 +55,7 @@ function driverRemoteOptions(
 }
 
 // The launcher writes into these objects during onPrepare; copying them keeps the caller's capabilities intact.
-function copyCapabilities(capabilities: DioxusStandaloneCapability): DioxusStandaloneCapability {
+function copyCapabilities(capabilities: DioxusCapabilities): DioxusCapabilities {
   return {
     ...capabilities,
     ...(capabilities['wdio:dioxusServiceOptions'] && {
@@ -65,7 +65,7 @@ function copyCapabilities(capabilities: DioxusStandaloneCapability): DioxusStand
 }
 
 // Drops connection keys WebdriverIO would reject, and copies wdio:chromedriverOptions, which it mutates in place.
-function browserSessionCapabilities(capabilities: DioxusStandaloneCapability): DioxusStandaloneCapability {
+function browserSessionCapabilities(capabilities: DioxusCapabilities): DioxusCapabilities {
   const copy: Record<string, unknown> = { ...capabilities };
   delete copy.hostname;
   delete copy.port;
@@ -73,22 +73,23 @@ function browserSessionCapabilities(capabilities: DioxusStandaloneCapability): D
   if (chromedriverOptions && typeof chromedriverOptions === 'object') {
     copy['wdio:chromedriverOptions'] = { ...chromedriverOptions };
   }
-  return copy as DioxusStandaloneCapability;
+  return copy as DioxusCapabilities;
 }
 
 export async function init(
-  callerCapabilities: DioxusStandaloneCapability,
-  sessionOptions?: StandaloneSessionOptions,
+  callerCapabilities: DioxusCapabilities,
+  globalOptions?: DioxusServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Dioxus service in standalone mode…');
 
   const capabilities = copyCapabilities(callerCapabilities);
-  const serviceOptions = standaloneServiceOptions<DioxusStandaloneServiceOptions>(
-    capabilities,
-    'wdio:dioxusServiceOptions',
-    'dioxus',
+  const serviceOptions = standaloneServiceOptions<DioxusServiceOptions & DioxusServiceGlobalOptions>({
+    capability: capabilities,
+    capabilityKey: 'wdio:dioxusServiceOptions',
+    globalOptions,
+    apiName: 'dioxus',
     log,
-  );
+  });
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
   const launcher = new DioxusLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
@@ -98,8 +99,8 @@ export async function init(
   try {
     // Browser mode has no embedded driver: WebdriverIO starts and manages chromedriver itself.
     remoteOptions = launcher.isBrowserMode
-      ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(sessionOptions) }
-      : driverRemoteOptions(capabilities, sessionOptions);
+      ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(globalOptions) }
+      : driverRemoteOptions(capabilities, globalOptions);
   } catch (error) {
     return failStartup(launcher, error, 'session-options cleanup');
   }
@@ -155,18 +156,25 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
   }
 }
 
+type DioxusGlobalOnlyOption =
+  | 'dioxusDriverPath'
+  | 'dioxusDriverPort'
+  | 'autoInstallDioxusDriver'
+  | 'autoDownloadEdgeDriver';
+
 /**
  * Build a capability for `startWdioSession()` or a WebdriverIO config.
  *
- * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
- * `devServer` and `dioxusDriverPort` only take effect in the service's own options.
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
-export function createDioxusCapabilities(options: DioxusStandaloneServiceOptions): DioxusStandaloneCapability {
+export function createDioxusCapabilities(
+  options: Omit<DioxusServiceOptions, DioxusGlobalOnlyOption>,
+): DioxusCapabilities {
   if (options.mode !== 'browser' && !options.appBinaryPath) {
     throw new Error('appBinaryPath is required for native-mode Dioxus standalone sessions');
   }
 
-  const capability: DioxusStandaloneCapability = {
+  const capability: DioxusCapabilities = {
     browserName: 'dioxus',
     'wdio:dioxusServiceOptions': {
       ...options,

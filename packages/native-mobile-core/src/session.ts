@@ -29,7 +29,8 @@ export interface AppiumServerConnection {
 }
 
 /**
- * How a mobile standalone session connects: the Appium server's address and the request timeout.
+ * How a mobile standalone session connects: the Appium server's address and the request timeout. `init()` takes these
+ * alongside the service's global options.
  */
 export type MobileSessionOptions = AppiumServerConnection & StandaloneSessionOptions;
 
@@ -58,8 +59,8 @@ export interface MobileSessionDeps<TOptions, TCap> {
   label?: string;
 }
 
-export interface MobileSession<TCap> {
-  init(capability: TCap, sessionOptions?: MobileSessionOptions): Promise<WebdriverIO.Browser>;
+export interface MobileSession<TOptions, TCap> {
+  init(capability: TCap, options?: TOptions & MobileSessionOptions): Promise<WebdriverIO.Browser>;
   cleanup(browser: WebdriverIO.Browser): Promise<void>;
 }
 
@@ -68,7 +69,7 @@ export interface MobileSession<TCap> {
  */
 export function createMobileSession<TOptions extends object, TCap extends object>(
   deps: MobileSessionDeps<TOptions, TCap>,
-): MobileSession<TCap> {
+): MobileSession<TOptions, TCap> {
   const log = createLogger(deps.logNamespace, 'session');
   const activeLaunchers = new WeakMap<WebdriverIO.Browser, MobileLauncherLike<TCap>>();
   const activeServices = new WeakMap<WebdriverIO.Browser, MobileWorkerLike<TCap>>();
@@ -79,12 +80,24 @@ export function createMobileSession<TOptions extends object, TCap extends object
     );
   }
 
-  async function init(capability: TCap, sessionOptions: MobileSessionOptions = {}): Promise<WebdriverIO.Browser> {
+  async function init(
+    capability: TCap,
+    options: TOptions & MobileSessionOptions = {} as TOptions & MobileSessionOptions,
+  ): Promise<WebdriverIO.Browser> {
     log.debug('Initializing mobile service in standalone mode…');
 
+    const { hostname, port, path, protocol, connectionRetryTimeout, ...globalOptions } = options;
+    const connection = Object.fromEntries(
+      Object.entries({ hostname, port, path, protocol }).filter(([, value]) => value !== undefined),
+    );
     const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-    const opts = standaloneServiceOptions<TOptions>(capability, deps.capabilityKey, deps.apiName, log);
-    const { connectionRetryTimeout, ...connection } = sessionOptions;
+    const opts = standaloneServiceOptions<TOptions>({
+      capability,
+      capabilityKey: deps.capabilityKey,
+      globalOptions,
+      apiName: deps.apiName,
+      log,
+    });
     const launcher = new deps.LauncherClass(opts, capability, testRunnerOpts);
 
     // Mutates `capability` in place - remote() opens the session with the result.

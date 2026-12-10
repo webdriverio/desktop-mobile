@@ -434,14 +434,14 @@ console.log(after); // 'default'
 
 ## Package Exports
 
-### `startWdioSession(capability, sessionOptions?)`
+### `startWdioSession(capability, globalOptions?)`
 
 Initialize the Dioxus service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
 
 **Parameters:**
 
-- `capability` (`DioxusStandaloneCapability`) - One capability, which holds every service option in `'wdio:dioxusServiceOptions'`, including service-level options such as `devServer` and `dioxusDriverPort`. Build it with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions).
-- `sessionOptions?` (`StandaloneSessionOptions`) - How the session connects: `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request.
+- `capability` (`DioxusCapabilities`) - One capability, typically built with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions)
+- `globalOptions?` (`DioxusServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `dioxusDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The capability's `'wdio:dioxusServiceOptions'` take precedence over them, as in a WebdriverIO config.
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
@@ -477,9 +477,9 @@ Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `options` - Every service option for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. A standalone session reads all of them from the capability. In a WebdriverIO config, service-level options such as `devServer`, `dioxusDriverPort`, `dioxusDriverPath`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver` only take effect in the service's own options.
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`. Leave out `dioxusDriverPath`, `dioxusDriverPort`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver`, which only apply globally.
 
-**Returns:** `DioxusStandaloneCapability`
+**Returns:** `DioxusCapabilities`
 
 ```typescript
 const browser = await startWdioSession(
@@ -491,7 +491,7 @@ const browser = await startWdioSession(
 
 ## Exported Types
 
-The package exports the `DioxusCapabilities`, `DioxusStandaloneCapability`, `DioxusServiceOptions`, `DioxusServiceGlobalOptions`, `DioxusStandaloneServiceOptions` and `DioxusDriverProvider` types. [Configuration](./configuration.md) describes every option.
+The package exports the `DioxusCapabilities`, `DioxusServiceOptions`, `DioxusServiceGlobalOptions` and `DioxusDriverProvider` types. [Configuration](./configuration.md) describes every option.
 
 ---
 

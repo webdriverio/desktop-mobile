@@ -14,7 +14,6 @@ export type {
   ElectronServiceGlobalOptions,
   ElectronServiceOptions,
   ElectronStandaloneCapability,
-  ElectronStandaloneServiceOptions,
 } from '@wdio/native-types';
 export { getAppBuildInfo } from './appBuildInfo.js';
 export { getBinaryPath } from './binaryPath.js';

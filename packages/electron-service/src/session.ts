@@ -1,8 +1,9 @@
 import { getLogWriter } from '@wdio/native-core';
 import type {
   ElectronServiceCapabilities,
+  ElectronServiceGlobalOptions,
+  ElectronServiceOptions,
   ElectronStandaloneCapability,
-  ElectronStandaloneServiceOptions,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -38,16 +39,17 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 
 export async function init(
   capability: ElectronStandaloneCapability,
-  sessionOptions?: StandaloneSessionOptions,
+  globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
 
-  const serviceOptions = standaloneServiceOptions<ElectronStandaloneServiceOptions>(
+  const serviceOptions = standaloneServiceOptions<ElectronServiceOptions & ElectronServiceGlobalOptions>({
     capability,
-    CUSTOM_CAPABILITY_NAME,
-    'electron',
+    capabilityKey: CUSTOM_CAPABILITY_NAME,
+    globalOptions,
+    apiName: 'electron',
     log,
-  );
+  });
   if (serviceOptions.captureMainProcessLogs || serviceOptions.captureRendererLogs) {
     if (serviceOptions.logDir) {
       const writer = getLogWriter('electron-service');
@@ -72,7 +74,7 @@ export async function init(
 
   const browser = await remote({
     capabilities: capability,
-    ...standaloneRequestTimeout(sessionOptions),
+    ...standaloneRequestTimeout(globalOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);
@@ -136,12 +138,9 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 /**
- * Build a capability for `startWdioSession()` or a WebdriverIO config.
- *
- * A standalone session reads every option from the capability. In a WebdriverIO config, service-level options such as
- * `devServer` and `rootDir` only take effect in the service's own options.
+ * Create Electron capabilities for standalone mode
  */
-export function createElectronCapabilities(options: ElectronStandaloneServiceOptions): ElectronStandaloneCapability {
+export function createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability {
   if (!options.appBinaryPath && !options.appEntryPoint) {
     throw new Error('Either appBinaryPath or appEntryPoint must be provided');
   }

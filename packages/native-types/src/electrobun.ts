@@ -168,16 +168,6 @@ export interface ElectrobunCapabilities {
   'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions;
 }
 
-/** Every Electrobun service option: a standalone session reads them all from its capability. */
-export type ElectrobunStandaloneServiceOptions = ElectrobunServiceOptions & ElectrobunServiceGlobalOptions;
-
-/**
- * A capability for a standalone session, which reads every service option from it, service-level options included.
- */
-export interface ElectrobunStandaloneCapability extends Omit<ElectrobunCapabilities, 'wdio:electrobunServiceOptions'> {
-  'wdio:electrobunServiceOptions'?: ElectrobunStandaloneServiceOptions;
-}
-
 /**
  * Browser extension for Electrobun service
  */

@@ -81,14 +81,14 @@ describe('createMobileSession init', () => {
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ hostname: 'localhost', port: 4723, path: '/' }));
   });
 
-  it('should let the session options override the connection', async () => {
+  it('should let the caller override the connection', async () => {
     resetMocks();
     await makeSession().init({ platformName: 'Android' }, { port: 4444, path: '/wd/hub' });
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ port: 4444, path: '/wd/hub' }));
     expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
   });
 
-  it("should give the launcher and worker the capability's service options", async () => {
+  it('should give the launcher and worker the global options with the capability options merged over them', async () => {
     resetMocks();
     const launchers: FakeLauncher[] = [];
     const workers: FakeWorker[] = [];
@@ -109,15 +109,17 @@ describe('createMobileSession init', () => {
       apiName: 'test',
       logNamespace: 'test-service',
     });
-    const serviceOptions = { devices: ['emulator-5554'] };
+    await session.init(
+      { platformName: 'Android', 'wdio:testServiceOptions': { devices: ['emulator-5554'] } },
+      { devices: ['emulator-5556'], logDir: './logs', port: 4444, connectionRetryTimeout: 180_000 },
+    );
 
-    await session.init({ platformName: 'Android', 'wdio:testServiceOptions': serviceOptions }, { port: 4444 });
-
-    expect(launchers[0].options).toEqual(serviceOptions);
-    expect(workers[0].options).toEqual(serviceOptions);
+    const expected = { devices: ['emulator-5554'], logDir: './logs' };
+    expect(launchers[0].options).toEqual(expected);
+    expect(workers[0].options).toEqual(expected);
   });
 
-  it('should forward connectionRetryTimeout from the session options to remote()', async () => {
+  it('should forward connectionRetryTimeout from globalOptions to remote()', async () => {
     resetMocks();
     await makeSession().init({ platformName: 'Android' }, { connectionRetryTimeout: 180_000 });
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ connectionRetryTimeout: 180_000 }));

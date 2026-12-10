@@ -122,7 +122,7 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 ### Standalone Sessions
 
-`startWdioSession(capability, sessionOptions?)` starts a session without the test runner, and `createElectrobunCapabilities(options)` builds its capability. The capability holds every service option, service-level ones such as `devServer` and `remoteDebuggingPort` included. `sessionOptions` takes `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.electrobun.clearAllMocks()` and the like yourself. End the session with `cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
+`startWdioSession(capability, globalOptions?)` starts a session without the test runner, and `createElectrobunCapabilities(options)` builds its capability. `globalOptions` takes the service-level options, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.electrobun.clearAllMocks()` and the like yourself. End the session with `cleanupWdioSession(browser)`, which runs the service's `after` and `afterSession` hooks, deletes the session and stops the app and driver. `browser.deleteSession()` alone skips that cleanup.
 
 ## Browser Mode
 
@@ -132,14 +132,14 @@ All capabilities in a run must use the same `mode`; mixing `'native'` and `'brow
 
 The `devServer` service option has the launcher start your dev server before the run, wait until `devServerUrl` answers, and stop it afterwards, or when startup fails. It takes a shell command (`'pnpm dev'`), an object (`{ command, cwd, env, timeoutMs, reuseExistingServer }`) or an `async () => ({ url, close })` function.
 
-- `devServer` is service-level only: in a WebdriverIO config, the service ignores it in a capability.
+- `devServer` is service-level only: the service ignores it in a capability.
 - Every capability opens the managed server's URL, in place of its own `devServerUrl`. With the string or object form, set `devServerUrl` in the service options: it is the URL the service waits for.
 - `reuseExistingServer` defaults to reusing a running server locally and always starting a new one in CI.
-- In standalone mode, set `devServer` on the capability, with the other service options. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanupWdioSession()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
+- In standalone mode, pass `devServer` in the global options, `startWdioSession()`'s second argument. A dev server started from a command (the string or object form) belongs to the session that started it. Until that session's `cleanupWdioSession()` stops it, another session in the same process can't use a command-form `devServer` at the same URL. To share a server between concurrent sessions, start it yourself and pass `devServerUrl` without `devServer`, or run the sessions in separate processes.
 
 ## Options
 
-Set options on the service, or per capability in `wdio:electrobunServiceOptions`. A capability's value takes precedence over the service's, except for the options marked service level only, which a standalone session reads from its capability.
+Set options on the service, or per capability in `wdio:electrobunServiceOptions`. A capability's value takes precedence over the service's, except for the options marked service level only.
 
 | Option                       | Type                                                | Default    | Description                                                                                                                                                                                                              |
 | ---------------------------- | --------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

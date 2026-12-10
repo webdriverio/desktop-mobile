@@ -18,30 +18,41 @@ describe('standaloneRequestTimeout', () => {
 
 describe('standaloneServiceOptions', () => {
   const makeLog = () => ({ warn: vi.fn() }) as unknown as Logger & { warn: ReturnType<typeof vi.fn> };
+  const source = (capabilityOptions: object | undefined, globalOptions?: object, log = makeLog()) => ({
+    capability: capabilityOptions ? { 'wdio:testServiceOptions': capabilityOptions } : {},
+    capabilityKey: 'wdio:testServiceOptions',
+    globalOptions,
+    apiName: 'tauri',
+    log,
+  });
 
-  it("should return the capability's service options", () => {
-    const options = { appBinaryPath: '/app', devServerUrl: 'http://localhost:5173' };
+  it("should merge the capability's service options over the global options", () => {
     const log = makeLog();
 
-    expect(
-      standaloneServiceOptions({ 'wdio:testServiceOptions': options }, 'wdio:testServiceOptions', 'test', log),
-    ).toBe(options);
+    const options = standaloneServiceOptions(
+      source(
+        { appBinaryPath: '/app', mode: 'native' },
+        { mode: 'browser', devServerUrl: 'http://localhost:5173' },
+        log,
+      ),
+    );
+
+    expect(options).toEqual({ appBinaryPath: '/app', mode: 'native', devServerUrl: 'http://localhost:5173' });
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it('should return an empty object when the capability has no service options', () => {
-    expect(standaloneServiceOptions({}, 'wdio:testServiceOptions', 'test', makeLog())).toEqual({});
+  it('should keep a global option that the capability sets to undefined', () => {
+    expect(standaloneServiceOptions(source({ mode: undefined }, { mode: 'browser' }))).toEqual({ mode: 'browser' });
+  });
+
+  it('should return an empty object when neither source sets an option', () => {
+    expect(standaloneServiceOptions(source(undefined))).toEqual({});
   });
 
   it('should warn for each mock lifecycle option that is set, naming the command to call instead', () => {
     const log = makeLog();
 
-    standaloneServiceOptions(
-      { 'wdio:testServiceOptions': { clearMocks: true, resetMocks: false, restoreMocks: true } },
-      'wdio:testServiceOptions',
-      'tauri',
-      log,
-    );
+    standaloneServiceOptions(source({ clearMocks: true, resetMocks: false }, { restoreMocks: true }, log));
 
     expect(log.warn.mock.calls).toEqual([
       ['clearMocks has no effect in a standalone session; call browser.tauri.clearAllMocks() instead'],
