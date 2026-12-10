@@ -26,7 +26,7 @@ vi.mock('../src/commands/execute.js', () => ({
 }));
 
 import { execute as tauriExecute } from '../src/commands/execute.js';
-import { createMock } from '../src/mock.js';
+import { createMock, registerNativeMockAgain } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import { clearWindowState } from '../src/window.js';
 import { setCurrentWindowLabel } from '../src/windowState.js';
@@ -402,6 +402,41 @@ describe('createMock', () => {
       }
     });
 
+    it('should register again, after a navigation, in the window the mock was registered in', async () => {
+      const browser = makeBrowser();
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', browser);
+      setCurrentWindowLabel(browser, 'settings');
+      mockExecute.mockClear().mockResolvedValueOnce(false);
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      expect(mockExecute.mock.calls[1][1]).toContain('window.__wdio_mocks__["read_clipboard"] = mockFn');
+      for (const call of mockExecute.mock.calls) {
+        expect(call[2]).toEqual({ windowLabel: 'main', __wdioOptions__: true });
+      }
+    });
+
+    it('should not register again while the page still holds the mock', async () => {
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear().mockResolvedValueOnce(true);
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).toHaveBeenCalledOnce();
+    });
+
+    it('should not register again a mock with no window label, which would land in the current window', async () => {
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear();
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).not.toHaveBeenCalled();
+    });
+
     it('should use the window label the registration script returns', async () => {
       const browser = makeBrowser();
       mockExecute.mockResolvedValueOnce('popup');
@@ -462,6 +497,15 @@ describe('createMock', () => {
         await mock.mockRestore();
         expect(mockExecute).not.toHaveBeenCalled();
         expect(mockStore.deleteMock).toHaveBeenCalledOnce();
+      });
+
+      it('should not register again, and drop the mock from the store', async () => {
+        const mock = await mockInClosedWindow();
+        await registerNativeMockAgain(mock);
+        expect(mockStore.deleteMock).toHaveBeenCalledWith(expect.anything(), 'tauri.read_clipboard');
+        mockExecute.mockClear();
+        await registerNativeMockAgain(mock);
+        expect(mockExecute).not.toHaveBeenCalled();
       });
 
       it('should still reject a setter', async () => {

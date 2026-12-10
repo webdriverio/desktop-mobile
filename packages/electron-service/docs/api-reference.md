@@ -546,19 +546,19 @@ await showMessageBox.mockReturnValue('I opened a message box!');
 
 ### `clearAllMocks()`
 
-Calls [`mockClear()`](#mockclear) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
+Calls [`mockClear()`](#mockclear) on all active mocks, or only on those of `target`. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.clearAllMocks(apiName?: string): Promise<void>
+browser.electron.clearAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                   |
-| --------- | -------- | ------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only clears mocks of this specific API |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only clears the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -567,41 +567,51 @@ browser.electron.clearAllMocks(apiName?: string): Promise<void>
 **Example:**
 
 ```ts
-// Clear all mocks
 const mockSetName = await browser.electron.mock('app', 'setName');
 const mockWriteText = await browser.electron.mock('clipboard', 'writeText');
 
 await browser.electron.execute((electron) => electron.app.setName('new app name'));
 await browser.electron.execute((electron) => electron.clipboard.writeText('text to be written'));
 
-await browser.electron.clearAllMocks();
-
-expect(mockSetName.mock.calls).toStrictEqual([]);
-expect(mockWriteText.mock.calls).toStrictEqual([]);
-
-// Clear mocks of specific API
+// Clear only the app mocks
 await browser.electron.clearAllMocks('app');
 expect(mockSetName.mock.calls).toStrictEqual([]);
 expect(mockWriteText.mock.calls).toStrictEqual([['text to be written']]);
+
+// Clear every mock
+await browser.electron.clearAllMocks();
+expect(mockWriteText.mock.calls).toStrictEqual([]);
+```
+
+#### Targets
+
+A target names an Electron API, such as `'dialog'`, which covers all its methods, or a single method, such as `'app.getName'`. In browser mode, it names an IPC channel, such as `'files:open'`. A `*` matches any characters: `'dialog.show*'` covers `showOpenDialog` and `showSaveDialog`, and `'files:*'` covers every channel that starts with `files:`.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks):
+
+```ts
+beforeEach(async () => {
+  await browser.electron.restoreAllMocks('dialog');
+});
 ```
 
 ---
 
 ### `resetAllMocks()`
 
-Calls [`mockReset()`](#mockreset) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
+Calls [`mockReset()`](#mockreset) on all active mocks, or only on those of `target`. In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.resetAllMocks(apiName?: string): Promise<void>
+browser.electron.resetAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                   |
-| --------- | -------- | ------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only resets mocks of this specific API |
+| Parameter | Type     | Description                                                                              |
+| --------- | -------- | ---------------------------------------------------------------------------------------- |
+| `target`  | `string` | Optional. Only resets the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -627,19 +637,19 @@ expect(clipboardText).toBeUndefined();
 
 ### `restoreAllMocks()`
 
-Calls [`mockRestore()`](#mockrestore) on all active mocks, or on mocks of a specific API if `apiName` is provided. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
+Calls [`mockRestore()`](#mockrestore) on all active mocks, or only on those of `target`. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Signature:**
 
 ```ts
-browser.electron.restoreAllMocks(apiName?: string): Promise<void>
+browser.electron.restoreAllMocks(target?: string): Promise<void>
 ```
 
 **Parameters:**
 
-| Parameter | Type     | Description                                                     |
-| --------- | -------- | --------------------------------------------------------------- |
-| `apiName` | `string` | Optional. If provided, only restores mocks of this specific API |
+| Parameter | Type     | Description                                                                                |
+| --------- | -------- | ------------------------------------------------------------------------------------------ |
+| `target`  | `string` | Optional. Only restores the mocks of this API, method or channel. See [Targets](#targets). |
 
 **Returns:**
 
@@ -677,9 +687,9 @@ browser.electron.isMockFunction(fn: unknown): boolean
 
 **Parameters:**
 
-| Parameter | Type               | Description                                                                                                                   |
-| --------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `target`  | `string`           | An Electron API function path (e.g., `'app.getName'`), a class name (e.g., `'Tray'`), or an IPC channel name in browser mode. |
+| Parameter | Type                | Description                                                                                                                   |
+| --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `target`  | `string`            | An Electron API function path (e.g., `'app.getName'`), a class name (e.g., `'Tray'`), or an IPC channel name in browser mode. |
 | `fn`      | `object \| unknown` | Any value to check as an Electron mock function.                                                                              |
 
 **Returns:**

@@ -138,8 +138,8 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   };
 
   mock.mockReset = async () => {
-    const currentName = outerMock.getMockName();
     await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    const currentName = outerMock.getMockName();
     // native-spy's reset calls mock.mockClear(), which this file replaced with a call into the app.
     // Put the local clear back while it runs, so only the outer mock is reset.
     const asyncMockClear = mock.mockClear;

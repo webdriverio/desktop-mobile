@@ -200,6 +200,8 @@ export const config = {
 };
 ```
 
+These apply to every mock. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
+
 ### Mocking in Multiremote
 
 Each multiremote instance has its own mocks. Create a mock on the instance whose app it should apply to:
