@@ -123,7 +123,10 @@ export interface DioxusServiceAPI<Target extends ServiceApiTarget = 'instance'> 
    */
   restoreAllMocks(target?: string): Promise<void>;
 
-  /** Switch the WebDriver session to the window labelled `label`. */
+  /**
+   * Switch the WebDriver session to the window labelled `label`.
+   * The embedded driver can't switch windows, so it throws for any window but the session's own.
+   */
   switchWindow(label: string): Promise<void>;
   /**
    * List all live window labels in registration order.

@@ -167,20 +167,8 @@ describe('Multi-Window Testing', () => {
     expect(windows).toContain('window-1');
   });
 
-  it('should switch between windows', async () => {
-    const mainContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(mainContent).toBe('Main Window');
-
-    await browser.dioxus.switchWindow('window-1');
-
-    const settingsContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(settingsContent).toBe('Settings');
-
-    await browser.dioxus.switchWindow('main');
+  it("should not switch the embedded driver's session to another window", async () => {
+    await expect(browser.dioxus.switchWindow('window-1')).rejects.toThrow();
   });
 
   it('should handle non-existent window gracefully', async () => {

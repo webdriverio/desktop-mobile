@@ -103,15 +103,6 @@ export async function listWindowLabels(browser: WebdriverIO.Browser): Promise<st
  */
 async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: string): Promise<string> {
   const handles = await browser.getWindowHandles();
-
-  // The embedded driver returns labels as handles (not opaque WebDriver handle IDs).
-  // When targetLabel appears directly in the handles list, no switchToWindow call is
-  // needed — the embedded driver has a single shared IPC channel and rejects window
-  // switching with an "unsupported operation" error regardless.
-  if (handles.includes(targetLabel)) {
-    return targetLabel;
-  }
-
   const discovered = new Map<string, string>();
 
   for (const handle of handles) {
@@ -155,6 +146,18 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   }
 
   const originalHandle = await browser.getWindowHandle();
+  // The embedded driver's handles are the window labels. Workaround for #722: every window takes
+  // scripts from one queue, so the session can't move to another window. Drop once scripts are routed per window.
+  if (available.includes(originalHandle)) {
+    if (label !== originalHandle) {
+      throw new Error(
+        `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "${originalHandle}"`,
+      );
+    }
+    setCurrentWindowLabel(browser, label);
+    return;
+  }
+
   try {
     // resolveLabelToHandle leaves the driver focused on the matching
     // handle when it succeeds — no follow-up switchToWindow call needed.

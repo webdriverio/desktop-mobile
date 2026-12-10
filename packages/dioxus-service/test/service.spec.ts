@@ -342,10 +342,7 @@ describe('DioxusWorkerService', () => {
       const { fakes, dioxusOf } = await setUp();
       vi.mocked(fakes.browserA.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
       vi.mocked(fakes.browserB.execute).mockResolvedValueOnce({ __wdio_value__: ['main'] });
-      Object.assign(fakes.browserA, {
-        getWindowHandle: vi.fn().mockResolvedValue('main'),
-        getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
-      });
+      Object.assign(fakes.browserA, { getWindowHandle: vi.fn().mockResolvedValue('window-1') });
 
       await expect(dioxusOf(fakes.root).switchWindow('window-1')).rejects.toMatchObject({
         message:
@@ -358,16 +355,12 @@ describe('DioxusWorkerService', () => {
       const { fakes, dioxusOf } = await setUp();
       for (const instance of [fakes.browserA, fakes.browserB]) {
         vi.mocked(instance.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
-        Object.assign(instance, {
-          getWindowHandle: vi.fn().mockResolvedValue('main'),
-          getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
-        });
+        Object.assign(instance, { getWindowHandle: vi.fn().mockResolvedValue('window-1') });
       }
 
       await dioxusOf(fakes.root).switchWindow('window-1');
 
       for (const instance of [fakes.browserA, fakes.browserB]) {
-        expect(instance.getWindowHandles).toHaveBeenCalledOnce();
         expect(getCurrentWindowLabel(instance)).toBe('window-1');
       }
     });
