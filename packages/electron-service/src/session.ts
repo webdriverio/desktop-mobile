@@ -38,7 +38,7 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 }
 
 export async function init(
-  capabilities: ElectronStandaloneCapability,
+  capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
