@@ -1,45 +1,31 @@
 // Mock-lifecycle helpers — clear/reset/restore across every mock created against
-// one bridge's store. Each is filterable by `prefix` (a target-path prefix) so a
-// multi-suite run can isolate e.g. all 'api.*' mocks. isMockFunction is a
+// one bridge's store, or only those of a target. isMockFunction is a
 // structural check used by callers to branch on mock-vs-plain functions.
 
-import { errorMessage, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { errorMessage, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { ElectrobunMockStore } from '../mockStore.js';
 
 export interface MockStoreTarget {
   name?: string;
   store: ElectrobunMockStore;
-  prefix?: string;
+  target?: string;
 }
 
-function matchesPrefix(target: string, prefix?: string): boolean {
-  if (!prefix) {
-    return true;
-  }
-  // Namespace-aware: `prefix` matches the target only at a dot boundary, so 'api' (or
-  // 'api.') matches 'api' and 'api.fetchData' but NOT sibling namespaces like
-  // 'api2.fetchData' / 'apiAuth.x' — a bare startsWith would over-match, so
-  // clearAllMocks('api') would silently clear 'api2.*' too. Normalise a trailing dot so
-  // both the 'api' and 'api.' forms behave identically.
-  const base = prefix.endsWith('.') ? prefix.slice(0, -1) : prefix;
-  return target === base || target.startsWith(`${base}.`);
+async function forEachMock(store: ElectrobunMockStore, target: string | undefined, op: MockLifecycleOp): Promise<void> {
+  await runBulkMockOp(store.getMocks(), op, { matches: targetMatcher(target) });
 }
 
-async function forEachMock(store: ElectrobunMockStore, prefix: string | undefined, op: MockLifecycleOp): Promise<void> {
-  await runBulkMockOp(store.getMocks(), op, { matches: (target) => matchesPrefix(target, prefix) });
+export async function clearAllMocks(store: ElectrobunMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockClear');
 }
 
-export async function clearAllMocks(store: ElectrobunMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockClear');
+export async function resetAllMocks(store: ElectrobunMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockReset');
 }
 
-export async function resetAllMocks(store: ElectrobunMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockReset');
-}
-
-export async function restoreAllMocks(store: ElectrobunMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockRestore');
+export async function restoreAllMocks(store: ElectrobunMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockRestore');
 }
 
 export async function runOnMockStores(
@@ -47,7 +33,7 @@ export async function runOnMockStores(
   targets: MockStoreTarget[],
   op: MockLifecycleOp,
 ): Promise<void> {
-  const results = await Promise.allSettled(targets.map(({ store, prefix }) => forEachMock(store, prefix, op)));
+  const results = await Promise.allSettled(targets.map(({ store, target }) => forEachMock(store, target, op)));
   const failures = results.flatMap((result, i) =>
     result.status === 'rejected' ? [{ name: targets[i].name, error: result.reason as unknown }] : [],
   );

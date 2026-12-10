@@ -1,32 +1,24 @@
 // Mock-lifecycle helpers — clear/reset/restore across every mock created against one
-// session's store, plus the isMockFunction structural check. Filterable by targetPrefix.
+// session's store, plus the isMockFunction structural check. Each takes an optional target.
 
-import { type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { FlutterMockStore } from '../mockStore.js';
 
-function matchesPrefix(target: string, prefix?: string): boolean {
-  if (!prefix) {
-    return true;
-  }
-  const base = prefix.endsWith('.') ? prefix.slice(0, -1) : prefix;
-  return target === base || target.startsWith(`${base}.`);
+async function forEachMock(store: FlutterMockStore, target: string | undefined, op: MockLifecycleOp): Promise<void> {
+  await runBulkMockOp(store.getMocks(), op, { matches: targetMatcher(target) });
 }
 
-async function forEachMock(store: FlutterMockStore, prefix: string | undefined, op: MockLifecycleOp): Promise<void> {
-  await runBulkMockOp(store.getMocks(), op, { matches: (target) => matchesPrefix(target, prefix) });
+export async function clearAllMocks(store: FlutterMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockClear');
 }
 
-export async function clearAllMocks(store: FlutterMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockClear');
+export async function resetAllMocks(store: FlutterMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockReset');
 }
 
-export async function resetAllMocks(store: FlutterMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockReset');
-}
-
-export async function restoreAllMocks(store: FlutterMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockRestore');
+export async function restoreAllMocks(store: FlutterMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockRestore');
 }
 
 export function isMockFunction(candidate: unknown, store: FlutterMockStore): boolean {

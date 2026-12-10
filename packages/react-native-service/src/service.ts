@@ -151,26 +151,26 @@ export default class ReactNativeWorkerService {
       // inspector is not connected" when the app/bridge is down. With mocks present, ensureHermes
       // first (like mock/execute): each entry's mockClear/Reset/Restore drives a native CDP op,
       // so a dropped bridge must be re-attached (and mocks rewired) or every op would fail.
-      clearAllMocks: async (targetPrefix?: string) => {
+      clearAllMocks: async (target?: string) => {
         if (store.getMocks().length === 0) {
           return;
         }
         await ensureHermes('clearAllMocks');
-        return clearAllMocks(store, targetPrefix);
+        return clearAllMocks(store, target);
       },
-      resetAllMocks: async (targetPrefix?: string) => {
+      resetAllMocks: async (target?: string) => {
         if (store.getMocks().length === 0) {
           return;
         }
         await ensureHermes('resetAllMocks');
-        return resetAllMocks(store, targetPrefix);
+        return resetAllMocks(store, target);
       },
-      restoreAllMocks: async (targetPrefix?: string) => {
+      restoreAllMocks: async (target?: string) => {
         if (store.getMocks().length === 0) {
           return;
         }
         await ensureHermes('restoreAllMocks');
-        return restoreAllMocks(store, targetPrefix);
+        return restoreAllMocks(store, target);
       },
 
       triggerDeeplink: (url: string) => triggerDeeplink(browser, url),

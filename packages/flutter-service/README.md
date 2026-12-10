@@ -134,7 +134,7 @@ interface FlutterServiceOptions {
 }
 ```
 
-To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.flutter.clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.flutter.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead.
 
 These don't work as described yet:
 
@@ -185,9 +185,9 @@ expect(track.mock.calls).toHaveLength(1);
 - There's no `mockImplementation`, because a JavaScript function can't run in Dart. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.
 
-### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
+### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock on `browser.flutter`, or only those under `prefix`. A prefix covers the target and everything under it: `'Foo'` matches `Foo` and `Foo.Bar`, but not `Foo2`. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.flutter`, or only those of `target`. A target covers the name and everything under it: `'Analytics'` matches `Analytics` and `Analytics.track`, but not `Analytics2`. A `*` matches any characters, such as `'Analytics.track*'`, and every other character matches literally. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
 
 ### `browser.flutter.triggerDeeplink(url)`
 

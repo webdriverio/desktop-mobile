@@ -407,9 +407,9 @@ function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: 
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
@@ -459,9 +459,9 @@ function installApiW3C(
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;

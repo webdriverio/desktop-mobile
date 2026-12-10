@@ -420,11 +420,11 @@ restoreMocks: true;
 
 **Default:** `false`
 
-To limit one of these to some commands, call `browser.tauri.clearAllMocks(commandPrefix)`, `resetAllMocks(commandPrefix)` or `restoreAllMocks(commandPrefix)` in a `beforeEach` hook instead. See the [API reference](./api-reference.md).
+To limit one of these to some commands, call `browser.tauri.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
 ```typescript
 beforeEach(async () => {
-  await browser.tauri.restoreAllMocks('read');
+  await browser.tauri.restoreAllMocks('read_*');
 });
 ```
 

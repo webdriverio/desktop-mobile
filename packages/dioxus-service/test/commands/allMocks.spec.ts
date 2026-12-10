@@ -32,7 +32,7 @@ describe('all-mocks helpers', () => {
   });
 
   describe('clearAllMocks', () => {
-    it('should call mockClear on every registered mock when no prefix is given', async () => {
+    it('should call mockClear on every registered mock when no target is given', async () => {
       const a = fakeMock('dioxus.a');
       const b = fakeMock('dioxus.b');
       mockStore.setMock(browser, a);
@@ -44,19 +44,28 @@ describe('all-mocks helpers', () => {
       expect(b.mockClear).toHaveBeenCalled();
     });
 
-    it('should filter by prefix', async () => {
-      const a = fakeMock('dioxus.fs.read');
-      const b = fakeMock('dioxus.fs.write');
-      const c = fakeMock('dioxus.net.fetch');
+    it('should clear only the mocks a wildcard target matches', async () => {
+      const a = fakeMock('dioxus.fs_read');
+      const b = fakeMock('dioxus.fs_write');
+      const c = fakeMock('dioxus.net_fetch');
       mockStore.setMock(browser, a);
       mockStore.setMock(browser, b);
       mockStore.setMock(browser, c);
 
-      await clearAllMocks(browser, 'fs');
+      await clearAllMocks(browser, 'fs_*');
 
       expect(a.mockClear).toHaveBeenCalled();
       expect(b.mockClear).toHaveBeenCalled();
       expect(c.mockClear).not.toHaveBeenCalled();
+    });
+
+    it('should not match part of a command name without a wildcard', async () => {
+      const a = fakeMock('dioxus.fs_read');
+      mockStore.setMock(browser, a);
+
+      await clearAllMocks(browser, 'fs');
+
+      expect(a.mockClear).not.toHaveBeenCalled();
     });
   });
 
@@ -154,11 +163,11 @@ describe('all-mocks helpers', () => {
       });
     });
 
-    it('should apply the prefix on every instance', async () => {
+    it('should apply the target on every instance', async () => {
       const otherA = fakeMock('dioxus.other');
       mockStore.setMock(fakes.browserA, otherA);
 
-      await clearAllMocks(fakes.root, 'gre');
+      await clearAllMocks(fakes.root, 'gre*');
 
       expect(mockA.mockClear).toHaveBeenCalledOnce();
       expect(mockB.mockClear).toHaveBeenCalledOnce();

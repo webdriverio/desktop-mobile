@@ -125,6 +125,12 @@ No change is needed unless your own tooling connects to the server directly and 
 
 ### Mocking
 
+#### The bulk mock methods take a target
+
+The optional argument of `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` is renamed from `commandPrefix` to `target`. In v1 it matched the start of each command name. Now it matches whole names, so add a `*` to match part of one: `'read'` no longer covers `read_file`, but `'read_*'` does. It also no longer accepts a `dioxus.` prefix: pass `'read_file'`, not `'dioxus.read_file'`.
+
+See [Targets](../api-reference.md#targets).
+
 #### Each multiremote instance has its own mocks
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.

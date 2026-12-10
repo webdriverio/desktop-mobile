@@ -173,9 +173,9 @@ export default class FlutterWorkerService {
       isMockFunction: ((targetOrFn: unknown) =>
         isMockFunctionUtil(targetOrFn, store)) as FlutterServiceAPI['isMockFunction'],
 
-      clearAllMocks: (targetPrefix?: string) => clearAllMocks(store, targetPrefix),
-      resetAllMocks: (targetPrefix?: string) => resetAllMocks(store, targetPrefix),
-      restoreAllMocks: (targetPrefix?: string) => restoreAllMocks(store, targetPrefix),
+      clearAllMocks: (target?: string) => clearAllMocks(store, target),
+      resetAllMocks: (target?: string) => resetAllMocks(store, target),
+      restoreAllMocks: (target?: string) => restoreAllMocks(store, target),
 
       emitEvent: async (name: string, payload?: unknown) => {
         const client = await ensureVmService('emitEvent');

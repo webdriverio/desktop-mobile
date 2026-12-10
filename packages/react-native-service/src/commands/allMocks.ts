@@ -1,39 +1,28 @@
 // Mock-lifecycle helpers — clear/reset/restore across every mock created against
-// one bridge's store, and isMockFunction structural check.
-// Filterable by targetPrefix so multi-suite runs can isolate e.g. 'nativeModuleProxy.*'.
+// one bridge's store, and isMockFunction structural check. Each takes an optional target.
 
-import { type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { ReactNativeMockStore } from '../mockStore.js';
 
-function matchesPrefix(target: string, prefix?: string): boolean {
-  if (!prefix) {
-    return true;
-  }
-  // Namespace-aware: 'nativeModuleProxy' matches 'nativeModuleProxy' and
-  // 'nativeModuleProxy.Clipboard.getString' but NOT 'nativeModuleProxy2.*'.
-  const base = prefix.endsWith('.') ? prefix.slice(0, -1) : prefix;
-  return target === base || target.startsWith(`${base}.`);
-}
-
 async function forEachMock(
   store: ReactNativeMockStore,
-  prefix: string | undefined,
+  target: string | undefined,
   op: MockLifecycleOp,
 ): Promise<void> {
-  await runBulkMockOp(store.getMocks(), op, { matches: (target) => matchesPrefix(target, prefix) });
+  await runBulkMockOp(store.getMocks(), op, { matches: targetMatcher(target) });
 }
 
-export async function clearAllMocks(store: ReactNativeMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockClear');
+export async function clearAllMocks(store: ReactNativeMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockClear');
 }
 
-export async function resetAllMocks(store: ReactNativeMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockReset');
+export async function resetAllMocks(store: ReactNativeMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockReset');
 }
 
-export async function restoreAllMocks(store: ReactNativeMockStore, prefix?: string): Promise<void> {
-  await forEachMock(store, prefix, 'mockRestore');
+export async function restoreAllMocks(store: ReactNativeMockStore, target?: string): Promise<void> {
+  await forEachMock(store, target, 'mockRestore');
 }
 
 export function isMockFunction(candidate: unknown, store: ReactNativeMockStore): boolean {

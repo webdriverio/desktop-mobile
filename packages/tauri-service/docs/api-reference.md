@@ -178,13 +178,13 @@ if (browser.tauri.isMockFunction(mock)) {
 
 ---
 
-### `browser.tauri.clearAllMocks(commandPrefix?)`
+### `browser.tauri.clearAllMocks(target?)`
 
 Clear all mock call history and reset results, but keep the mock implementations in place. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with command names starting with this prefix will be cleared
+- `target` (string, optional) - Clear only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -194,31 +194,43 @@ Clear all mock call history and reset results, but keep the mock implementations
 // Clear all mocks
 await browser.tauri.clearAllMocks();
 
-// Clear only clipboard-related mocks
-await browser.tauri.clearAllMocks('clipboard');
+// Clear only the mocks of commands that start with read_
+await browser.tauri.clearAllMocks('read_*');
+```
+
+#### Targets
+
+A target names a command, such as `'read_file'`. Command names have no dots, so a target without a `*` matches only a whole name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`, and `'plugin:event|*'` covers every command of the event plugin. Every other character matches literally.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
+
+```typescript
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
 ```
 
 ---
 
-### `browser.tauri.resetAllMocks(commandPrefix?)`
+### `browser.tauri.resetAllMocks(target?)`
 
 Reset all mocks to their initial state (clears implementations and call history). In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are reset
+- `target` (string, optional) - Reset only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `browser.tauri.restoreAllMocks(commandPrefix?)`
+### `browser.tauri.restoreAllMocks(target?)`
 
 Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are restored
+- `target` (string, optional) - Restore only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 

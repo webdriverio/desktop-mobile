@@ -37,7 +37,7 @@ describe('clear/reset/restoreAllMocks', () => {
     expect((m as unknown as { mockRestore: ReturnType<typeof vi.fn> }).mockRestore).toHaveBeenCalled();
   });
 
-  it('should filter by target prefix', async () => {
+  it('should filter by target', async () => {
     const store = new FlutterMockStore();
     const a = makeMock();
     const b = makeMock();
