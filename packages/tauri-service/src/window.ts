@@ -65,6 +65,24 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
   setSessionWindow(browser, label);
 }
 
+/** Make a user's `switchToWindow(handle)` on this session point the window label at the window it moves to. */
+export function followSwitchToWindow(browser: WebdriverIO.Browser): void {
+  const originalSwitchToWindow = browser.switchToWindow.bind(browser);
+  Object.defineProperty(browser, 'switchToWindow', {
+    value: async (handle: string) => {
+      const result = await originalSwitchToWindow(handle);
+      if (!isInternalWindowSwitch(browser)) {
+        await followSessionWindow(browser, handle).catch((error: unknown) => {
+          log.warn('Failed to follow the window switchToWindow() moved the session to:', error);
+        });
+      }
+      return result;
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
 async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: string): Promise<string> {
   const handles = await browser.getWindowHandles();
   const discovered = new Map<string, string>();
@@ -168,7 +186,8 @@ export async function getCurrentDevtoolsPort(browser: WebdriverIO.Browser): Prom
   return undefined;
 }
 
-async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<boolean> {
+// Returns the handle it switched to, or undefined when no window has the title
+async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<string | undefined> {
   log.debug(`Switching to window with title containing "${targetTitle}"`);
 
   try {
@@ -194,15 +213,15 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
       if (targetTitle.length > 0 && title.trim() === targetTitle.trim()) {
         log.debug(`Found target window with handle ${handle.substring(0, 8)}...`);
         await browser.switchToWindow(handle);
-        return true;
+        return handle;
       }
     }
 
     log.warn(`Could not find window with title containing "${targetTitle}"`);
-    return false;
+    return undefined;
   } catch (error) {
     log.error('Failed to switch window by title:', error);
-    return false;
+    return undefined;
   }
 }
 
@@ -305,10 +324,13 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
     // Marked internal: this switch is the service recovering focus, not the user
     // choosing a window. Without the marker the service's own `switchToWindow`
     // would look like an explicit selection and permanently disable recovery.
-    const switched = await withInternalWindowSwitch(browser, () => switchToWindowByTitle(browser, activeWindow.title));
+    const switchedHandle = await withInternalWindowSwitch(browser, () =>
+      switchToWindowByTitle(browser, activeWindow.title),
+    );
 
-    if (switched) {
-      setSessionWindow(browser, activeWindow.label);
+    if (switchedHandle) {
+      // Windows can share a title, so the label comes from the window switched to, not from activeWindow
+      await followSessionWindow(browser, switchedHandle);
       log.debug(`[SERVICE] Successfully switched to active window`);
       // Verify the switch worked
       const newTitle = await browser.getTitle();

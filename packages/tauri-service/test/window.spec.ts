@@ -5,6 +5,7 @@ import {
   clearWindowState,
   ensureActiveWindowFocus,
   followSessionWindow,
+  followSwitchToWindow,
   getActiveWindowLabel,
   getCurrentDevtoolsPort,
   getLastCommand,
@@ -594,17 +595,43 @@ describe('window management', () => {
           .mockResolvedValueOnce('Main Window')
           .mockResolvedValueOnce('Settings')
           .mockResolvedValue('Settings'),
-        getWindowHandles: vi.fn().mockResolvedValue(['handle1', 'handle2']),
+        getWindowHandles: vi.fn().mockResolvedValue(['main', 'settings']),
         switchToWindow: vi.fn().mockResolvedValue(undefined),
       } as unknown as WebdriverIO.Browser;
       const clearCacheSpy = vi.spyOn(pluginCacheModule, 'clearPluginAvailabilityCache');
 
       await ensureActiveWindowFocus(mockBrowser, 'findElement');
 
-      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('handle2');
+      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('settings');
       expect(getCurrentWindowLabel(mockBrowser)).toBe('settings');
       expect(clearCacheSpy).toHaveBeenCalledWith(mockBrowser);
       clearCacheSpy.mockRestore();
+    });
+
+    it('should take the label from the window it switched to when windows share a title', async () => {
+      const mockBrowser = {
+        sessionId: 'focus-shared-title',
+        tauri: {
+          execute: vi.fn().mockResolvedValueOnce([
+            { label: 'settings-a', title: 'Settings', is_visible: true, is_focused: true },
+            { label: 'settings-b', title: 'Settings', is_visible: true, is_focused: false },
+          ]),
+        },
+        getTitle: vi
+          .fn()
+          .mockResolvedValueOnce('Main Window')
+          .mockResolvedValueOnce('Settings')
+          .mockResolvedValue('Settings'),
+        getWindowHandles: vi.fn().mockResolvedValue(['uuid-a', 'uuid-b']),
+        switchToWindow: vi.fn().mockResolvedValue(undefined),
+        executeAsyncScript: vi.fn().mockResolvedValue('settings-b'),
+      } as unknown as WebdriverIO.Browser;
+      setSessionProvider(mockBrowser, 'external');
+
+      await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('uuid-b');
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('settings-b');
     });
 
     it('should keep the window label when no window has the active title', async () => {
@@ -624,6 +651,53 @@ describe('window management', () => {
       await ensureActiveWindowFocus(mockBrowser, 'findElement');
 
       expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+    });
+  });
+
+  describe('followSwitchToWindow', () => {
+    function createSwitchingBrowser(switchToWindow = vi.fn().mockResolvedValue(undefined)) {
+      return {
+        sessionId: 'follow-switch',
+        switchToWindow,
+        executeAsyncScript: vi.fn(),
+      } as unknown as WebdriverIO.Browser;
+    }
+
+    it('should point the window label at the window a user switch moved to', async () => {
+      const mockBrowser = createSwitchingBrowser();
+      followSwitchToWindow(mockBrowser);
+
+      await mockBrowser.switchToWindow('splash');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('splash');
+    });
+
+    it("should leave the window label to the service's own switches", async () => {
+      const mockBrowser = createSwitchingBrowser();
+      setCurrentWindowLabel(mockBrowser, 'main');
+      followSwitchToWindow(mockBrowser);
+
+      await withInternalWindowSwitch(mockBrowser, () => mockBrowser.switchToWindow('splash'));
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+    });
+
+    it('should keep the window label when the switch fails', async () => {
+      const mockBrowser = createSwitchingBrowser(vi.fn().mockRejectedValue(new Error('no such window')));
+      setCurrentWindowLabel(mockBrowser, 'main');
+      followSwitchToWindow(mockBrowser);
+
+      await expect(mockBrowser.switchToWindow('missing')).rejects.toMatchObject({ message: 'no such window' });
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+    });
+
+    it('should not fail the switch when the window label cannot be read', async () => {
+      const mockBrowser = createSwitchingBrowser();
+      vi.mocked(mockBrowser.executeAsyncScript).mockRejectedValue(new Error('session gone'));
+      setSessionProvider(mockBrowser, 'external');
+      followSwitchToWindow(mockBrowser);
+
+      await expect(mockBrowser.switchToWindow('uuid-aaa')).resolves.toBeUndefined();
     });
   });
 
