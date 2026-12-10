@@ -187,7 +187,7 @@ expect(track.mock.calls).toHaveLength(1);
 
 ### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock on `browser.flutter`, or only those of `target`. A target covers the name and everything under it: `'Analytics'` matches `Analytics` and `Analytics.track`, but not `Analytics2`. A `*` matches any characters, such as `'Analytics.track*'`, and every other character matches literally. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.flutter`, or only those of `target`. A target covers the name and everything under it: `'Analytics'` matches `Analytics` and `Analytics.track`, but not `Analytics2`. A `*` matches any characters: `'Analytics.track*'` covers `Analytics.track` and `Analytics.trackEvent`. Every other character matches literally. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
 
 ### `browser.flutter.triggerDeeplink(url)`
 

@@ -49,9 +49,9 @@ type Installed = {
   dioxus: {
     execute: (s: string | (() => unknown)) => Promise<unknown>;
     mock: (command: string) => Promise<unknown>;
-    clearAllMocks: (prefix?: string) => Promise<void>;
-    resetAllMocks: (prefix?: string) => Promise<void>;
-    restoreAllMocks: (prefix?: string) => Promise<void>;
+    clearAllMocks: (target?: string) => Promise<void>;
+    resetAllMocks: (target?: string) => Promise<void>;
+    restoreAllMocks: (target?: string) => Promise<void>;
     isMockFunction: (x: unknown) => boolean;
     switchWindow: (label: string) => Promise<void>;
     listWindows: () => Promise<string[]>;

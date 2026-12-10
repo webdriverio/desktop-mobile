@@ -107,19 +107,19 @@ export interface DioxusServiceAPI<Target extends ServiceApiTarget = 'instance'> 
   /**
    * Clear the Dioxus mocks.
    *
-   * @param target clear only the mocks of this target, such as `'read_file'` or `'read_*'`
+   * @param target clear only this command, such as `'read_file'` or `'read_*'`
    */
   clearAllMocks(target?: string): Promise<void>;
   /**
    * Reset the Dioxus mocks.
    *
-   * @param target reset only the mocks of this target, such as `'read_file'` or `'read_*'`
+   * @param target reset only this command, such as `'read_file'` or `'read_*'`
    */
   resetAllMocks(target?: string): Promise<void>;
   /**
    * Restore the Dioxus mocks.
    *
-   * @param target restore only the mocks of this target, such as `'read_file'` or `'read_*'`
+   * @param target restore only this command, such as `'read_file'` or `'read_*'`
    */
   restoreAllMocks(target?: string): Promise<void>;
 

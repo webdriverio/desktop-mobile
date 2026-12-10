@@ -1,6 +1,3 @@
-// Mock-lifecycle helpers — clear/reset/restore across every mock created against one
-// session's store, plus the isMockFunction structural check. Each takes an optional target.
-
 import { type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { FlutterMockStore } from '../mockStore.js';

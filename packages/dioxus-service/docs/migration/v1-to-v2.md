@@ -139,11 +139,11 @@ Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMoc
 
 `clearMocks`, `resetMocks` and `restoreMocks` did nothing in v1. They now run before each test, on every mock. Remove them if your tests rely on mocks carrying over between tests.
 
-v1 also ignored `clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix`, and v2 removes them. To clean up only some commands' mocks, call the bulk method with a prefix in a `beforeEach` hook:
+v1 also ignored `clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix`, and v2 removes them. To clean up only some commands' mocks, call the bulk method with a [target](#the-bulk-mock-methods-take-a-target) in a `beforeEach` hook:
 
 ```ts
 beforeEach(async () => {
-  await browser.dioxus.restoreAllMocks('clipboard');
+  await browser.dioxus.restoreAllMocks('read_*');
 });
 ```
 

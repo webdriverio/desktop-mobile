@@ -1,7 +1,3 @@
-// Mock-lifecycle helpers — clear/reset/restore across every mock created against
-// one bridge's store, or only those of a target. isMockFunction is a
-// structural check used by callers to branch on mock-vs-plain functions.
-
 import { errorMessage, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { ElectrobunMockStore } from '../mockStore.js';

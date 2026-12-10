@@ -176,7 +176,7 @@ await clipboard.getString.mockResolvedValue('mocked');
 
 ### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(pathOrFn)`
 
-Clear, reset or restore every mock on `browser.reactNative`, or only those of `target`. A target covers the path and everything under it: `'Analytics'` matches `Analytics.track`, but not `Analytics2.track`. A `*` matches any characters, such as `'Analytics.track*'`, and every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.reactNative`, or only those of `target`. A target covers the path and everything under it: `'Analytics'` matches `Analytics.track`, but not `Analytics2.track`. A `*` matches any characters: `'Analytics.track*'` covers `Analytics.track` and `Analytics.trackEvent`. Every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
 ### `browser.reactNative.triggerDeeplink(url)`
 

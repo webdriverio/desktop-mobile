@@ -193,21 +193,21 @@ export interface TauriServiceAPI<Target extends ServiceApiTarget = 'instance'> {
   /**
    * Clear the Tauri mocks.
    *
-   * @param target clear only the mocks of this target, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
+   * @param target clear only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
   clearAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Reset the Tauri mocks.
    *
-   * @param target reset only the mocks of this target, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
+   * @param target reset only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
   resetAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Restore the Tauri mocks.
    *
-   * @param target restore only the mocks of this target, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
+   * @param target restore only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
   restoreAllMocks: (target?: string) => Promise<void>;
 

@@ -1,5 +1,5 @@
 /**
- * The names a bulk mock method's target covers. A target without `*` matches a name equal to it, or starting with it
+ * A pattern for the names a target covers. A target without `*` matches a name equal to it, or starting with it
  * and a `.`. A `*` matches any characters, and every other character matches literally.
  */
 export function targetPattern(target: string): RegExp {
@@ -8,8 +8,8 @@ export function targetPattern(target: string): RegExp {
 }
 
 /**
- * A `runBulkMockOp` matcher for `target`, or `undefined`, which matches every mock, when there's no target. With a
- * `namespace`, mock names start with `<namespace>.` and the target matches the rest.
+ * A `runBulkMockOp` matcher for `target`. Returns `undefined`, which matches every mock, when there's no target. With
+ * a `namespace`, mock names start with `<namespace>.` and the target matches the rest.
  */
 export function targetMatcher(target: string | undefined, namespace?: string): ((name: string) => boolean) | undefined {
   if (!target) {

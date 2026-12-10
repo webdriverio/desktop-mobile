@@ -108,7 +108,7 @@ Calling `mock(target)` again returns the same mock, reset: its calls and its imp
 
 ### `browser.electrobun.clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock, or only those of `target`. A target covers the path and everything under it: `'api'` covers `api.saveFile`, but not `api2.saveFile`. A `*` matches any characters, such as `'api.save*'`, and every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
+Clear, reset or restore every mock, or only those of `target`. A target covers the path and everything under it: `'api'` covers `api.saveFile`, but not `api2.saveFile`. A `*` matches any characters: `'api.save*'` covers `api.saveFile` and `api.saveAs`. Every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
 ### `browser.electrobun.switchWindow(label)`, `browser.electrobun.listWindows()`
 

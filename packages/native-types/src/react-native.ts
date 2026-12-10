@@ -178,21 +178,21 @@ export interface ReactNativeServiceAPI {
   /**
    * Clear the React Native mocks.
    *
-   * @param target clear only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target clear only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   clearAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Reset the React Native mocks.
    *
-   * @param target reset only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target reset only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   resetAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Restore the React Native mocks.
    *
-   * @param target restore only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target restore only this path, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   restoreAllMocks: (target?: string) => Promise<void>;
 

@@ -124,7 +124,7 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
 }
 
 type BulkCommand = 'clearAllMocks' | 'resetAllMocks' | 'restoreAllMocks';
-// Takes the target's pattern source, empty for every mock, since a function can't reach the app
+// `pattern` is a RegExp source, because only JSON reaches the app. An empty string matches every mock.
 type BulkAppCall = (browser: WebdriverIO.Browser, pattern: string) => Promise<unknown>;
 
 export interface MockTarget {

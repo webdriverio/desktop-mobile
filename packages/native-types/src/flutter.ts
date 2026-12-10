@@ -107,21 +107,21 @@ export interface FlutterServiceAPI {
   /**
    * Clear the Flutter mocks.
    *
-   * @param target clear only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target clear only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   clearAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Reset the Flutter mocks.
    *
-   * @param target reset only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target reset only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   resetAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Restore the Flutter mocks.
    *
-   * @param target restore only the mocks of this target, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   * @param target restore only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
    */
   restoreAllMocks: (target?: string) => Promise<void>;
 

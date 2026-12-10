@@ -1,6 +1,3 @@
-// Mock-lifecycle helpers — clear/reset/restore across every mock created against
-// one bridge's store, and isMockFunction structural check. Each takes an optional target.
-
 import { type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import type { ReactNativeMockStore } from '../mockStore.js';

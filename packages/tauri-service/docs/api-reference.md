@@ -200,7 +200,7 @@ await browser.tauri.clearAllMocks('read_*');
 
 #### Targets
 
-A target names a command, such as `'read_file'`. Command names have no dots, so a target without a `*` matches only a whole name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`, and `'plugin:event|*'` covers every command of the event plugin. Every other character matches literally.
+A target names a command, such as `'read_file'`. A target without a `*` matches only the command of that name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`, and `'plugin:event|*'` covers every command of the event plugin. Every other character matches literally.
 
 To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
 

@@ -1,6 +1,3 @@
-// Mock-lifecycle helpers — clear/reset/restore across every mock the
-// service has created, or only those of a target.
-
 import { forEachInstance } from '@wdio/native-core';
 import { errorMessage, isMultiremote, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 

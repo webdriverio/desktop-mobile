@@ -89,19 +89,19 @@ export interface ElectrobunServiceAPI<Target extends ServiceApiTarget = 'instanc
   /**
    * Clear the Electrobun mocks.
    *
-   * @param target clear only the mocks of this target, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   * @param target clear only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
    */
   clearAllMocks(target?: string): Promise<void>;
   /**
    * Reset the Electrobun mocks.
    *
-   * @param target reset only the mocks of this target, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   * @param target reset only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
    */
   resetAllMocks(target?: string): Promise<void>;
   /**
    * Restore the Electrobun mocks.
    *
-   * @param target restore only the mocks of this target, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   * @param target restore only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
    */
   restoreAllMocks(target?: string): Promise<void>;
 
