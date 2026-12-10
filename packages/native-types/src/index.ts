@@ -223,7 +223,8 @@ declare global {
     interface ServiceOption
       extends ElectronServiceGlobalOptions,
         TauriServiceGlobalOptions,
-        DioxusServiceGlobalOptions,
+        // Dioxus's driverProvider values are a subset of Tauri's.
+        Omit<DioxusServiceGlobalOptions, 'driverProvider'>,
         ElectrobunServiceGlobalOptions,
         ReactNativeServiceGlobalOptions,
         FlutterServiceGlobalOptions {}

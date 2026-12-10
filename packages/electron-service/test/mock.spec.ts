@@ -523,6 +523,48 @@ describe('Mock API', () => {
 
         expect(electron.app.getName()).toBe('actual name');
       });
+
+      const createRestored = async () => {
+        mockStore.clear();
+        const original = () => 'actual name';
+        const electron = { app: { getName: original } as unknown as Omit<ElectronType['app'], 'on'> };
+        const mock = await createMock('app', 'getName');
+        await processExecuteCalls(electron);
+        mockStore.setMock(globalThis.browser, mock);
+        const heldByApp = electron.app.getName;
+
+        await mock.mockRestore();
+        await processExecuteCalls(electron);
+
+        return { mock, electron, original, heldByApp };
+      };
+
+      it('should put the original function back in the app', async () => {
+        const { electron, original } = await createRestored();
+
+        expect(electron.app.getName).toBe(original);
+      });
+
+      it('should restore the original for a copy of the mock the app saved', async () => {
+        const { heldByApp } = await createRestored();
+
+        expect(heldByApp()).toBe('actual name');
+      });
+
+      it('should remove the mock from the store', async () => {
+        await createRestored();
+
+        expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
+      });
+
+      it('should leave the original in place when the mock is reset afterwards', async () => {
+        const { mock, electron } = await createRestored();
+
+        await mock.mockReset();
+        await processExecuteCalls(electron);
+
+        expect(electron.app.getName()).toBe('actual name');
+      });
     });
 
     describe('mockReturnThis', () => {

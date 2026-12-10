@@ -198,26 +198,28 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls .mockClear() on all mocked APIs before each test. This will clear mock history, but not reset its implementation.
+Calls `mockClear()` on every mock before each test, clearing their call history.
 
 Type: `boolean`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls .mockReset() on all mocked APIs before each test. This will clear mock history and reset its implementation to an empty function (will return undefined).
+Calls `mockReset()` on every mock before each test, clearing their call history and resetting their implementations.
 
 Type: `boolean`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls .mockRestore() on all mocked APIs before each test. This will restore the original API function, the mock will be removed.
+Calls `mockRestore()` on every mock before each test, removing them and restoring the original functions.
 
 Type: `boolean`
 Default: `false`
 
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:electronServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
+
+**Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks. Mocks created on the multiremote root use the service-level setting.
 
 ### `cdpBridgeTimeout`:
 

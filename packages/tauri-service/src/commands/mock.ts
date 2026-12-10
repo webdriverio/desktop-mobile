@@ -1,10 +1,13 @@
 import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
+import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriMock } from '@wdio/native-types';
 import { createLogger, isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
-import { createMock } from '../mock.js';
+import { createMock, isBrowserMode, registerNativeMockAgain } from '../mock.js';
 import mockStore from '../mockStore.js';
 
 const log = createLogger('tauri-service', 'mock');
+const interceptor = createIpcInterceptor('tauri');
+const SPY_CHECK_SCRIPT = `return typeof window.__wdio_spy__?.fn === 'function'`;
 
 interface TauriServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
@@ -56,22 +59,82 @@ function getMockBrowser(context: TauriServiceContext | undefined): WebdriverIO.B
   return globalThis.browser as WebdriverIO.Browser | undefined;
 }
 
+async function ensureBrowserModeMockRegistered(
+  browserContext: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  command: string,
+): Promise<void> {
+  const checkScript = `return (${interceptor.buildRegistrationCheckScript(command)})()`;
+  const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
+  const registerIfMissing = async (browser: WebdriverIO.Browser) => {
+    if (await browser.execute(checkScript)) {
+      return;
+    }
+    if (!(await browser.execute(SPY_CHECK_SCRIPT))) {
+      throw new Error(
+        `browser.tauri.mock("${command}"): the page was reloaded outside browser.url(), which removed the service's mock setup. ` +
+          'Load the page with browser.url(), then call mock() again.',
+      );
+    }
+    await browser.execute(registerScript);
+  };
+
+  if (isMultiremote(browserContext)) {
+    const { failures } = await settleOnEach(
+      browserContext.instances.map((name) => ({ name })),
+      ({ name }) => registerIfMissing(requireInstance(browserContext, name)),
+    );
+    if (failures.length > 0) {
+      throw instanceFailuresError('mock', failures);
+    }
+    return;
+  }
+
+  await registerIfMissing(browserContext as WebdriverIO.Browser);
+}
+
+async function registerAgainAndReset(
+  browserContext: WebdriverIO.Browser,
+  existing: TauriMock,
+  command: string,
+): Promise<void> {
+  try {
+    if (isBrowserMode(browserContext)) {
+      await ensureBrowserModeMockRegistered(browserContext, command);
+    } else {
+      await registerNativeMockAgain(existing);
+    }
+  } catch (error) {
+    // Instances that did register hold a fresh in-page mock, so reset the test side to match
+    try {
+      await existing.mockReset();
+    } catch (resetError) {
+      log.debug(`[${command}] Reset after a failed registration also failed:`, resetError);
+    }
+    throw error;
+  }
+  await existing.mockReset();
+}
+
 export async function mock(this: TauriServiceContext | undefined, command: string): Promise<TauriMock> {
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
     throw new Error('mock requires a valid browser context');
   }
 
-  try {
-    await mockStore.getMock(browserContext, `tauri.${command}`).mockReset();
-    // If the mock's window has closed, mockReset drops it from the store, so this throws and the catch
-    // makes a fresh mock.
-    return mockStore.getMock(browserContext, `tauri.${command}`);
-  } catch (_e) {
-    const newMock = await createMock(command, browserContext);
-    mockStore.setMock(browserContext, newMock);
-    return newMock;
+  const mockId = `tauri.${command}`;
+  const findMock = () => mockStore.getMocks(browserContext).find(([id]) => id === mockId)?.[1];
+  const existing = findMock();
+  if (existing) {
+    await registerAgainAndReset(browserContext, existing, command);
+    // A mock whose window has closed drops itself from the store, so make a fresh one
+    if (findMock() === existing) {
+      return existing;
+    }
   }
+
+  const newMock = await createMock(command, browserContext);
+  mockStore.setMock(browserContext, newMock);
+  return newMock;
 }
 
 type BulkCommand = 'clearAllMocks' | 'resetAllMocks' | 'restoreAllMocks';

@@ -177,7 +177,7 @@ export default class DioxusWorkerService {
     const dioxus: DioxusServiceAPI = {
       execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[1], ...args: A): Promise<Awaited<R>> =>
         execute<R, A>(browser, script, ...args),
-      mock: (command: string) => mock(command, browser),
+      mock: (command: string) => mock(command, browser, this.browserMode),
       clearAllMocks: (prefix?: string) => clearAllMocks(browser, prefix),
       resetAllMocks: (prefix?: string) => resetAllMocks(browser, prefix),
       restoreAllMocks: (prefix?: string) => restoreAllMocks(browser, prefix),

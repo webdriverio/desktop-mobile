@@ -153,6 +153,8 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
+`mockRestore()` removes the mock from the page, so the app's next call to the command throws. With `restoreMocks: true`, each test must mock every command the app calls.
+
 ```ts
 await mockReadFile.mockRestore();
 ```
@@ -188,7 +190,7 @@ describe('File panel', () => {
 
 With WebDriver BiDi — which browser mode's Chrome session uses by default — the service installs both the IPC interceptor and your current mocks as BiDi preload scripts. When you navigate with `browser.url()`, the new page starts with `window.__WDIO_DIOXUS__.invoke` patched and every mock you've created and configured already in place before any of the page's scripts run.
 
-With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), `browser.url()` re-runs the IPC injection script after navigation, creating an empty `window.__wdio_mocks__`. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — call `mockRestore()` first and then `mock(command)` to re-create the browser-side entry.
+With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), navigating with `browser.url()` empties the page's mocks. Your mock objects stay valid but do nothing in the page until you call `browser.dioxus.mock(command)` again, which puts the mock back and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ### Timing Caveat
 
@@ -244,13 +246,13 @@ await mock2.mockResolvedValue('content from app2');
 
 ## Troubleshooting
 
-### `"unmocked Dioxus command in browser mode: <command>"`
+### `"unmocked Dioxus command and no bridge invoke installed: <command>"`
 
 Your renderer called `invoke(command)` before a mock was registered. Call `browser.dioxus.mock(command)` before the code path that triggers the command.
 
-### `"unmocked Dioxus command in browser mode"` error after navigation
+### `"unmocked Dioxus command"` after navigation
 
-With WebDriver BiDi (the default), mocks created before `browser.url()` are replayed automatically via preload scripts. Under classic WebDriver (`wdio:enforceWebDriverClassic`), navigation wipes the browser-side entry — call `mock.mockRestore()` first to delete the worker-side entry, then `browser.dioxus.mock(command)` to re-create both sides.
+With WebDriver BiDi (the default), mocks created before `browser.url()` are replayed automatically via preload scripts. Under classic WebDriver (`wdio:enforceWebDriverClassic`), navigating empties the page's mocks — call `browser.dioxus.mock(command)` again to put the mock back and set its implementation again; see [Navigation](#navigation).
 
 ### "Dev server not reachable at …"
 

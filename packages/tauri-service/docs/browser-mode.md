@@ -180,7 +180,7 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
-`mockRestore()` deregisters the command from `window.__wdio_mocks__`. After restoring, any `invoke` call to that command will throw the "unmocked command" error. The Electron service keeps the command registered instead ([#1174](https://github.com/webdriverio/desktop-mobile/issues/1174)), so with `restoreMocks: true`, mock every command the app calls again in each test.
+`mockRestore()` removes the mock from the page, so the app's next call to the command throws. With `restoreMocks: true`, each test must mock every command the app calls.
 
 ```ts
 await mockReadFile.mockRestore();
@@ -320,7 +320,7 @@ it('mocks commands called while the next page loads', async () => {
 });
 ```
 
-With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), `browser.url()` re-runs the IPC injection script after navigation, which creates an empty `window.__wdio_mocks__`. Existing mock handles remain valid as JS objects, but their browser-side entries are gone — call `mockRestore()` and then `mock(command)` to re-create them.
+With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), navigating with `browser.url()` empties the page's mocks. Your mock objects stay valid but do nothing in the page until you call `browser.tauri.mock(command)` again, which puts the mock back and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ### Timing Caveat
 
@@ -349,7 +349,7 @@ With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set),
 - It cannot close over test-runner variables, call WebdriverIO commands (`browser.$()`, `browser.click()`, etc.), or use Node.js APIs such as `fs` or `path`, which don't exist in the page context.
 - Only use `withImplementation` when both functions are fully self-contained browser-side snippets.
 
-For the common pattern of "use a temporary implementation while performing a UI action", use `mockImplementation` + `mockRestore` instead:
+To use a temporary implementation during a UI action, set it with `mockImplementation()` and call `mockReset()` afterwards:
 
 ```ts
 const mock = await browser.tauri.mock('read_file');
@@ -360,8 +360,7 @@ await $('button#load-file').click();
 await mock.update();
 expect(mock).toHaveBeenCalledTimes(1);
 
-// Restore the original implementation
-await mock.mockRestore();
+await mock.mockReset();
 ```
 
 ## Multiremote
@@ -409,7 +408,7 @@ Your renderer called `invoke(command)` before a mock was registered for that com
 
 ### `"unmocked Tauri command"` after navigation
 
-With WebDriver BiDi (the default), mocks created before `browser.url()` are replayed automatically via preload scripts. If you are running with classic WebDriver (`wdio:enforceWebDriverClassic`), navigating empties the page's mocks — call `mockRestore()`, then `browser.tauri.mock(command)` to re-create the mock and set its implementation again; see [Navigation](#navigation).
+With WebDriver BiDi (the default), mocks created before `browser.url()` are replayed automatically via preload scripts. If you are running with classic WebDriver (`wdio:enforceWebDriverClassic`), navigating empties the page's mocks — call `browser.tauri.mock(command)` again to put the mock back and set its implementation again; see [Navigation](#navigation).
 
 ### Commands called on the initial page load aren't mocked
 
