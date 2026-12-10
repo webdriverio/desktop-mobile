@@ -1,4 +1,4 @@
-import { fn as vitestFn } from '@wdio/native-spy';
+import { type MockMetadata, fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, TauriAPIs, TauriExecuteOptions, TauriMock } from '@wdio/native-types';
 import { createLogger, runThenSync } from '@wdio/native-utils';
@@ -10,11 +10,102 @@ const interceptor = createIpcInterceptor('tauri');
 const WINDOW_CLOSED = Symbol('window closed');
 const nativeRegistrations = new WeakMap<TauriMock, () => Promise<void>>();
 
+export type MockReadAccessor =
+  | { kind: 'native'; command: string; windowLabel?: string }
+  | { kind: 'browser'; command: string };
+
+export interface MockApplyData {
+  calls: unknown[][];
+  results?: Array<{ type: string; value: unknown }>;
+  invocationCallOrder?: number[];
+  start?: number;
+  unchanged?: boolean;
+  reset?: boolean;
+}
+
+export interface MockBatchHooks {
+  browser: WebdriverIO.Browser;
+  accessor: MockReadAccessor;
+  applyCalls: (data: MockApplyData) => void;
+  markWindowClosed?: () => void;
+}
+
+// Kept off the mock object so the scheduler's hooks stay out of the public mock type
+const mockBatchHooks = new WeakMap<TauriMock, MockBatchHooks>();
+
+export function getMockBatchHooks(mock: TauriMock): MockBatchHooks | undefined {
+  return mockBatchHooks.get(mock);
+}
+
+export function setMockBatchHooks(mock: TauriMock, hooks: MockBatchHooks): void {
+  mockBatchHooks.set(mock, hooks);
+}
+
+export function isWindowNotFoundError(error: unknown, windowLabel: string | undefined): boolean {
+  return windowLabel !== undefined && error instanceof Error && error.message.includes(`'${windowLabel}' not found`);
+}
+
+export function markMockWindowClosed(mock: TauriMock, fallbackBrowser: WebdriverIO.Browser, mockId: string): void {
+  const hook = mockBatchHooks.get(mock);
+  if (hook?.markWindowClosed) {
+    hook.markWindowClosed();
+    return;
+  }
+  mockStore.deleteMock(fallbackBrowser, mockId);
+}
+
+function appendCallEntries(originalMock: MockMetadata, syncData: MockApplyData, fromIndex: number): void {
+  for (let i = fromIndex; i < syncData.calls.length; i++) {
+    originalMock.calls.push(syncData.calls[i]);
+    originalMock.results.push(
+      (syncData.results?.[i] as MockMetadata['results'][number] | undefined) ?? { type: 'return', value: undefined },
+    );
+    originalMock.invocationCallOrder.push(syncData.invocationCallOrder?.[i] ?? originalMock.invocationCallOrder.length);
+  }
+}
+
+function applyCallData(originalMock: MockMetadata, command: string, modeLabel: string, syncData: MockApplyData): void {
+  if (syncData.unchanged) {
+    return;
+  }
+
+  const existingCount = originalMock.calls.length;
+
+  if (syncData.start !== undefined && syncData.start > 0) {
+    // The outer mock was emptied after this read was built, so the slice no longer lines up with it
+    if (syncData.start > existingCount) {
+      return;
+    }
+    const offset = existingCount - syncData.start;
+    if (offset < syncData.calls.length) {
+      log.debug(
+        `[${command}] ${modeLabel}: applying ${syncData.calls.length - offset} new calls (total=${syncData.start + syncData.calls.length}, outer=${existingCount})`,
+      );
+      appendCallEntries(originalMock, syncData, offset);
+    }
+    return;
+  }
+
+  if (syncData.reset || syncData.calls.length < existingCount) {
+    log.debug(`[${command}] ${modeLabel} shrank or reset; replacing outer data`);
+    originalMock.calls.length = 0;
+    originalMock.results.length = 0;
+    originalMock.invocationCallOrder.length = 0;
+    appendCallEntries(originalMock, syncData, 0);
+  } else if (existingCount < syncData.calls.length) {
+    // Keep this log: its inner/outer counts trace an empty mock.calls back to the sync that caused it
+    log.debug(
+      `[${command}] ${modeLabel}: applying ${syncData.calls.length - existingCount} new calls (inner=${syncData.calls.length}, outer=${existingCount})`,
+    );
+    appendCallEntries(originalMock, syncData, existingCount);
+  }
+}
+
 export function isBrowserMode(browser: WebdriverIO.Browser): boolean {
   return !!(browser as unknown as Record<string, unknown>).__wdioBrowserMode__;
 }
 
-async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: string): Promise<T> {
+export async function runInterceptorScript<T>(browser: WebdriverIO.Browser, script: string): Promise<T> {
   return browser.execute(`return (${script})()`) as Promise<T>;
 }
 
@@ -81,6 +172,15 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   // A closed window takes the mock's in-app half with it, so from then on syncing, clearing, resetting
   // and restoring skip the app. The setters still throw, as there's nothing left to configure.
   let windowClosed = false;
+  const handleWindowClosed = () => {
+    if (windowClosed) {
+      return;
+    }
+    log.debug(`[${command}] Window '${windowLabel}' has closed, so calls made in it since the last sync are lost`);
+    windowClosed = true;
+    // Dropped from the store, so auto-sync stops reading it and the next mock() makes a fresh one.
+    mockStore.deleteMock(browserToUse, `tauri.${command}`);
+  };
   const executeUnlessWindowClosed = async <T>(script: string): Promise<T | typeof WINDOW_CLOSED> => {
     if (windowClosed) {
       return WINDOW_CLOSED;
@@ -88,57 +188,22 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     try {
       return await executeInMockWindow<T>(script);
     } catch (error) {
-      if (error instanceof Error && error.message.includes(`'${windowLabel}' not found`)) {
-        log.debug(`[${command}] Window '${windowLabel}' has closed, so calls made in it since the last sync are lost`);
-        windowClosed = true;
-        // Dropped from the store, so auto-sync stops reading it and the next mock() makes a fresh one.
-        mockStore.deleteMock(browserToUse, `tauri.${command}`);
+      if (isWindowNotFoundError(error, windowLabel)) {
+        handleWindowClosed();
         return WINDOW_CLOSED;
       }
       throw error;
     }
   };
 
+  const applyCalls = (data: MockApplyData) => applyCallData(originalMock, command, 'mock.update', data);
+
   mock.update = async () => {
     const raw = await executeUnlessWindowClosed<unknown>(interceptor.buildCallDataReadScript(command));
     if (raw === WINDOW_CLOSED) {
       return mock;
     }
-    const syncData = interceptor.parseCallData(raw);
-
-    const existingCount = originalMock.calls.length;
-
-    if (syncData.calls.length < existingCount) {
-      log.debug(`[${command}] Inner mock shrank (cleared after reload or reset); replacing outer data`);
-      (originalMock.calls as unknown[][]).length = 0;
-      (originalMock.results as { type: string; value: unknown }[]).length = 0;
-      (originalMock.invocationCallOrder as number[]).length = 0;
-      for (let i = 0; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
-    } else if (existingCount < syncData.calls.length) {
-      // Load-bearing for diagnosing mock-sync races: shows inner/outer call counts
-      // at the moment update() mutates state, so empty-mock.calls assertions can be
-      // traced back to a specific sync.
-      log.debug(
-        `[${command}] mock.update: applying ${syncData.calls.length - existingCount} new calls (inner=${syncData.calls.length}, outer=${existingCount})`,
-      );
-      for (let i = existingCount; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
-    }
+    applyCalls(interceptor.parseCallData(raw));
 
     return mock;
   };
@@ -260,6 +325,12 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   wrapperMock.update = mock.update.bind(mock);
 
   wrapperMock.__isTauriMock = true;
+  mockBatchHooks.set(wrapperMock, {
+    browser: browserToUse,
+    accessor: { kind: 'native', command, windowLabel },
+    applyCalls,
+    markWindowClosed: handleWindowClosed,
+  });
 
   nativeRegistrations.set(wrapperMock, async () => {
     if (!windowLabel) {
@@ -290,40 +361,13 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
 
   await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
 
+  const applyCalls = (data: MockApplyData) => applyCallData(originalMock, command, 'browser-mode mock.update', data);
+
+  mockBatchHooks.set(mock, { browser, accessor: { kind: 'browser', command }, applyCalls });
+
   mock.update = async () => {
     const raw = await runInterceptorScript<unknown>(browser, interceptor.buildCallDataReadScript(command));
-    const syncData = interceptor.parseCallData(raw);
-
-    const existingCount = originalMock.calls.length;
-    if (syncData.calls.length < existingCount) {
-      log.debug(`[${command}] Browser-mode inner mock shrank; replacing outer data`);
-      (originalMock.calls as unknown[][]).length = 0;
-      (originalMock.results as { type: string; value: unknown }[]).length = 0;
-      (originalMock.invocationCallOrder as number[]).length = 0;
-      for (let i = 0; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
-    } else if (existingCount < syncData.calls.length) {
-      // Browser-mode: load-bearing for diagnosing mock-sync races (mirrors createMock).
-      log.debug(
-        `[${command}] browser-mode mock.update: applying ${syncData.calls.length - existingCount} new calls (inner=${syncData.calls.length}, outer=${existingCount})`,
-      );
-      for (let i = existingCount; i < syncData.calls.length; i++) {
-        (originalMock.calls as unknown[][]).push(syncData.calls[i]);
-        (originalMock.results as { type: string; value: unknown }[]).push(
-          syncData.results[i] ?? { type: 'return', value: undefined },
-        );
-        (originalMock.invocationCallOrder as number[]).push(
-          syncData.invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
-        );
-      }
-    }
+    applyCalls(interceptor.parseCallData(raw));
     return mock;
   };
 
