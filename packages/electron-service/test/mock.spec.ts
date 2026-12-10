@@ -865,6 +865,18 @@ describe('createElectronBrowserModeMock()', () => {
       });
       expect(mock.mock.calls).toStrictEqual([['alice']]);
     });
+
+    it('should throw, and keep its calls, when the page returns no call data', async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockResolvedValueOnce(null);
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": the page returned no call data',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
+    });
   });
 
   describe('mockClear()', () => {

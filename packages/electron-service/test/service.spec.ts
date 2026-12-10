@@ -97,7 +97,6 @@ vi.mock('node:child_process', () => ({ default: { spawn: mockSpawn }, spawn: moc
 
 let instance: ElectronWorkerService | undefined;
 
-// A batch read's reply holding an empty record for each mock
 const emptyReads = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { calls: [], results: [] }]));
 
 beforeEach(async () => {
@@ -604,17 +603,19 @@ describe('Electron Worker Service', () => {
       expect(executeMock).toHaveBeenCalledOnce();
     });
 
-    it('should throw when the page returns no call data for a browser-mode mock', async () => {
+    it.each([
+      ['native', 'the app', { kind: 'api', apiName: 'app', funcName: 'getName' }],
+      ['browser', 'the page', { kind: 'browser', channel: 'ipc-x' }],
+    ] as const)('should retry, then throw, when the %s lane gets no reply', async (lane, source, accessor) => {
       instance = new ElectronWorkerService({}, {});
       await instance.before({}, [], browser);
 
-      const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
-      browserExecute.mockReset();
-      browserExecute.mockResolvedValue(null);
-      const browserMock = { __accessor: { kind: 'browser', channel: 'ipc-x' }, __applyCalls: vi.fn() };
-      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
-        ['electron.ipc-x', browserMock as unknown as ElectronFunctionMock],
-      ]);
+      const transport =
+        lane === 'native' ? vi.mocked(execute) : (browser.execute as unknown as ReturnType<typeof vi.fn>);
+      transport.mockReset();
+      transport.mockResolvedValue(undefined as never);
+      const mockObj = { __accessor: accessor, __applyCalls: vi.fn() };
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([['electron.x', mockObj as unknown as ElectronFunctionMock]]);
 
       const oc = browser.overwriteCommand as unknown as Mock;
       const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
@@ -625,11 +626,9 @@ describe('Electron Worker Service', () => {
 
       await expect(
         overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
-      ).rejects.toMatchObject({
-        message:
-          'Mock updates failed: Browser-mode read failed for mock "electron.ipc-x": the page returned no call data',
-      });
-      expect(browserMock.__applyCalls).not.toHaveBeenCalled();
+      ).rejects.toMatchObject({ message: `Mock updates failed: ${lane}: ${source} returned no call data` });
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(mockObj.__applyCalls).not.toHaveBeenCalled();
     });
 
     it('should batch updates for ≥2 browser-mode mocks into a single browser.execute call', async () => {

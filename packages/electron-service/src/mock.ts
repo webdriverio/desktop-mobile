@@ -1,7 +1,7 @@
 import { fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectronApiFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
-import { createLogger, runThenSync } from '@wdio/native-utils';
+import { createLogger, errorMessage, runThenSync } from '@wdio/native-utils';
 import { buildMockMethods, type MockApplyData, type MockReadAccessor } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
@@ -196,9 +196,13 @@ export async function createElectronBrowserModeMock(
     let raw: unknown;
     try {
       raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
+      if (!raw || typeof raw !== 'object') {
+        throw new Error('the page returned no call data');
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Browser-mode read failed for mock "${mock.getMockName()}": ${message}`, { cause: error });
+      throw new Error(`Browser-mode read failed for mock "${mock.getMockName()}": ${errorMessage(error)}`, {
+        cause: error,
+      });
     }
     const syncData = browserInterceptor.parseCallData(raw);
     applyCalls(syncData);

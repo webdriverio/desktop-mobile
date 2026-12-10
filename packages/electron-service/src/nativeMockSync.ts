@@ -54,77 +54,82 @@ export async function readNativeMocks(
   }
   const items = accessors.map(([id, accessor]): [string, string[]] => [id, innerMockPath(accessor)]);
 
-  const records =
-    (await browser.electron.execute<Promise<Record<string, CallRecord>>, [Array<[string, string[]]>, ExecuteOpts]>(
-      async (electron, items) => {
-        // JSON has no undefined or Error, so mark them for parseCallData to restore.
-        const replacer = (_k: string, v: unknown) => {
-          if (v === undefined) {
-            return { __wdioUndefined: true };
-          }
-          if (v instanceof Error) {
-            return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-          }
-          return v;
-        };
-        // A value that can't be copied, such as a BigInt or a cycle, becomes a marker; the others still arrive.
-        const copy = (v: unknown) => {
-          try {
-            const json = JSON.stringify(v, replacer);
-            return json === undefined ? null : JSON.parse(json);
-          } catch (e) {
-            return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
-          }
-        };
-        const pending = {};
-        const out: Record<string, CallRecord> = {};
-        for (const item of items) {
-          const id = item[0];
-          try {
-            const target = item[1].reduce<unknown>(
-              (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
-              electron,
-            ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
-            const record: CallRecord = {
-              calls: (target?.mock?.calls ?? []).map((args) => args.map((arg) => copy(arg))),
-              results: [],
-              settled: [],
-            };
-            for (const result of target?.mock?.results ?? []) {
-              let value = result.value;
-              let settled: Settled | undefined;
-              if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
-                // A settled promise wins the race against `pending`, which tells the two apart without waiting.
-                try {
-                  const awaited = await Promise.race([value, pending]);
-                  settled = awaited === pending ? 'pending' : 'fulfilled';
-                  value = awaited === pending ? undefined : awaited;
-                } catch (e) {
-                  settled = 'rejected';
-                  value = e;
-                }
-              }
-              record.results.push({ type: result.type, value: copy(value) });
-              record.settled?.push(settled);
-            }
-            out[id] = record;
-          } catch (e) {
-            // Report the error, or empty calls would let assertions pass vacuously.
-            out[id] = { calls: [], results: [], __error: e instanceof Error ? e.message : String(e) };
-          }
+  const records = await browser.electron.execute<
+    Promise<Record<string, CallRecord> | undefined>,
+    [Array<[string, string[]]>, ExecuteOpts]
+  >(
+    async (electron, items) => {
+      // JSON has no undefined or Error, so mark them for parseCallData to restore.
+      const replacer = (_k: string, v: unknown) => {
+        if (v === undefined) {
+          return { __wdioUndefined: true };
         }
-        return out;
-      },
-      items,
-      { internal: true },
-    )) ?? {};
+        if (v instanceof Error) {
+          return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
+        }
+        return v;
+      };
+      // A value that can't be copied, such as a BigInt or a cycle, becomes a marker; the others still arrive.
+      const copy = (v: unknown) => {
+        try {
+          const json = JSON.stringify(v, replacer);
+          return json === undefined ? null : JSON.parse(json);
+        } catch (e) {
+          return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
+        }
+      };
+      const pending = {};
+      const out: Record<string, CallRecord> = {};
+      for (const item of items) {
+        const id = item[0];
+        try {
+          const target = item[1].reduce<unknown>(
+            (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
+            electron,
+          ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
+          const record: CallRecord = {
+            calls: (target?.mock?.calls ?? []).map((args) => args.map((arg) => copy(arg))),
+            results: [],
+            settled: [],
+          };
+          for (const result of target?.mock?.results ?? []) {
+            let value = result.value;
+            let settled: Settled | undefined;
+            if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
+              // A settled promise wins the race against `pending`, which tells the two apart without waiting.
+              try {
+                const awaited = await Promise.race([value, pending]);
+                settled = awaited === pending ? 'pending' : 'fulfilled';
+                value = awaited === pending ? undefined : awaited;
+              } catch (e) {
+                settled = 'rejected';
+                value = e;
+              }
+            }
+            record.results.push({ type: result.type, value: copy(value) });
+            record.settled?.push(settled);
+          }
+          out[id] = record;
+        } catch (e) {
+          // Report the error, or empty calls would let assertions pass vacuously.
+          out[id] = { calls: [], results: [], __error: e instanceof Error ? e.message : String(e) };
+        }
+      }
+      return out;
+    },
+    items,
+    { internal: true },
+  );
+  // No reply means the read itself failed, e.g. with no CDP bridge, so the calls are unknown, not empty
+  if (!records) {
+    throw new Error('the app returned no call data');
+  }
 
   return Object.fromEntries(
     accessors.map(([id]) => {
-      // No record means the read itself failed, e.g. with no CDP bridge, so the calls are unknown, not empty.
       const record = records[id];
       if (!record || record.__error) {
-        const reason = record?.__error ?? 'the app returned no call data';
+        const reason = record?.__error ?? "the app's reply had no record for it";
         return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${reason}`) }];
       }
       const data = parseCallData(record);

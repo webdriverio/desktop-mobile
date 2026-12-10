@@ -195,7 +195,7 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   try {
     await run();
   } catch (firstError) {
-    // The read itself worked, so a retry would get the same data
+    // The reply arrived, so a retry would read the same data
     if (firstError instanceof MockReadErrors) {
       throw firstError;
     }
@@ -278,11 +278,13 @@ async function batchUpdateBrowserModeMocks(
     ids,
     perChannelScripts,
   )) as Record<string, unknown> | null;
-  const data = raw && typeof raw === 'object' ? raw : {};
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('the page returned no call data');
+  }
 
   const failures: Error[] = [];
   for (const [id, m] of entries) {
-    const slice = data[id] as { __error?: string } | undefined;
+    const slice = raw[id] as { __error?: string } | undefined;
     if (!slice || slice.__error) {
       const reason = slice?.__error ?? 'the page returned no call data';
       failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
