@@ -177,14 +177,20 @@ describe('Mock API', () => {
 
       it("should throw, and keep the calls it has, when the app's calls can't be read", async () => {
         const mock = await createMock('app', 'getFileIcon');
+        const calls: unknown[][] = [['/icon.png']];
+        const results = [{ type: 'return', value: 'icon' }];
         mockExecute.mockImplementation((fn, apiName, funcName) =>
-          fn({ app: { getFileIcon: { mock: { calls: [[1n]], results: [] } } } }, apiName, funcName),
+          fn({ app: { getFileIcon: { mock: { calls, results } } } }, apiName, funcName),
         );
+        await mock.update();
+        calls.push([1n]);
+        results.push({ type: 'return', value: 'icon' });
 
         await expect(mock.update()).rejects.toMatchObject({
           message: expect.stringContaining('Native read failed for mock "electron.app.getFileIcon": '),
         });
-        expect(mock as unknown as Mock).toHaveBeenCalledTimes(0);
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([['/icon.png']]);
+        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: 'icon' }]);
       });
 
       it("should copy the app's results, including a value set with mockReturnValue", async () => {
@@ -808,6 +814,18 @@ describe('createElectronBrowserModeMock()', () => {
       await mock.update();
 
       expect(mock.mock.results).toStrictEqual([{ type: 'return', value: undefined }]);
+    });
+
+    it("should throw an error naming the mock, and keep its calls, when the page's calls can't be read", async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockRejectedValueOnce(new Error('Do not know how to serialize a BigInt'));
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": Do not know how to serialize a BigInt',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
     });
   });
 

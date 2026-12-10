@@ -350,6 +350,39 @@ describe('execute Command', () => {
     expect(updateA).toHaveBeenCalledOnce();
     expect(updateOther).not.toHaveBeenCalled();
   });
+
+  it('should wait for every mock to update, then throw an error naming the ones that failed', async () => {
+    const readError = new Error('Native read failed for mock "electron.app.getName": boom');
+    let finishSlowUpdate = () => {};
+    const slowUpdate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSlowUpdate = resolve;
+        }),
+    );
+    vi.mocked(mockStore.getMocks).mockReturnValue([
+      ['electron.app.getName', { update: vi.fn().mockRejectedValue(readError) } as unknown as ElectronFunctionMock],
+      ['electron.app.getPath', { update: slowUpdate } as unknown as ElectronFunctionMock],
+    ]);
+
+    try {
+      const result = execute(globalThis.browser, client, () => 1);
+      const settled = vi.fn();
+      result.then(settled, settled);
+      await vi.waitFor(() => expect(slowUpdate).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(settled).not.toHaveBeenCalled();
+
+      finishSlowUpdate();
+
+      await expect(result).rejects.toMatchObject({
+        message: 'Mock updates failed for: electron.app.getName',
+        errors: [readError],
+      });
+    } finally {
+      vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
+    }
+  });
 });
 
 describe('parsed function cache', () => {

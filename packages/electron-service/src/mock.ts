@@ -193,7 +193,13 @@ export async function createElectronBrowserModeMock(
   mock.__applyCalls = applyCalls;
 
   mock.update = async () => {
-    const raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
+    let raw: unknown;
+    try {
+      raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Browser-mode read failed for mock "${mock.getMockName()}": ${message}`, { cause: error });
+    }
     const syncData = browserInterceptor.parseCallData(raw);
     applyCalls(syncData);
     return mock;

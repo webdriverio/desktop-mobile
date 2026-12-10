@@ -110,7 +110,17 @@ function wrapStringScriptForCdp(script: string): string {
 async function syncMockStatus(browser: WebdriverIO.Browser, args: unknown[]) {
   const mocks = mockStore.getMocks(browser);
   if (mocks.length > 0 && !isInternalCommand(args)) {
-    await Promise.all(mocks.map(async ([_mockId, mock]) => mock.update()));
+    // Settle every update before throwing, so no read lands after the command has rejected
+    const results = await Promise.allSettled(mocks.map(([, mock]) => mock.update()));
+    const failures = results.flatMap((result, i) =>
+      result.status === 'rejected' ? [{ mockId: mocks[i][0], error: result.reason }] : [],
+    );
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures.map((f) => f.error),
+        `Mock updates failed for: ${failures.map((f) => f.mockId).join(', ')}`,
+      );
+    }
   }
 }
 
