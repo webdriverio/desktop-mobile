@@ -8,7 +8,7 @@ import {
   getElectronBinaryPath,
   startWdioSession,
 } from '@wdio/electron-service';
-import type { ElectronStandaloneCapability } from '@wdio/native-types';
+import type { ElectronCapabilities } from '@wdio/native-types';
 import { startDisplay } from '../../../../lib/display.js';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
@@ -51,7 +51,7 @@ export async function setupStandaloneTest(options: StandaloneTestOptions = {}): 
   const isScript = appDirName.includes('script');
   const entryPoint = path.join(appDir, 'dist', 'main', 'index.js');
 
-  let capabilities: ElectronStandaloneCapability;
+  let capabilities: ElectronCapabilities;
 
   if (isScript && fs.existsSync(entryPoint)) {
     // Script mode: use entry point

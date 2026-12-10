@@ -4,7 +4,7 @@ You can also use the service without the WDIO testrunner, e.g. in a normal Node.
 
 Install its peer dependencies first, as the [Quick Start](./quick-start.md#manual-setup) describes.
 
-`startWdioSession()` takes one capabilities object, an `ElectronStandaloneCapability`, and returns the WebdriverIO browser object:
+`startWdioSession()` takes one capabilities object, an `ElectronCapabilities`, and returns the WebdriverIO browser object:
 
 ```TS
 import { startWdioSession } from '@wdio/electron-service';

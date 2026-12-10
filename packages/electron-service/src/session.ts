@@ -1,9 +1,9 @@
 import { getLogWriter } from '@wdio/native-core';
 import type {
+  ElectronCapabilities,
   ElectronServiceCapabilities,
   ElectronServiceGlobalOptions,
   ElectronServiceOptions,
-  ElectronStandaloneCapability,
   StandaloneSessionOptions,
 } from '@wdio/native-types';
 import {
@@ -38,7 +38,7 @@ function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<n
 }
 
 export async function init(
-  capabilities: ElectronStandaloneCapability,
+  capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electron service in standalone mode...');
@@ -140,12 +140,12 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 /**
  * Create Electron capabilities for standalone mode
  */
-export function createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability {
+export function createElectronCapabilities(options: ElectronServiceOptions): ElectronCapabilities {
   if (!options.appBinaryPath && !options.appEntryPoint) {
     throw new Error('Either appBinaryPath or appEntryPoint must be provided');
   }
 
-  const capability: ElectronStandaloneCapability = {
+  const capability: ElectronCapabilities = {
     browserName: 'electron',
     'wdio:electronServiceOptions': { ...options },
   };
