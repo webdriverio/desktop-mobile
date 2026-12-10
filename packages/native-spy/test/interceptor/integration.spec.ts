@@ -361,11 +361,14 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
   });
 
-  it('should copy a function argument as null', () => {
+  it('should copy a function argument as null, and a function result as undefined', () => {
     const { win, mock } = setup();
+    mock.mockReturnValueOnce(() => 1);
     mock(() => 1);
 
-    expect(read(win).calls).toStrictEqual([[null]]);
+    const data = read(win);
+    expect(data.calls).toStrictEqual([[null]]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
   });
 
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {
