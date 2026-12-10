@@ -76,11 +76,13 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     executionError = new Error(message);
   }
 
-  await syncMockStatus(browser, args);
-
   if (executionError) {
+    // The script's error explains the failure better; a failed read throws again at the next sync
+    await syncMockStatus(browser, args).catch((error) => log.warn('Mock update failed after the script threw:', error));
     throw executionError;
   }
+
+  await syncMockStatus(browser, args);
 
   return result.result.value as ReturnValue;
 }

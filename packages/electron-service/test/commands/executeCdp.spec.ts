@@ -383,6 +383,30 @@ describe('execute Command', () => {
       vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
     }
   });
+
+  it("should throw the script's error, not a mock update's, when both fail", async () => {
+    const failingUpdate = vi.fn().mockRejectedValue(new Error('Native read failed for mock "electron.app.getName"'));
+    const healthyUpdate = vi.fn();
+    vi.mocked(mockStore.getMocks).mockReturnValue([
+      ['electron.app.getName', { update: failingUpdate } as unknown as ElectronFunctionMock],
+      ['electron.app.getPath', { update: healthyUpdate } as unknown as ElectronFunctionMock],
+    ]);
+    vi.mocked(client.send).mockResolvedValueOnce({
+      result: {},
+      exceptionDetails: { text: 'Uncaught', exception: { description: 'TypeError: x is undefined' } },
+    } as never);
+
+    try {
+      await expect(execute(globalThis.browser, client, () => 1)).rejects.toMatchObject({
+        message: 'TypeError: x is undefined',
+      });
+    } finally {
+      vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
+    }
+
+    expect(failingUpdate).toHaveBeenCalledOnce();
+    expect(healthyUpdate).toHaveBeenCalledOnce();
+  });
 });
 
 describe('parsed function cache', () => {
