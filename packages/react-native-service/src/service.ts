@@ -1,6 +1,6 @@
 import { triggerDeeplink } from '@wdio/native-mobile-core';
 import type { ReactNativeServiceAPI } from '@wdio/native-types';
-import { createLogger, errorMessage } from '@wdio/native-utils';
+import { createLogger } from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -199,31 +199,14 @@ export default class ReactNativeWorkerService {
       return;
     }
     const store = this.mockStore;
-    // resetMocks already clears call history (mockReset → mockClear), so a separate clear
-    // pass is only needed when it targets mocks reset won't touch — i.e. a different prefix.
-    const clearRedundant = this.options.resetMocks && this.options.clearMocksPrefix === this.options.resetMocksPrefix;
-    // Run every configured op so one failure can't skip the others, then report them together.
-    const failures: unknown[] = [];
-    const attempt = async (op: () => Promise<void>) => {
-      try {
-        await op();
-      } catch (error) {
-        failures.push(error);
-      }
-    };
-    if (this.options.clearMocks && !clearRedundant) {
-      await attempt(() => clearAllMocks(store, this.options.clearMocksPrefix));
-    }
-    if (this.options.resetMocks) {
-      await attempt(() => resetAllMocks(store, this.options.resetMocksPrefix));
-    }
-    if (this.options.restoreMocks) {
-      await attempt(() => restoreAllMocks(store, this.options.restoreMocksPrefix));
-    }
-    if (failures.length > 0) {
-      throw failures.length === 1
-        ? failures[0]
-        : new AggregateError(failures, failures.map((error) => errorMessage(error)).join('; '));
+    const { clearMocks, resetMocks, restoreMocks } = this.options;
+    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
+    if (restoreMocks) {
+      await restoreAllMocks(store);
+    } else if (resetMocks) {
+      await resetAllMocks(store);
+    } else if (clearMocks) {
+      await clearAllMocks(store);
     }
   }
 

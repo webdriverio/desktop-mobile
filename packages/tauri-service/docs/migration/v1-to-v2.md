@@ -197,6 +197,24 @@ A launcher failure, such as an app binary that isn't found or a driver that does
 
 ### Mocking
 
+#### The `*MocksPrefix` options are removed
+
+`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a prefix in a `beforeEach` hook:
+
+**Before (v1):**
+
+```ts
+services: [['@wdio/tauri-service', { restoreMocks: true, restoreMocksPrefix: 'read' }]],
+```
+
+**After (v2):**
+
+```ts
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read');
+});
+```
+
 #### Mocks see the commands the app invokes
 
 In native mode, a mock now also applies to the commands the app invokes itself, through `@tauri-apps/api`'s `invoke()`, `window.__TAURI__.core.invoke` or `emit()`. Those calls used to reach Rust.

@@ -512,13 +512,13 @@ describe('browser mode — multiremote mocks', () => {
     expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
   });
 
-  it("should pass an instance's own prefix to the in-app bulk call", async () => {
-    const service = await setUp({ restoreMocks: true }, { browserB: { restoreMocksPrefix: 'gr' } });
+  it("should pass the prefix to the instance's in-app bulk call", async () => {
+    await setUp();
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await tauriOf('browserB').restoreAllMocks('gr');
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
+    expect(instance('browserA').execute).not.toHaveBeenCalled();
     expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), 'gr');
   });
 

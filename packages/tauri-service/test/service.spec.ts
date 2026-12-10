@@ -1471,10 +1471,7 @@ describe('TauriWorkerService', () => {
     const ranOps = () =>
       vi
         .mocked(runOnMockTargets)
-        .mock.calls.map(([commandName, targets]) => [
-          commandName,
-          targets.map(({ name, prefix }) => ({ name, prefix })),
-        ]);
+        .mock.calls.map(([commandName, targets]) => [commandName, targets.map(({ name }) => name)]);
 
     it.each([
       { option: 'clearMocks', commandName: 'clearAllMocks' },
@@ -1487,7 +1484,7 @@ describe('TauriWorkerService', () => {
 
       await service.beforeTest({}, {});
 
-      expect(ranOps()).toEqual([[commandName, [{ name: undefined, prefix: undefined }]]]);
+      expect(ranOps()).toEqual([[commandName, [undefined]]]);
       expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toEqual({
         owner: mockBrowser,
         app: mockBrowser,
@@ -1538,25 +1535,13 @@ describe('TauriWorkerService', () => {
       expect(runOnMockTargets).toHaveBeenCalledTimes(3);
     });
 
-    it('should pass clearMocksPrefix to clearAllMocks', async () => {
-      const service = new TauriWorkerService(
-        { clearMocks: true, clearMocksPrefix: 'plugin:' },
-        { 'wdio:tauriServiceOptions': {} },
-      );
-      (service as any).browser = createMockBrowser();
-
-      await service.beforeTest({}, {});
-
-      expect(ranOps()).toEqual([['clearAllMocks', [{ name: undefined, prefix: 'plugin:' }]]]);
-    });
-
     it('should read the options from wdio:tauriServiceOptions', async () => {
       const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': { restoreMocks: true } });
       (service as any).browser = createMockBrowser();
 
       await service.beforeTest({}, {});
 
-      expect(ranOps()).toEqual([['restoreAllMocks', [{ name: undefined, prefix: undefined }]]]);
+      expect(ranOps()).toEqual([['restoreAllMocks', [undefined]]]);
     });
 
     describe('in multiremote', () => {
@@ -1577,20 +1562,11 @@ describe('TauriWorkerService', () => {
       }
 
       it("should run the service's options on every instance and the root", async () => {
-        const { service } = setUp({ restoreMocks: true, restoreMocksPrefix: 'fs' });
+        const { service } = setUp({ restoreMocks: true });
 
         await service.beforeTest({}, {});
 
-        expect(ranOps()).toEqual([
-          [
-            'restoreAllMocks',
-            [
-              { name: 'browserA', prefix: 'fs' },
-              { name: 'browserB', prefix: 'fs' },
-              { name: 'the multiremote root', prefix: 'fs' },
-            ],
-          ],
-        ]);
+        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA', 'browserB', 'the multiremote root']]]);
       });
 
       it("should apply an instance's own option to that instance only", async () => {
@@ -1598,7 +1574,7 @@ describe('TauriWorkerService', () => {
 
         await service.beforeTest({}, {});
 
-        expect(ranOps()).toEqual([['restoreAllMocks', [{ name: 'browserA', prefix: undefined }]]]);
+        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA']]]);
         expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toEqual({
           owner: fakes.browserA,
           app: fakes.browserA,
@@ -1610,35 +1586,7 @@ describe('TauriWorkerService', () => {
 
         await service.beforeTest({}, {});
 
-        expect(ranOps()).toEqual([
-          [
-            'resetAllMocks',
-            [
-              { name: 'browserA', prefix: undefined },
-              { name: 'the multiremote root', prefix: undefined },
-            ],
-          ],
-        ]);
-      });
-
-      it("should use an instance's own prefix, and the service's where the instance sets none", async () => {
-        const { service } = setUp(
-          { clearMocks: true, clearMocksPrefix: 'fs' },
-          { browserA: { clearMocksPrefix: 'net' }, browserB: { clearMocks: true } },
-        );
-
-        await service.beforeTest({}, {});
-
-        expect(ranOps()).toEqual([
-          [
-            'clearAllMocks',
-            [
-              { name: 'browserA', prefix: 'net' },
-              { name: 'browserB', prefix: 'fs' },
-              { name: 'the multiremote root', prefix: 'fs' },
-            ],
-          ],
-        ]);
+        expect(ranOps()).toEqual([['resetAllMocks', ['browserA', 'the multiremote root']]]);
       });
     });
   });

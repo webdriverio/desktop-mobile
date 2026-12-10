@@ -23,9 +23,9 @@ const log = createLogger('dioxus-service', 'service');
 const interceptor = createIpcInterceptor('dioxus');
 
 const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks', 'mockRestore'],
+  ['clearMocks', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
 export default class DioxusWorkerService {
@@ -119,11 +119,8 @@ export default class DioxusWorkerService {
     const targets = await getMockOwners(this.browser, this.capabilities);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, prefixOption, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.flatMap((target) => {
-        const options = this.instanceOptions(target.caps);
-        return options[option] ? [{ ...target, prefix: options[prefixOption] }] : [];
-      });
+    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
+      const enabled = targets.filter((target) => this.instanceOptions(target.caps)[option]);
       if (enabled.length === 0) {
         continue;
       }

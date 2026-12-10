@@ -127,17 +127,14 @@ interface FlutterServiceOptions {
   // Log capture: the device's logcat or syslog
   captureBackendLogs?: boolean;
 
-  // Clear, reset or restore every mock before each test, or only those under a prefix
+  // Clear, reset or restore every mock before each test
   clearMocks?: boolean;
   resetMocks?: boolean;
   restoreMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocksPrefix?: string;
-  restoreMocksPrefix?: string;
 }
 ```
 
-A prefix covers the target and everything under it: `'Foo'` matches `Foo` and `Foo.Bar`, but not `Foo2`.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.flutter.clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead.
 
 These don't work as described yet:
 
@@ -190,7 +187,7 @@ expect(track.mock.calls).toHaveLength(1);
 
 ### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock on `browser.flutter`, or only those under `prefix`. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.flutter`, or only those under `prefix`. A prefix covers the target and everything under it: `'Foo'` matches `Foo` and `Foo.Bar`, but not `Foo2`. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
 
 ### `browser.flutter.triggerDeeplink(url)`
 
