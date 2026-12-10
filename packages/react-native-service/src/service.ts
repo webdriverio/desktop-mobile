@@ -200,7 +200,7 @@ export default class ReactNativeWorkerService {
     }
     const store = this.mockStore;
     const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // A restore also resets, and a reset also clears, so run only the broadest pass.
+    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
     if (restoreMocks) {
       await restoreAllMocks(store);
     } else if (resetMocks) {
