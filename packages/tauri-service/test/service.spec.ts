@@ -73,7 +73,7 @@ import { waitUntilWindowAvailable } from '@wdio/native-utils';
 import { execute as executeCommand, executeWithElementRefs } from '../src/commands/execute.js';
 import { restoreAllMocks, runOnMockTargets } from '../src/commands/mock.js';
 import { triggerDeeplink } from '../src/commands/triggerDeeplink.js';
-import { createMock as createTauriMock } from '../src/mock.js';
+import { createMock as createTauriMock, type MockBatchHooks, setMockBatchHooks } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import TauriWorkerService from '../src/service.js';
 import type { TauriCapabilities, TauriServiceOptions } from '../src/types.js';
@@ -104,6 +104,17 @@ function createMockBrowser(overrides: Record<string, unknown> = {}): WebdriverIO
     capabilities: {},
     ...overrides,
   } as unknown as WebdriverIO.Browser;
+}
+
+function batchMock(
+  browser: WebdriverIO.Browser,
+  accessor: MockBatchHooks['accessor'],
+  applyCalls: MockBatchHooks['applyCalls'],
+  mock: Partial<TauriMock['mock']> = { calls: [], results: [], invocationCallOrder: [] },
+): TauriMock {
+  const batchable = { mock } as unknown as TauriMock;
+  setMockBatchHooks(batchable, { browser, accessor, applyCalls });
+  return batchable;
 }
 
 describe('TauriWorkerService', () => {
@@ -886,25 +897,17 @@ describe('TauriWorkerService', () => {
       const applyMainA = vi.fn();
       const applyMainB = vi.fn();
       const applyPopup = vi.fn();
-      const mockMainA = {
-        __accessor: { kind: 'native', command: 'cmd_a', windowLabel: 'main' },
-        __applyCalls: applyMainA,
-        mock: { calls: [], results: [], invocationCallOrder: [] },
-      };
-      const mockMainB = {
-        __accessor: { kind: 'native', command: 'cmd_b', windowLabel: 'main' },
-        __applyCalls: applyMainB,
-        mock: { calls: [], results: [], invocationCallOrder: [] },
-      };
-      const mockPopup = {
-        __accessor: { kind: 'native', command: 'cmd_popup', windowLabel: 'popup' },
-        __applyCalls: applyPopup,
-        mock: { calls: [], results: [], invocationCallOrder: [] },
-      };
+      const mockMainA = batchMock(mockBrowser, { kind: 'native', command: 'cmd_a', windowLabel: 'main' }, applyMainA);
+      const mockMainB = batchMock(mockBrowser, { kind: 'native', command: 'cmd_b', windowLabel: 'main' }, applyMainB);
+      const mockPopup = batchMock(
+        mockBrowser,
+        { kind: 'native', command: 'cmd_popup', windowLabel: 'popup' },
+        applyPopup,
+      );
       vi.mocked(mockStore.getMocks).mockReturnValueOnce([
-        ['tauri.cmd_a', mockMainA as unknown as TauriMock],
-        ['tauri.cmd_popup', mockPopup as unknown as TauriMock],
-        ['tauri.cmd_b', mockMainB as unknown as TauriMock],
+        ['tauri.cmd_a', mockMainA],
+        ['tauri.cmd_popup', mockPopup],
+        ['tauri.cmd_b', mockMainB],
       ]);
       vi.mocked(executeCommand)
         .mockResolvedValueOnce({
@@ -952,20 +955,8 @@ describe('TauriWorkerService', () => {
           return {};
         });
         vi.mocked(mockStore.getMocks).mockReturnValueOnce([
-          [
-            'tauri.a',
-            {
-              __accessor: { kind: 'native', command: 'a', windowLabel: 'main' },
-              __applyCalls: vi.fn(),
-            } as unknown as TauriMock,
-          ],
-          [
-            'tauri.b',
-            {
-              __accessor: { kind: 'native', command: 'b', windowLabel: 'popup' },
-              __applyCalls: vi.fn(),
-            } as unknown as TauriMock,
-          ],
+          ['tauri.a', batchMock(localBrowser, { kind: 'native', command: 'a', windowLabel: 'main' }, vi.fn())],
+          ['tauri.b', batchMock(localBrowser, { kind: 'native', command: 'b', windowLabel: 'popup' }, vi.fn())],
         ]);
         vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
@@ -1006,19 +997,19 @@ describe('TauriWorkerService', () => {
       vi.mocked(mockStore.getMocks).mockReturnValueOnce([
         [
           'tauri.cmd_a',
-          {
-            __accessor: { kind: 'browser', command: 'cmd_a' },
-            __applyCalls: applyA,
-            mock: { calls: [['old']], results: [], invocationCallOrder: [4] },
-          } as unknown as TauriMock,
+          batchMock(bmBrowser, { kind: 'browser', command: 'cmd_a' }, applyA, {
+            calls: [['old']],
+            results: [],
+            invocationCallOrder: [4],
+          }),
         ],
         [
           'tauri.cmd_b',
-          {
-            __accessor: { kind: 'browser', command: 'cmd_b' },
-            __applyCalls: applyB,
-            mock: { calls: [['b0']], results: [], invocationCallOrder: [5] },
-          } as unknown as TauriMock,
+          batchMock(bmBrowser, { kind: 'browser', command: 'cmd_b' }, applyB, {
+            calls: [['b0']],
+            results: [],
+            invocationCallOrder: [5],
+          }),
         ],
       ]);
 
@@ -1084,17 +1075,11 @@ describe('TauriWorkerService', () => {
       vi.mocked(mockStore.getMocks).mockReturnValueOnce([
         [
           'tauri.broken',
-          {
-            __accessor: { kind: 'native', command: 'broken', windowLabel: 'main' },
-            __applyCalls: applyBroken,
-          } as unknown as TauriMock,
+          batchMock(mockBrowser, { kind: 'native', command: 'broken', windowLabel: 'main' }, applyBroken),
         ],
         [
           'tauri.healthy',
-          {
-            __accessor: { kind: 'native', command: 'healthy', windowLabel: 'main' },
-            __applyCalls: applyHealthy,
-          } as unknown as TauriMock,
+          batchMock(mockBrowser, { kind: 'native', command: 'healthy', windowLabel: 'main' }, applyHealthy),
         ],
       ]);
       vi.mocked(executeCommand).mockResolvedValue({
@@ -1119,20 +1104,8 @@ describe('TauriWorkerService', () => {
     it('should retry a failed window batch once and surface AggregateError listing all mock IDs on persistent failure', async () => {
       vi.mocked(executeCommand).mockClear();
       vi.mocked(mockStore.getMocks).mockReturnValueOnce([
-        [
-          'tauri.cmd_a',
-          {
-            __accessor: { kind: 'native', command: 'cmd_a', windowLabel: 'main' },
-            __applyCalls: vi.fn(),
-          } as unknown as TauriMock,
-        ],
-        [
-          'tauri.cmd_b',
-          {
-            __accessor: { kind: 'native', command: 'cmd_b', windowLabel: 'main' },
-            __applyCalls: vi.fn(),
-          } as unknown as TauriMock,
-        ],
+        ['tauri.cmd_a', batchMock(mockBrowser, { kind: 'native', command: 'cmd_a', windowLabel: 'main' }, vi.fn())],
+        ['tauri.cmd_b', batchMock(mockBrowser, { kind: 'native', command: 'cmd_b', windowLabel: 'main' }, vi.fn())],
       ]);
       vi.mocked(executeCommand).mockRejectedValue(new Error('Direct eval HTTP error: 500 Internal Server Error'));
       vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);

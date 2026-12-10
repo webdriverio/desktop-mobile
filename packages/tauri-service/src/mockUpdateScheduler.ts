@@ -1,8 +1,14 @@
 import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
-import type { TauriExecuteOptions, TauriMock, TauriMockApplyData, TauriMockReadAccessor } from '@wdio/native-types';
+import type { TauriExecuteOptions, TauriMock } from '@wdio/native-types';
 import { createLogger, isMultiremote } from '@wdio/native-utils';
 import { execute } from './commands/execute.js';
-import { getMockOwnerBrowser, isWindowNotFoundError, markMockWindowClosed, runInterceptorScript } from './mock.js';
+import {
+  getMockBatchHooks,
+  isWindowNotFoundError,
+  type MockBatchHooks,
+  markMockWindowClosed,
+  runInterceptorScript,
+} from './mock.js';
 import mockStore from './mockStore.js';
 
 const log = createLogger('tauri-service', 'service');
@@ -76,7 +82,7 @@ class MockUpdateScheduler {
     }
 
     const lanesByApp = new Map<WebdriverIO.Browser | undefined, UpdateLane[]>();
-    for (const lane of buildUpdateLanes(this.#browser, mocks)) {
+    for (const lane of buildUpdateLanes(mocks)) {
       const app = lane.browser && !isMultiremote(lane.browser) ? lane.browser : undefined;
       lanesByApp.set(app, [...(lanesByApp.get(app) ?? []), lane]);
     }
@@ -97,8 +103,8 @@ class MockUpdateScheduler {
 interface BatchMockEntry {
   mockId: string;
   mock: TauriMock;
-  accessor: TauriMockReadAccessor;
-  applyCalls: (data: TauriMockApplyData) => void;
+  accessor: MockBatchHooks['accessor'];
+  applyCalls: MockBatchHooks['applyCalls'];
 }
 
 interface WindowBatchLane {
@@ -204,15 +210,14 @@ async function runBatchLane(lane: WindowBatchLane): Promise<void> {
   }
 }
 
-function buildUpdateLanes(rootBrowser: WebdriverIO.Browser, mocks: Array<[string, TauriMock]>): UpdateLane[] {
+function buildUpdateLanes(mocks: Array<[string, TauriMock]>): UpdateLane[] {
   const groupsByBrowser = new Map<WebdriverIO.Browser, Map<string, WindowBatchLane>>();
   const lanes: UpdateLane[] = [];
 
   for (const [mockId, mockInstance] of mocks) {
-    const accessor = mockInstance.__accessor;
-    const applyCalls = mockInstance.__applyCalls;
-    if (accessor && typeof applyCalls === 'function') {
-      const targetBrowser = getMockOwnerBrowser(mockInstance) ?? rootBrowser;
+    const hooks = getMockBatchHooks(mockInstance);
+    if (hooks) {
+      const { accessor, applyCalls, browser: targetBrowser } = hooks;
       const windowLabel = accessor.kind === 'native' ? accessor.windowLabel : undefined;
       let groupKey: string;
       if (accessor.kind === 'browser') {

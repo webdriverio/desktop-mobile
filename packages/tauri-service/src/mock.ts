@@ -1,13 +1,6 @@
 import { type MockMetadata, fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
-import type {
-  AbstractFn,
-  TauriAPIs,
-  TauriExecuteOptions,
-  TauriMock,
-  TauriMockApplyData,
-  TauriMockReadAccessor,
-} from '@wdio/native-types';
+import type { AbstractFn, TauriAPIs, TauriExecuteOptions, TauriMock } from '@wdio/native-types';
 import { createLogger, runThenSync } from '@wdio/native-utils';
 import { execute as tauriExecute } from './commands/execute.js';
 import mockStore from './mockStore.js';
@@ -17,15 +10,35 @@ const interceptor = createIpcInterceptor('tauri');
 const WINDOW_CLOSED = Symbol('window closed');
 const nativeRegistrations = new WeakMap<TauriMock, () => Promise<void>>();
 
-interface MockBatchHooks {
+export type MockReadAccessor =
+  | { kind: 'native'; command: string; windowLabel?: string }
+  | { kind: 'browser'; command: string };
+
+export interface MockApplyData {
+  calls: unknown[][];
+  results?: Array<{ type: string; value: unknown }>;
+  invocationCallOrder?: number[];
+  start?: number;
+  unchanged?: boolean;
+  reset?: boolean;
+}
+
+export interface MockBatchHooks {
   browser: WebdriverIO.Browser;
+  accessor: MockReadAccessor;
+  applyCalls: (data: MockApplyData) => void;
   markWindowClosed?: () => void;
 }
 
+// Kept off the mock object so the scheduler's hooks stay out of the public mock type
 const mockBatchHooks = new WeakMap<TauriMock, MockBatchHooks>();
 
-export function getMockOwnerBrowser(mock: TauriMock): WebdriverIO.Browser | undefined {
-  return mockBatchHooks.get(mock)?.browser;
+export function getMockBatchHooks(mock: TauriMock): MockBatchHooks | undefined {
+  return mockBatchHooks.get(mock);
+}
+
+export function setMockBatchHooks(mock: TauriMock, hooks: MockBatchHooks): void {
+  mockBatchHooks.set(mock, hooks);
 }
 
 export function isWindowNotFoundError(error: unknown, windowLabel: string | undefined): boolean {
@@ -41,7 +54,7 @@ export function markMockWindowClosed(mock: TauriMock, fallbackBrowser: Webdriver
   mockStore.deleteMock(fallbackBrowser, mockId);
 }
 
-function appendCallEntries(originalMock: MockMetadata, syncData: TauriMockApplyData, fromIndex: number): void {
+function appendCallEntries(originalMock: MockMetadata, syncData: MockApplyData, fromIndex: number): void {
   for (let i = fromIndex; i < syncData.calls.length; i++) {
     originalMock.calls.push(syncData.calls[i]);
     originalMock.results.push(
@@ -51,12 +64,7 @@ function appendCallEntries(originalMock: MockMetadata, syncData: TauriMockApplyD
   }
 }
 
-function applyCallData(
-  originalMock: MockMetadata,
-  command: string,
-  modeLabel: string,
-  syncData: TauriMockApplyData,
-): void {
+function applyCallData(originalMock: MockMetadata, command: string, modeLabel: string, syncData: MockApplyData): void {
   if (syncData.unchanged) {
     return;
   }
@@ -189,10 +197,7 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     }
   };
 
-  const applyCalls = (data: TauriMockApplyData) => applyCallData(originalMock, command, 'mock.update', data);
-
-  mock.__accessor = { kind: 'native', command, windowLabel } satisfies TauriMockReadAccessor;
-  mock.__applyCalls = applyCalls;
+  const applyCalls = (data: MockApplyData) => applyCallData(originalMock, command, 'mock.update', data);
 
   mock.update = async () => {
     const raw = await executeUnlessWindowClosed<unknown>(interceptor.buildCallDataReadScript(command));
@@ -321,9 +326,12 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   wrapperMock.update = mock.update.bind(mock);
 
   wrapperMock.__isTauriMock = true;
-  wrapperMock.__accessor = mock.__accessor;
-  wrapperMock.__applyCalls = applyCalls;
-  mockBatchHooks.set(wrapperMock, { browser: browserToUse, markWindowClosed: handleWindowClosed });
+  mockBatchHooks.set(wrapperMock, {
+    browser: browserToUse,
+    accessor: { kind: 'native', command, windowLabel },
+    applyCalls,
+    markWindowClosed: handleWindowClosed,
+  });
 
   nativeRegistrations.set(wrapperMock, async () => {
     if (!windowLabel) {
@@ -354,12 +362,9 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
 
   await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
 
-  const applyCalls = (data: TauriMockApplyData) =>
-    applyCallData(originalMock, command, 'browser-mode mock.update', data);
+  const applyCalls = (data: MockApplyData) => applyCallData(originalMock, command, 'browser-mode mock.update', data);
 
-  mock.__accessor = { kind: 'browser', command } satisfies TauriMockReadAccessor;
-  mock.__applyCalls = applyCalls;
-  mockBatchHooks.set(mock, { browser });
+  mockBatchHooks.set(mock, { browser, accessor: { kind: 'browser', command }, applyCalls });
 
   mock.update = async () => {
     const raw = await runInterceptorScript<unknown>(browser, interceptor.buildCallDataReadScript(command));
