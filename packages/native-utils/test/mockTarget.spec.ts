@@ -10,6 +10,8 @@ describe('targetPattern', () => {
     ['dialog', 'dialogs', false],
     ['net', 'netLog', false],
     ['dialog.show', 'dialog.showOpenDialog', false],
+    ['api.', 'api.fetch', false],
+    ['api.', 'api.', true],
     ['read', 'read_file', false],
     ['dialog.show*', 'dialog.showOpenDialog', true],
     ['dialog.show*', 'dialog.show', true],
