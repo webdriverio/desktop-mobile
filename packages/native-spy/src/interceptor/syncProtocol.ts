@@ -64,7 +64,7 @@ export function parseCallData(raw: unknown): MockCallData {
   };
 }
 
-/** Restore markers across every mock slice returned by `buildBatchCallDataReadScript`. */
+/** Restore the `undefined` and `Error` markers in each mock's slice of a batch read. */
 export function parseBatchCallData(raw: unknown): Record<string, BatchCallDataSlice> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {};

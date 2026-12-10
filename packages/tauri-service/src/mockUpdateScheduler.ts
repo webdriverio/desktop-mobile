@@ -18,16 +18,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// One scheduler per browser session — keyed weakly so GC can claim finished sessions.
 const mockUpdateSchedulers = new WeakMap<WebdriverIO.Browser, MockUpdateScheduler>();
 
-/**
- * Coalesces mock-update round-trips so N concurrent DOM interactions run <= 2 batches instead of N, each
- * reading every mock in a window in one eval. An app's lanes run one at a time on every runner platform,
- * because the app may be on Windows when the runner isn't, and its windows share one WebView2 process.
- * Separate apps, as in multiremote, run in parallel. Each lane is retried once (after 50 ms) before failing:
- * swallowing a failed read would leave mock.calls empty, which is harder to diagnose than an AggregateError.
- */
+// Callers that arrive while a batch runs share the next one. An app's lanes run one at a time whatever the runner's
+// platform, as the app may be on Windows, where its windows share one WebView2 process. A failed read throws rather
+// than leave mock.calls empty, which is harder to diagnose.
 class MockUpdateScheduler {
   #browser: WebdriverIO.Browser;
   #running: Promise<void> | undefined;
@@ -49,9 +44,7 @@ class MockUpdateScheduler {
     return this.#queued;
   }
 
-  // Atomically promotes the queued batch into the running slot once the current
-  // batch settles (resolved or rejected), preventing a third concurrent batch
-  // from racing between the two.
+  // The queued batch takes the running slot in the same callback that frees it, so no third batch can start between.
   #wrapRun(run: Promise<void>): Promise<void> {
     let wrapped!: Promise<void>;
     wrapped = run.finally(() => {
@@ -61,10 +54,7 @@ class MockUpdateScheduler {
       if (this.#queued) {
         const promoted = this.#queued;
         this.#queued = undefined;
-        // The queued batch's callers hold `promoted` and observe its rejection there.
-        // This wrapper is held only by #running and is never awaited externally, so
-        // swallow its rejection — otherwise a failing queued batch surfaces as an
-        // unhandled rejection (a worker crash under Node's default throw policy).
+        // Nothing awaits this wrapper, so catch it to avoid an unhandled rejection; callers see the error on `promoted`.
         const nextRunning = this.#wrapRun(promoted);
         nextRunning.catch(() => undefined);
         this.#running = nextRunning;
@@ -88,8 +78,8 @@ class MockUpdateScheduler {
     }
     const appLanes = [...lanesByApp].filter(([app]) => app !== undefined).map(([, lanes]) => lanes);
     const errors = (await Promise.all(appLanes.map(runLanesInTurn))).flat();
-    // A mock that doesn't say which app it's in, or one made on the multiremote root, whose reads reach every
-    // instance's app, runs after the others, so it can't overlap them.
+    // A multiremote root's mocks read from every instance's app, and a mock without batch hooks could be in any of
+    // them, so these run after the apps' lanes.
     errors.push(...(await runLanesInTurn(lanesByApp.get(undefined) ?? [])));
     if (errors.length > 0) {
       throw new AggregateError(
@@ -116,7 +106,7 @@ interface WindowBatchLane {
 
 interface UpdateLane {
   label: string;
-  // Undefined for a mock that doesn't say which app it's in
+  // Undefined for a mock without batch hooks
   browser?: WebdriverIO.Browser;
   run: () => Promise<void>;
 }

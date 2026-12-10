@@ -72,6 +72,7 @@ function applyCallData(originalMock: MockMetadata, command: string, modeLabel: s
   const existingCount = originalMock.calls.length;
 
   if (syncData.start !== undefined && syncData.start > 0) {
+    // The outer mock was emptied after this read was built, so the slice no longer lines up with it
     if (syncData.start > existingCount) {
       return;
     }
@@ -92,9 +93,7 @@ function applyCallData(originalMock: MockMetadata, command: string, modeLabel: s
     originalMock.invocationCallOrder.length = 0;
     appendCallEntries(originalMock, syncData, 0);
   } else if (existingCount < syncData.calls.length) {
-    // Load-bearing for diagnosing mock-sync races: shows inner/outer call counts
-    // at the moment update() mutates state, so empty-mock.calls assertions can be
-    // traced back to a specific sync.
+    // Keep this log: its inner/outer counts trace an empty mock.calls back to the sync that caused it
     log.debug(
       `[${command}] ${modeLabel}: applying ${syncData.calls.length - existingCount} new calls (inner=${syncData.calls.length}, outer=${existingCount})`,
     );

@@ -48,6 +48,8 @@ export function buildSingleCallDataReadScript(paramName: string, mockName: strin
 }`;
 }
 
+// A target gives the outer mock's call count and last call order. While the inner mock still matches them, only
+// newer calls come back; otherwise the whole history does, marked `reset` when its count alone hides the reset.
 export function buildBatchCallDataReadScript(
   paramName: string,
   mocks: readonly (string | BatchCallDataTarget)[],
