@@ -539,7 +539,7 @@ Initialize the Tauri service in standalone mode. Use this when you want to manag
 
 **Parameters:**
 
-- `capabilities` (`TauriCapabilities`) - One capability, typically built with [`createTauriCapabilities()`](#createtauricapabilitiesoptions)
+- `capabilities` (`TauriCapabilities`) - The session's capabilities, typically built with [`createTauriCapabilities()`](#createtauricapabilitiesoptions)
 - `globalOptions?` (`TauriServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `tauriDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The capability's `'wdio:tauriServiceOptions'` take precedence over them, as in a WebdriverIO config.
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.

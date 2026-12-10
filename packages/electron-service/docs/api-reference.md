@@ -172,7 +172,7 @@ Starts a WebdriverIO session in standalone mode (without the WDIO test runner). 
 import { startWdioSession } from '@wdio/electron-service';
 
 startWdioSession(
-  capability: ElectronStandaloneCapability,
+  capabilities: ElectronStandaloneCapability,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser>
 ```
@@ -181,7 +181,7 @@ startWdioSession(
 
 | Parameter       | Type                                                      | Description                                                                                                                                                                                                   |
 | --------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities`  | `ElectronStandaloneCapability`                            | One capability, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                                           |
+| `capabilities`  | `ElectronStandaloneCapability`                            | The session's capabilities, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                               |
 | `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. The service-level options, such as `rootDir`, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The capability's `wdio:electronServiceOptions` take precedence. |
 
 `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
