@@ -106,9 +106,9 @@ Mocks a function in the webview's global scope, named by its dotted path, such a
 
 Calling `mock(target)` again returns the same mock, reset: its calls and its implementation are cleared. So set the implementation in `beforeEach`, after `mock()`, not in `beforeAll`. After a page reload, calling it again also puts the mock back in the page.
 
-### `browser.electrobun.clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
+### `browser.electrobun.clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock, or only those whose path starts with `prefix`: `'api'` covers `api.*`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
+Clear, reset or restore every mock, or only those of `target`. A target covers the path and everything under it: `'api'` covers `api.saveFile`, but not `api2.saveFile`. A `*` matches any characters: `'api.save*'` covers `api.saveFile` and `api.saveAs`. Every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
 ### `browser.electrobun.switchWindow(label)`, `browser.electrobun.listWindows()`
 
@@ -160,7 +160,7 @@ Set options on the service, or per capability in `wdio:electrobunServiceOptions`
 | `resetMocks`                 | `boolean`                                           | `false`    | Resets every mock before each test.                                                                                                                                                                                      |
 | `restoreMocks`               | `boolean`                                           | `false`    | Restores every mock before each test.                                                                                                                                                                                    |
 
-To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.electrobun.clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.electrobun.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead.
 
 In multiremote, each instance reads the `cdpConnection*` and mock options from its own `wdio:electrobunServiceOptions`. Give each instance its own capabilities object, such as `{ ...appCaps }`. The service writes each instance's debugging port into its capabilities, so instances that share an object would all connect to the same app, and it stops the run if they do.
 

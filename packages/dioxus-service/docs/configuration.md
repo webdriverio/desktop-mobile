@@ -247,11 +247,11 @@ If `true`, all mocks are restored to their original implementations before each 
 
 **Default:** `false`
 
-To limit one of these to some commands, call `browser.dioxus.clearAllMocks(commandPrefix)`, `resetAllMocks(commandPrefix)` or `restoreAllMocks(commandPrefix)` in a `beforeEach` hook instead. See the [API reference](./api-reference.md).
+To limit one of these to some commands, call `browser.dioxus.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
 ```typescript
 beforeEach(async () => {
-  await browser.dioxus.restoreAllMocks('clipboard');
+  await browser.dioxus.restoreAllMocks('read_*');
 });
 ```
 

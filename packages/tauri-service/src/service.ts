@@ -514,8 +514,8 @@ export default class TauriWorkerService {
         return result;
       },
 
-      clearAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return clearAllMocks.call({ browser }, commandPrefix);
+      clearAllMocks: async (target?: string): Promise<void> => {
+        return clearAllMocks.call({ browser }, target);
       },
 
       isMockFunction: ((commandOrFn: unknown) => {
@@ -529,12 +529,12 @@ export default class TauriWorkerService {
         return mock.call({ browser }, command);
       },
 
-      resetAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return resetAllMocks.call({ browser }, commandPrefix);
+      resetAllMocks: async (target?: string): Promise<void> => {
+        return resetAllMocks.call({ browser }, target);
       },
 
-      restoreAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return restoreAllMocks.call({ browser }, commandPrefix);
+      restoreAllMocks: async (target?: string): Promise<void> => {
+        return restoreAllMocks.call({ browser }, target);
       },
 
       triggerDeeplink: async (url: string): Promise<void> => {

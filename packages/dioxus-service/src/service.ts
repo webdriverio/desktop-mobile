@@ -165,9 +165,9 @@ export default class DioxusWorkerService {
       execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[1], ...args: A): Promise<Awaited<R>> =>
         execute<R, A>(browser, script, ...args),
       mock: (command: string) => mock(command, browser, this.browserMode),
-      clearAllMocks: (prefix?: string) => clearAllMocks(browser, prefix),
-      resetAllMocks: (prefix?: string) => resetAllMocks(browser, prefix),
-      restoreAllMocks: (prefix?: string) => restoreAllMocks(browser, prefix),
+      clearAllMocks: (target?: string) => clearAllMocks(browser, target),
+      resetAllMocks: (target?: string) => resetAllMocks(browser, target),
+      restoreAllMocks: (target?: string) => restoreAllMocks(browser, target),
       isMockFunction: ((commandOrFn: unknown) => {
         if (typeof commandOrFn === 'string') {
           return getMocksInScope(browser).some(([mockId]) => mockId === `dioxus.${commandOrFn}`);

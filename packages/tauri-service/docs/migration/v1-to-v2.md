@@ -197,9 +197,15 @@ A launcher failure, such as an app binary that isn't found or a driver that does
 
 ### Mocking
 
+#### The bulk mock methods take a target
+
+The optional argument of `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` is renamed from `commandPrefix` to `target`. In v1 it matched the start of each command name. Now it matches whole names, so add a `*` to match part of one: `'read'` no longer covers `read_file`, but `'read_*'` does.
+
+See [Targets](../api-reference.md#targets).
+
 #### The `*MocksPrefix` options are removed
 
-`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a prefix in a `beforeEach` hook:
+`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a [target](#the-bulk-mock-methods-take-a-target) in a `beforeEach` hook:
 
 **Before (v1):**
 
@@ -211,7 +217,7 @@ services: [['@wdio/tauri-service', { restoreMocks: true, restoreMocksPrefix: 're
 
 ```ts
 beforeEach(async () => {
-  await browser.tauri.restoreAllMocks('read');
+  await browser.tauri.restoreAllMocks('read_*');
 });
 ```
 

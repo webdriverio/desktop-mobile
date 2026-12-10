@@ -33,28 +33,33 @@ describe('clearAllMocks Command', () => {
     delete (globalThis as any).browser;
   });
 
-  it('should clear all mock functions when no prefix is provided', async () => {
+  it('should clear all mock functions when no target is given', async () => {
     await clearAllMocks();
     expect(mockedGetPlatformInfo.mockClear).toHaveBeenCalled();
     expect(mockedReadClipboard.mockClear).toHaveBeenCalled();
     expect(mockedWriteClipboard.mockClear).toHaveBeenCalled();
   });
 
-  it('should clear only mocks matching the command prefix', async () => {
-    await clearAllMocks('read');
+  it('should clear only the mocks a wildcard target matches', async () => {
+    await clearAllMocks('read_*');
     expect(mockedGetPlatformInfo.mockClear).not.toHaveBeenCalled();
     expect(mockedReadClipboard.mockClear).toHaveBeenCalled();
     expect(mockedWriteClipboard.mockClear).not.toHaveBeenCalled();
   });
 
-  it('should clear multiple mocks matching the prefix', async () => {
-    await clearAllMocks('write');
+  it('should clear the mock a whole command name matches', async () => {
+    await clearAllMocks('write_clipboard');
     expect(mockedGetPlatformInfo.mockClear).not.toHaveBeenCalled();
     expect(mockedReadClipboard.mockClear).not.toHaveBeenCalled();
     expect(mockedWriteClipboard.mockClear).toHaveBeenCalled();
   });
 
-  it('should handle prefix that matches no mocks', async () => {
+  it('should not match part of a command name without a wildcard', async () => {
+    await clearAllMocks('read');
+    expect(mockedReadClipboard.mockClear).not.toHaveBeenCalled();
+  });
+
+  it('should handle a target that matches no mocks', async () => {
     await clearAllMocks('nonexistent');
     expect(mockedGetPlatformInfo.mockClear).not.toHaveBeenCalled();
     expect(mockedReadClipboard.mockClear).not.toHaveBeenCalled();
@@ -72,7 +77,7 @@ describe('clearAllMocks Command', () => {
     expect(mockedWriteClipboard.mockClear).toHaveBeenCalled();
   });
 
-  it('should escape regex metacharacters in prefix so dot is literal', async () => {
+  it("should match a target's regex metacharacters literally", async () => {
     mockStore.clear();
     const mockedDotCommand = {
       getMockName: () => 'tauri.get_platform.info',
@@ -118,7 +123,7 @@ describe('clearAllMocks Command', () => {
         return mock;
       });
 
-      await clearAllMocks.call({ browser: root }, 'read');
+      await clearAllMocks.call({ browser: root }, 'read_*');
 
       for (const mock of mocks) {
         expect(mock.mockClear).toHaveBeenCalledOnce();

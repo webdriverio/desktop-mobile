@@ -18,6 +18,7 @@ export { getEnv, mergeEnv } from './env.js';
 export { errorMessage, severeServiceError } from './errors.js';
 export type { LogArea } from './log.js';
 export { type BulkMockOpOptions, type MockLifecycleOp, runBulkMockOp, runThenSync } from './mockLifecycle.js';
+export { targetMatcher, targetPattern } from './mockTarget.js';
 export { isMultiremote } from './multiremote.js';
 export { type NormalizedReadResult, readPackageUp, readPackageUpSync } from './package.js';
 export {
