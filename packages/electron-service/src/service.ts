@@ -144,9 +144,16 @@ class MockUpdateScheduler {
     // diagnose than an AggregateError surfaced at the call site. Empty native/browser lanes are
     // omitted — their batch helpers early-return, so including them only adds no-op scaffold.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
-      ...(native.length > 0 ? [{ label: 'native', run: () => batchUpdateNativeMocks(this.#browser, native) }] : []),
+      ...(native.length > 0
+        ? [{ label: laneLabel('native', native), run: () => batchUpdateNativeMocks(this.#browser, native) }]
+        : []),
       ...(browserMode.length > 0
-        ? [{ label: 'browser', run: () => batchUpdateBrowserModeMocks(this.#browser, browserMode) }]
+        ? [
+            {
+              label: laneLabel('browser', browserMode),
+              run: () => batchUpdateBrowserModeMocks(this.#browser, browserMode),
+            },
+          ]
         : []),
       ...legacy.map(([mockId, m]) => ({
         label: `legacy:${mockId}`,
@@ -182,6 +189,10 @@ class MockReadErrors extends Error {
   constructor(readonly errors: Error[]) {
     super(errors.map((error) => error.message).join('; '));
   }
+}
+
+function laneLabel(lane: string, entries: Array<[string, ElectronMock]>): string {
+  return `${lane} (${entries.map(([id]) => id).join(', ')})`;
 }
 
 function sleep(ms: number): Promise<void> {

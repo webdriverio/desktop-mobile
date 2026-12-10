@@ -626,7 +626,9 @@ describe('Electron Worker Service', () => {
 
       await expect(
         overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
-      ).rejects.toMatchObject({ message: `Mock updates failed: ${lane}: ${source} returned no call data` });
+      ).rejects.toMatchObject({
+        message: `Mock updates failed: ${lane} (electron.x): ${source} returned no call data`,
+      });
       expect(transport).toHaveBeenCalledTimes(2);
       expect(mockObj.__applyCalls).not.toHaveBeenCalled();
     });

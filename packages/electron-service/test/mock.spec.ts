@@ -357,6 +357,20 @@ describe('Mock API', () => {
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
       });
 
+      it('should copy a function argument as null, and a function result as undefined', async () => {
+        const mock = await createMock('app', 'getName');
+        const getName = { mock: { calls: [[() => 1]], results: [{ type: 'return', value: () => 1 }] } };
+        // CDP returns the result as JSON.
+        mockExecute.mockImplementation(async (fn, ...args) =>
+          JSON.parse(JSON.stringify(await fn({ app: { getName } }, ...args))),
+        );
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[null]]);
+        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: undefined }]);
+      });
+
       it("should not run the mock's implementation in the test process when syncing its calls", async () => {
         const mock = await createMock('dialog', 'showMessageBox');
         await mock.mockImplementation(() => {
