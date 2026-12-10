@@ -1,5 +1,27 @@
+const unsafeJsCharMap: Record<string, string> = {
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+};
+
+// JSON.stringify leaves U+2028, U+2029 and `</` raw, which can break out of a script
+export function escapeUnsafeJsChars(str: string): string {
+  return str
+    .replace(/[<>/]/g, (ch) => unsafeJsCharMap[ch])
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function scriptStringLiteral(value: string): string {
+  return escapeUnsafeJsChars(JSON.stringify(value));
+}
+
 export function mockLookupExpr(mockName: string): string {
-  return `window.__wdio_mocks__?.[${JSON.stringify(mockName)}]`;
+  return `window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]`;
+}
+
+export function buildRegistrationCheckScript(mockName: string): string {
+  return `() => typeof ${mockLookupExpr(mockName)} === 'function'`;
 }
 
 // JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore

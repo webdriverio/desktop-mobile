@@ -14,18 +14,20 @@ export function makeWebview(): Webview {
 
 // Mimics the embedded driver: awaits each script, returns its result through JSON,
 // and reports a throw as guest-js does (`name: message`).
+export function runInWebview(win: Webview): (script: string) => Promise<unknown> {
+  return async (script: string) => {
+    let result: unknown;
+    try {
+      result = await new Function('window', script)(win);
+    } catch (e) {
+      throw new Error(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+    }
+    return JSON.parse(JSON.stringify(result ?? null));
+  };
+}
+
 export function makeWebviewBrowser(win: Webview): WebdriverIO.Browser {
-  const browser = {
-    execute: vi.fn(async (script: string) => {
-      let result: unknown;
-      try {
-        result = await new Function('window', script)(win);
-      } catch (e) {
-        throw new Error(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
-      }
-      return JSON.parse(JSON.stringify(result ?? null));
-    }),
-  } as unknown as WebdriverIO.Browser;
+  const browser = { execute: vi.fn(runInWebview(win)) } as unknown as WebdriverIO.Browser;
   markAsEmbedded(browser);
   return browser;
 }

@@ -605,6 +605,17 @@ describe('Electron Mocking', () => {
           const appName = await browser.electron.execute((electron) => electron.app.getName());
           expect(appName).toBe(getExpectedAppName());
         });
+
+        it('should leave the original API in place when the mocks are reset afterwards', async () => {
+          const mockGetName = await browser.electron.mock('app', 'getName');
+          await mockGetName.mockReturnValue('mocked appName');
+
+          await browser.electron.restoreAllMocks();
+          await browser.electron.resetAllMocks();
+
+          const appName = await browser.electron.execute((electron) => electron.app.getName());
+          expect(appName).toBe(getExpectedAppName());
+        });
       });
 
       describe('getMockName', () => {

@@ -27,6 +27,58 @@ function evalScript(script: string, win: SyntheticWindow): unknown {
 describe('TauriAdapter integration (synthetic window)', () => {
   const interceptor = createIpcInterceptor('tauri');
 
+  describe('buildRegistrationCheckScript', () => {
+    it('should report whether the page holds the mock', () => {
+      const win = makeSyntheticWindow();
+      const check = interceptor.buildRegistrationCheckScript('my_cmd');
+      expect(evalScript(check, win)).toBe(false);
+
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      expect(evalScript(check, win)).toBe(true);
+    });
+
+    it('should report false when the page has no mocks at all', () => {
+      const win = makeSyntheticWindow() as Partial<SyntheticWindow>;
+      delete win.__wdio_mocks__;
+      expect(evalScript(interceptor.buildRegistrationCheckScript('my_cmd'), win as SyntheticWindow)).toBe(false);
+    });
+
+    it('should escape a name that could break out of a script', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const check = interceptor.buildRegistrationCheckScript(name);
+      expect(check).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      win.__wdio_mocks__[name] = fn();
+      expect(evalScript(check, win)).toBe(true);
+    });
+
+    it('should escape the name in the scripts that register and unregister the mock', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const register = interceptor.buildRegistrationScript(name);
+      const unregister = interceptor.buildUnregistrationScript(name);
+      expect(register).not.toMatch(/[\u2028\u2029<]/);
+      expect(unregister).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(register, win);
+      expect(win.__wdio_mocks__[name].getMockName()).toBe(`tauri.${name}`);
+      evalScript(unregister, win);
+      expect(win.__wdio_mocks__[name]).toBeUndefined();
+    });
+
+    it('should escape a setter value and still hand the page the exact value', () => {
+      const value = { text: 'a\u2028b\u2029c</script>', url: 'https://example.com/a' };
+      const setter = interceptor.buildInnerSetterScript('my_cmd', 'mockReturnValue', value);
+      expect(setter).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      evalScript(setter, win);
+      expect(win.__wdio_mocks__.my_cmd()).toEqual(value);
+    });
+  });
+
   describe('buildRegistrationScript', () => {
     it('should create a mock in __wdio_mocks__', () => {
       const win = makeSyntheticWindow();

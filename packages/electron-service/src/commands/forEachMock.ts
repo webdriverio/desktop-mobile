@@ -41,21 +41,32 @@ export async function runOnMockOwners(
   throw instanceFailuresError(commandName, failures);
 }
 
-export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, apiName?: string): Promise<void> {
-  await runBulkMockOp(mockStore.getMocks(owner), op, {
-    matches: (name) => !apiName || name.startsWith(`electron.${apiName}`),
-  });
+function targetMatcher(target: string): (name: string) => boolean {
+  const targetName = `electron.${target}`;
+  if (target.includes('*')) {
+    const pattern = new RegExp(`^${targetName.split('*').map(escapeRegExp).join('.*')}$`);
+    return (name) => pattern.test(name);
+  }
+  return (name) => name === targetName || name.startsWith(`${targetName}.`);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, target?: string): Promise<void> {
+  await runBulkMockOp(mockStore.getMocks(owner), op, { matches: target ? targetMatcher(target) : undefined });
 }
 
 export async function forEachMock(
   commandName: string,
   context: ElectronServiceContext | undefined,
   op: MockLifecycleOp,
-  apiName?: string,
+  target?: string,
 ): Promise<void> {
   const browser = context?.browser ?? globalThis.browser;
   if (!browser) {
     throw new Error(`${commandName} requires a valid browser context`);
   }
-  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, apiName));
+  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, target));
 }
