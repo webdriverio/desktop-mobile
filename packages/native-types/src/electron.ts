@@ -520,9 +520,8 @@ export type ElectronServiceCapabilities =
   | ElectronServiceRequestedMultiremoteCapabilities
   | ElectronServiceRequestedMultiremoteCapabilities[];
 
-export interface ElectronStandaloneCapability {
+export interface ElectronStandaloneCapability extends WebdriverIO.Capabilities {
   browserName: 'electron';
-  'goog:chromeOptions'?: { binary?: string; args?: string[] };
   'wdio:electronServiceOptions'?: ElectronServiceOptions;
 }
 

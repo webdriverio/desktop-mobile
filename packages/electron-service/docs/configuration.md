@@ -372,17 +372,15 @@ Example:
 ```ts
 import { startWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      captureRendererLogs: true,
-      logDir: './logs', // Logs written to ./logs/wdio-{timestamp}.log
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    captureRendererLogs: true,
+    logDir: './logs', // Logs written to ./logs/wdio-{timestamp}.log
   },
-]);
+});
 ```
 
 ## Log Capture

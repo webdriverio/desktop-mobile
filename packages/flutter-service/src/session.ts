@@ -17,14 +17,17 @@ export type { AppiumServerConnection };
 const session = createMobileSession<FlutterServiceGlobalOptions, FlutterCapabilities>({
   LauncherClass: FlutterLaunchService,
   WorkerClass: FlutterWorkerService,
+  capabilityKey: CUSTOM_CAPABILITY_NAME,
+  apiName: 'flutter',
   logNamespace: SERVICE_NAME,
   label: 'Flutter standalone',
 });
 
 /**
  * Create a Flutter standalone session. Drives launcher.onPrepare (capability mutation),
- * opens the Appium session, and installs `browser.flutter.*`. Appium itself is expected
- * to be running; `connection` overrides its address (defaults to `localhost:4723/`).
+ * opens the Appium session, and installs `browser.flutter.*`. The second argument takes the
+ * service's global options, `connectionRetryTimeout`, and the running Appium server's `hostname`,
+ * `port`, `path` and `protocol` (defaults to `localhost:4723/`).
  */
 export const init = session.init;
 

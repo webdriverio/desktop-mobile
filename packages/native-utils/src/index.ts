@@ -41,7 +41,7 @@ export {
   wrapStringScriptBody,
 } from './script-detect.js';
 export { selectExecutable, validateBinaryPaths } from './selectExecutable.js';
-export { standaloneRequestTimeout } from './standalone.js';
+export { standaloneRequestTimeout, standaloneServiceOptions } from './standalone.js';
 export {
   BENIGN_TEARDOWN_ERROR_PATTERNS,
   boundedOnComplete,

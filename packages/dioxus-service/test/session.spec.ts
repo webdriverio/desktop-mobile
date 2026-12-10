@@ -9,9 +9,14 @@ const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const launcherState = { isBrowserMode: false };
+const launcherConstructorMock = vi.fn();
+const serviceConstructorMock = vi.fn();
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
+    constructor(...args: unknown[]) {
+      launcherConstructorMock(...args);
+    }
     onPrepare = onPrepareMock;
     onComplete = onCompleteMock;
     get isBrowserMode() {
@@ -22,6 +27,9 @@ vi.mock('../src/launcher.js', () => ({
 
 vi.mock('../src/service.js', () => ({
   default: class {
+    constructor(...args: unknown[]) {
+      serviceConstructorMock(...args);
+    }
     before = serviceBeforeMock;
     after = serviceAfterMock;
     afterSession = serviceAfterSessionMock;
@@ -185,6 +193,22 @@ describe('session', () => {
       expect(remoteMock).toHaveBeenCalledTimes(1);
       expect(serviceBeforeMock).toHaveBeenCalledTimes(1);
       expect(browser).toBeDefined();
+    });
+
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
+      const caps = makeCaps();
+      caps['wdio:dioxusServiceOptions'] = { appBinaryPath: '/app/dioxus-app', windowLabel: 'settings' };
+
+      await init(caps, { windowLabel: 'main', dioxusDriverPort: 9600, driverProvider: 'embedded' });
+
+      const expected = {
+        appBinaryPath: '/app/dioxus-app',
+        windowLabel: 'settings',
+        dioxusDriverPort: 9600,
+        driverProvider: 'embedded',
+      };
+      expect(launcherConstructorMock).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
+      expect(serviceConstructorMock).toHaveBeenCalledWith(expected, expect.anything());
     });
 
     it('should open a native session when the capability options hold a devServer function', async () => {
