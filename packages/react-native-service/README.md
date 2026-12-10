@@ -118,7 +118,7 @@ interface ReactNativeServiceOptions {
 }
 ```
 
-To limit the mock options to some mocks, call `browser.reactNative.clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.reactNative.clearAllMocks(prefix)`, `resetAllMocks(prefix)` or `restoreAllMocks(prefix)` in a `beforeEach` hook instead.
 
 These don't work as described yet ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)):
 

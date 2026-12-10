@@ -6,7 +6,7 @@ import {
   triggerDeeplink,
 } from '@wdio/native-mobile-core';
 import type { FlutterServiceAPI } from '@wdio/native-types';
-import { createLogger, errorMessage } from '@wdio/native-utils';
+import { createLogger } from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -220,29 +220,13 @@ export default class FlutterWorkerService {
       return;
     }
     const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // Restore covers reset, and both cover clear, so skip a pass the next one would redo.
-    // Run every configured op so one failure can't skip the others, then report them together.
-    const failures: unknown[] = [];
-    const attempt = async (op: () => Promise<void>) => {
-      try {
-        await op();
-      } catch (error) {
-        failures.push(error);
-      }
-    };
-    if (clearMocks && !resetMocks && !restoreMocks) {
-      await attempt(() => clearAllMocks(store));
-    }
-    if (resetMocks && !restoreMocks) {
-      await attempt(() => resetAllMocks(store));
-    }
+    // A restore also resets, and a reset also clears, so run only the broadest pass.
     if (restoreMocks) {
-      await attempt(() => restoreAllMocks(store));
-    }
-    if (failures.length > 0) {
-      throw failures.length === 1
-        ? failures[0]
-        : new AggregateError(failures, failures.map((error) => errorMessage(error)).join('; '));
+      await restoreAllMocks(store);
+    } else if (resetMocks) {
+      await resetAllMocks(store);
+    } else if (clearMocks) {
+      await clearAllMocks(store);
     }
   }
 

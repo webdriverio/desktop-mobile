@@ -199,7 +199,7 @@ A launcher failure, such as an app binary that isn't found or a driver that does
 
 #### The `*MocksPrefix` options are removed
 
-`clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix` are removed. `clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To limit one to some commands, call the bulk method with the prefix in a `beforeEach` hook.
+`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a prefix in a `beforeEach` hook:
 
 **Before (v1):**
 

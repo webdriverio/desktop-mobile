@@ -127,7 +127,7 @@ No change is needed unless your own tooling connects to the server directly and 
 
 #### The `*MocksPrefix` options are removed
 
-`clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix` are removed. `clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To limit one to some commands, call the bulk method with the prefix in a `beforeEach` hook.
+`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a prefix in a `beforeEach` hook:
 
 **Before (v1):**
 

@@ -158,7 +158,7 @@ export interface LogCaptureConfig {
 }
 
 /**
- * Mock lifecycle configuration - shared between Electron and Tauri services
+ * Options that clean up every mock before each test, in every service.
  */
 export interface MockLifecycleConfig {
   /**
