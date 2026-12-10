@@ -63,7 +63,7 @@ Creates an Electron capabilities object for use with `startWdioSession()` or in 
 ```ts
 import { createElectronCapabilities } from '@wdio/electron-service';
 
-createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability
+createElectronCapabilities(options: ElectronServiceOptions): ElectronCapabilities
 ```
 
 **Parameters:**
@@ -87,7 +87,7 @@ See [Configuration](./configuration.md) for the full list of `ElectronServiceOpt
 
 **Returns:**
 
-`ElectronStandaloneCapability` - A single capabilities object
+`ElectronCapabilities` - A single capabilities object
 
 **Throws:**
 
