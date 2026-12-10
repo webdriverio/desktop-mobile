@@ -1,7 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import { parseCallData } from '@wdio/native-spy/interceptor';
 import type { ExecuteOpts, Result } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { createLogger, errorMessage } from '@wdio/native-utils';
 import { innerMockPath, type MockAccessor, type MockApplyData } from './mockFactory.js';
 
 const log = createLogger('electron-service', 'mock');
@@ -13,7 +13,6 @@ type CallRecord = {
   results: RawResult[];
   settled?: Array<Settled | undefined>;
   __error?: string;
-  __resultsError?: string;
 };
 
 // The settle function of each placeholder for a result still pending in the app, for a later read to call.
@@ -68,7 +67,15 @@ export async function readNativeMocks(
           }
           return v;
         };
-        const copy = (v: unknown) => JSON.parse(JSON.stringify(v, replacer));
+        // A value that can't be copied, such as a BigInt or a cycle, becomes a marker; the others still arrive.
+        const copy = (v: unknown) => {
+          try {
+            const json = JSON.stringify(v, replacer);
+            return json === undefined ? null : JSON.parse(json);
+          } catch (e) {
+            return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
+          }
+        };
         const pending = {};
         const out: Record<string, CallRecord> = {};
         for (const item of items) {
@@ -79,33 +86,26 @@ export async function readNativeMocks(
               electron,
             ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
             const record: CallRecord = {
-              calls: target?.mock?.calls ? copy(target.mock.calls) : [],
+              calls: (target?.mock?.calls ?? []).map((args) => args.map((arg) => copy(arg))),
               results: [],
               settled: [],
             };
-            // Copy each result on its own, so one that can't be copied doesn't take the calls with it.
             for (const result of target?.mock?.results ?? []) {
-              try {
-                let value = result.value;
-                let settled: Settled | undefined;
-                if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
-                  // A settled promise wins the race against `pending`, which tells the two apart without waiting.
-                  try {
-                    const awaited = await Promise.race([value, pending]);
-                    settled = awaited === pending ? 'pending' : 'fulfilled';
-                    value = awaited === pending ? undefined : awaited;
-                  } catch (e) {
-                    settled = 'rejected';
-                    value = e;
-                  }
+              let value = result.value;
+              let settled: Settled | undefined;
+              if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
+                // A settled promise wins the race against `pending`, which tells the two apart without waiting.
+                try {
+                  const awaited = await Promise.race([value, pending]);
+                  settled = awaited === pending ? 'pending' : 'fulfilled';
+                  value = awaited === pending ? undefined : awaited;
+                } catch (e) {
+                  settled = 'rejected';
+                  value = e;
                 }
-                record.results.push({ type: result.type, value: copy(value) });
-                record.settled?.push(settled);
-              } catch (e) {
-                record.results.push({ type: 'return', value: copy(undefined) });
-                record.settled?.push(undefined);
-                record.__resultsError ??= e instanceof Error ? e.message : String(e);
               }
+              record.results.push({ type: result.type, value: copy(value) });
+              record.settled?.push(settled);
             }
             out[id] = record;
           } catch (e) {
@@ -121,12 +121,11 @@ export async function readNativeMocks(
 
   return Object.fromEntries(
     accessors.map(([id]) => {
-      const record = records[id] ?? { calls: [], results: [] };
-      if (record.__error) {
-        return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${record.__error}`) }];
-      }
-      if (record.__resultsError) {
-        log.warn(`Native result read failed for mock "${id}", its calls were kept: ${record.__resultsError}`);
+      // No record means the read itself failed, e.g. with no CDP bridge, so the calls are unknown, not empty.
+      const record = records[id];
+      if (!record || record.__error) {
+        const reason = record?.__error ?? 'the app returned no call data';
+        return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${reason}`) }];
       }
       const data = parseCallData(record);
       const results = data.results.map((result, i) => restorePromise(result, record.settled?.[i]));
@@ -185,7 +184,13 @@ export async function updateNativeMock(
   accessor: MockAccessor,
   applyCalls: (data: MockApplyData) => void,
 ): Promise<void> {
-  const read = (await readNativeMocks(browser, [[mockName, accessor]]))[mockName];
+  let reads: Record<string, Result<MockApplyData, Error>>;
+  try {
+    reads = await readNativeMocks(browser, [[mockName, accessor]]);
+  } catch (error) {
+    throw new Error(`Native read failed for mock "${mockName}": ${errorMessage(error)}`, { cause: error });
+  }
+  const read = reads[mockName];
   if (!read.ok) {
     throw read.error;
   }

@@ -351,7 +351,7 @@ describe('execute Command', () => {
     expect(updateOther).not.toHaveBeenCalled();
   });
 
-  it('should wait for every mock to update, then throw an error naming the ones that failed', async () => {
+  it('should wait for every mock to update, then throw an error with the failed reads', async () => {
     const readError = new Error('Native read failed for mock "electron.app.getName": boom');
     let finishSlowUpdate = () => {};
     const slowUpdate = vi.fn(
@@ -376,7 +376,7 @@ describe('execute Command', () => {
       finishSlowUpdate();
 
       await expect(result).rejects.toMatchObject({
-        message: 'Mock updates failed for: electron.app.getName',
+        message: 'Mock updates failed: Native read failed for mock "electron.app.getName": boom',
         errors: [readError],
       });
     } finally {

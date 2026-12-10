@@ -97,6 +97,9 @@ vi.mock('node:child_process', () => ({ default: { spawn: mockSpawn }, spawn: moc
 
 let instance: ElectronWorkerService | undefined;
 
+// A batch read's reply holding an empty record for each mock
+const emptyReads = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { calls: [], results: [] }]));
+
 beforeEach(async () => {
   mockProcessProperty('platform', 'darwin');
 });
@@ -312,6 +315,7 @@ describe('Electron Worker Service', () => {
         __applyCalls: vi.fn(),
       };
       storeModule.default.getMocks.mockReturnValueOnce([['electron.app.getName', mockObj]]);
+      vi.mocked(execute).mockResolvedValueOnce(emptyReads('electron.app.getName'));
 
       const oc = vi.mocked((browser as any).overwriteCommand);
       const clickCall = oc.mock.calls.find((c: unknown[]) => c[0] === 'click');
@@ -354,6 +358,7 @@ describe('Electron Worker Service', () => {
         __applyCalls: vi.fn(),
       };
       storeModule.default.getMocks.mockReturnValueOnce([['electron.app.getName', mockObj]]);
+      vi.mocked(execute).mockResolvedValueOnce(emptyReads('electron.app.getName'));
 
       const oc = vi.mocked((browser as any).overwriteCommand);
       const clickCall = oc.mock.calls.find((c: unknown[]) => c[0] === 'click');
@@ -383,7 +388,9 @@ describe('Electron Worker Service', () => {
 
       const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
       executeMock.mockClear();
-      executeMock.mockResolvedValue({});
+      executeMock.mockResolvedValue(
+        emptyReads('electron.app.getName', 'electron.Tray.setImage', 'electron.Tray.__constructor'),
+      );
 
       const storeModule = (await import('../src/mockStore.js')) as any;
       const mockA = {
@@ -539,7 +546,7 @@ describe('Electron Worker Service', () => {
       await expect(
         overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
       ).rejects.toMatchObject({
-        message: 'Mock updates failed for: electron.ipc-b',
+        message: 'Mock updates failed: Browser-mode read failed for mock "electron.ipc-b": reader threw',
         errors: [
           expect.objectContaining({ message: 'Browser-mode read failed for mock "electron.ipc-b": reader threw' }),
         ],
@@ -584,7 +591,7 @@ describe('Electron Worker Service', () => {
       await expect(
         overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
       ).rejects.toMatchObject({
-        message: 'Mock updates failed for: electron.app.getName',
+        message: 'Mock updates failed: Native read failed for mock "electron.app.getName": boom: app undefined',
         errors: [
           expect.objectContaining({
             message: 'Native read failed for mock "electron.app.getName": boom: app undefined',
@@ -593,6 +600,36 @@ describe('Electron Worker Service', () => {
       });
       expect(healthyMock.__applyCalls).toHaveBeenCalledWith(expect.objectContaining({ calls: [['home']] }));
       expect(failingMock.__applyCalls).not.toHaveBeenCalled();
+      // The read itself worked, so the lane isn't retried
+      expect(executeMock).toHaveBeenCalledOnce();
+    });
+
+    it('should throw when the page returns no call data for a browser-mode mock', async () => {
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+
+      const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
+      browserExecute.mockReset();
+      browserExecute.mockResolvedValue(null);
+      const browserMock = { __accessor: { kind: 'browser', channel: 'ipc-x' }, __applyCalls: vi.fn() };
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['electron.ipc-x', browserMock as unknown as ElectronFunctionMock],
+      ]);
+
+      const oc = browser.overwriteCommand as unknown as Mock;
+      const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
+        this: WebdriverIO.Element,
+        original: (...args: unknown[]) => Promise<unknown>,
+        ...args: unknown[]
+      ) => Promise<unknown>;
+
+      await expect(
+        overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
+      ).rejects.toMatchObject({
+        message:
+          'Mock updates failed: Browser-mode read failed for mock "electron.ipc-x": the page returned no call data',
+      });
+      expect(browserMock.__applyCalls).not.toHaveBeenCalled();
     });
 
     it('should batch updates for ≥2 browser-mode mocks into a single browser.execute call', async () => {
@@ -650,11 +687,11 @@ describe('Electron Worker Service', () => {
 
       const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
       executeMock.mockClear();
-      executeMock.mockResolvedValue({});
+      executeMock.mockResolvedValue(emptyReads('electron.app.getName'));
 
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
-      browserExecute.mockResolvedValue({});
+      browserExecute.mockResolvedValue(emptyReads('electron.ipc-x'));
 
       const storeModule = (await import('../src/mockStore.js')) as any;
       const nativeMock = {

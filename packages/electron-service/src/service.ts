@@ -158,19 +158,19 @@ class MockUpdateScheduler {
     ];
 
     const results = await Promise.allSettled(lanes.map(({ label, run }) => tryUpdate(label, run)));
-    const failures = results.flatMap((result, i): Array<{ label: string; error: unknown }> => {
+    const failures = results.flatMap((result, i): Array<{ error: unknown; message: string }> => {
       if (result.status === 'fulfilled') {
         return [];
       }
       if (result.reason instanceof MockReadErrors) {
-        return result.reason.failures.map(({ mockId, error }) => ({ label: mockId, error }));
+        return result.reason.errors.map((error) => ({ error, message: error.message }));
       }
-      return [{ label: lanes[i].label, error: result.reason }];
+      return [{ error: result.reason, message: `${lanes[i].label}: ${errorMessage(result.reason)}` }];
     });
     if (failures.length > 0) {
       throw new AggregateError(
         failures.map((f) => f.error),
-        `Mock updates failed for: ${failures.map((f) => f.label).join(', ')}`,
+        `Mock updates failed: ${failures.map((f) => f.message).join('; ')}`,
       );
     }
     log.debug('All mock updates completed successfully');
@@ -179,8 +179,8 @@ class MockUpdateScheduler {
 
 // A lane's read succeeded but some of its mocks' calls couldn't be read; the others were applied.
 class MockReadErrors extends Error {
-  constructor(readonly failures: Array<{ mockId: string; error: Error }>) {
-    super(failures.map(({ error }) => error.message).join('; '));
+  constructor(readonly errors: Error[]) {
+    super(errors.map((error) => error.message).join('; '));
   }
 }
 
@@ -195,6 +195,10 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   try {
     await run();
   } catch (firstError) {
+    // The read itself worked, so a retry would get the same data
+    if (firstError instanceof MockReadErrors) {
+      throw firstError;
+    }
     log.debug(`Mock update lane "${label}" failed, retrying in 50ms:`, firstError);
     await sleep(50);
     await run();
@@ -213,11 +217,11 @@ async function batchUpdateNativeMocks(
     browser,
     entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
   );
-  const failures: Array<{ mockId: string; error: Error }> = [];
+  const failures: Error[] = [];
   for (const [id, m] of entries) {
     const read = records[id];
     if (!read.ok) {
-      failures.push({ mockId: id, error: read.error });
+      failures.push(read.error);
       continue;
     }
     (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(read.value);
@@ -276,14 +280,15 @@ async function batchUpdateBrowserModeMocks(
   )) as Record<string, unknown> | null;
   const data = raw && typeof raw === 'object' ? raw : {};
 
-  const failures: Array<{ mockId: string; error: Error }> = [];
+  const failures: Error[] = [];
   for (const [id, m] of entries) {
     const slice = data[id] as { __error?: string } | undefined;
-    if (slice?.__error) {
-      failures.push({ mockId: id, error: new Error(`Browser-mode read failed for mock "${id}": ${slice.__error}`) });
+    if (!slice || slice.__error) {
+      const reason = slice?.__error ?? 'the page returned no call data';
+      failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
       continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice ?? null);
+    const parsed = browserInterceptor.parseCallData(slice);
     (
       m as {
         __applyCalls?: (d: {
