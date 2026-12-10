@@ -158,16 +158,29 @@ class MockUpdateScheduler {
     ];
 
     const results = await Promise.allSettled(lanes.map(({ label, run }) => tryUpdate(label, run)));
-    const failures = results
-      .map((result, i) => ({ result, label: lanes[i].label }))
-      .filter((entry): entry is { result: PromiseRejectedResult; label: string } => entry.result.status === 'rejected');
+    const failures = results.flatMap((result, i): Array<{ label: string; error: unknown }> => {
+      if (result.status === 'fulfilled') {
+        return [];
+      }
+      if (result.reason instanceof MockReadErrors) {
+        return result.reason.failures.map(({ mockId, error }) => ({ label: mockId, error }));
+      }
+      return [{ label: lanes[i].label, error: result.reason }];
+    });
     if (failures.length > 0) {
       throw new AggregateError(
-        failures.map((f) => f.result.reason),
+        failures.map((f) => f.error),
         `Mock updates failed for: ${failures.map((f) => f.label).join(', ')}`,
       );
     }
     log.debug('All mock updates completed successfully');
+  }
+}
+
+// A lane's read succeeded but some of its mocks' calls couldn't be read; the others were applied.
+class MockReadErrors extends Error {
+  constructor(readonly failures: Array<{ mockId: string; error: Error }>) {
+    super(failures.map(({ error }) => error.message).join('; '));
   }
 }
 
@@ -200,8 +213,17 @@ async function batchUpdateNativeMocks(
     browser,
     entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
   );
+  const failures: Array<{ mockId: string; error: Error }> = [];
   for (const [id, m] of entries) {
-    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(records[id]);
+    const read = records[id];
+    if (!read.ok) {
+      failures.push({ mockId: id, error: read.error });
+      continue;
+    }
+    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(read.value);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 
@@ -238,9 +260,7 @@ async function batchUpdateBrowserModeMocks(
           const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
           out[innerIds[i]] = reader();
         } catch (e) {
-          // Isolate per-reader failures so one bad channel doesn't tank the
-          // whole batch — mirrors batchUpdateNativeMocks. The outer loop
-          // surfaces __error via log.warn before forwarding to __applyCalls.
+          // Report one channel's failure without losing the others' reads
           out[innerIds[i]] = {
             calls: [],
             results: [],
@@ -256,10 +276,12 @@ async function batchUpdateBrowserModeMocks(
   )) as Record<string, unknown> | null;
   const data = raw && typeof raw === 'object' ? raw : {};
 
+  const failures: Array<{ mockId: string; error: Error }> = [];
   for (const [id, m] of entries) {
     const slice = data[id] as { __error?: string } | undefined;
     if (slice?.__error) {
-      log.warn(`Browser-mode batch read failed for mock "${id}": ${slice.__error}`);
+      failures.push({ mockId: id, error: new Error(`Browser-mode read failed for mock "${id}": ${slice.__error}`) });
+      continue;
     }
     const parsed = browserInterceptor.parseCallData(slice ?? null);
     (
@@ -271,6 +293,9 @@ async function batchUpdateBrowserModeMocks(
         }) => void;
       }
     ).__applyCalls?.(parsed);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 

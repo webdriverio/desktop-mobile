@@ -106,7 +106,7 @@ export async function createMock(
   mock.__applyCalls = applyCalls;
 
   mock.update = async () => {
-    await updateNativeMock(browserToUse, accessor, applyCalls);
+    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
     return mock;
   };
 

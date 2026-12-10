@@ -175,6 +175,18 @@ describe('Mock API', () => {
         expect(returnedMock).toHaveBeenCalledTimes(0);
       });
 
+      it("should throw, and keep the calls it has, when the app's calls can't be read", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        mockExecute.mockImplementation((fn, apiName, funcName) =>
+          fn({ app: { getFileIcon: { mock: { calls: [[1n]], results: [] } } } }, apiName, funcName),
+        );
+
+        await expect(mock.update()).rejects.toMatchObject({
+          message: expect.stringContaining('Native read failed for mock "electron.app.getFileIcon": '),
+        });
+        expect(mock as unknown as Mock).toHaveBeenCalledTimes(0);
+      });
+
       it("should copy the app's results, including a value set with mockReturnValue", async () => {
         const mock = await createMock('app', 'getName');
         await mock.mockReturnValue('mocked');

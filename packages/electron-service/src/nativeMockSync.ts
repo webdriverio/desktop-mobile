@@ -1,6 +1,6 @@
 import type { Mock } from '@wdio/native-spy';
 import { parseCallData } from '@wdio/native-spy/interceptor';
-import type { ExecuteOpts } from '@wdio/native-types';
+import type { ExecuteOpts, Result } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import { innerMockPath, type MockAccessor, type MockApplyData } from './mockFactory.js';
 
@@ -44,12 +44,12 @@ function restorePromise(result: RawResult, settled: Settled | undefined): RawRes
 
 /**
  * Reads each inner mock's calls and results from the app in one round trip, keyed by the id paired
- * with its accessor.
+ * with its accessor. A mock whose calls couldn't be read gets an error instead.
  */
 export async function readNativeMocks(
   browser: WebdriverIO.Browser,
   accessors: Array<[string, MockAccessor]>,
-): Promise<Record<string, MockApplyData>> {
+): Promise<Record<string, Result<MockApplyData, Error>>> {
   if (accessors.length === 0) {
     return {};
   }
@@ -123,13 +123,14 @@ export async function readNativeMocks(
     accessors.map(([id]) => {
       const record = records[id] ?? { calls: [], results: [] };
       if (record.__error) {
-        log.warn(`Native read failed for mock "${id}": ${record.__error}`);
+        return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${record.__error}`) }];
       }
       if (record.__resultsError) {
         log.warn(`Native result read failed for mock "${id}", its calls were kept: ${record.__resultsError}`);
       }
       const data = parseCallData(record);
-      return [id, { ...data, results: data.results.map((result, i) => restorePromise(result, record.settled?.[i])) }];
+      const results = data.results.map((result, i) => restorePromise(result, record.settled?.[i]));
+      return [id, { ok: true, value: { ...data, results } }];
     }),
   );
 }
@@ -180,9 +181,13 @@ export function applyAppCalls(
 /** Reads one mock's record from the app and applies its new calls. */
 export async function updateNativeMock(
   browser: WebdriverIO.Browser,
+  mockName: string,
   accessor: MockAccessor,
   applyCalls: (data: MockApplyData) => void,
 ): Promise<void> {
-  const { mock } = await readNativeMocks(browser, [['mock', accessor]]);
-  applyCalls(mock);
+  const read = (await readNativeMocks(browser, [[mockName, accessor]]))[mockName];
+  if (!read.ok) {
+    throw read.error;
+  }
+  applyCalls(read.value);
 }
