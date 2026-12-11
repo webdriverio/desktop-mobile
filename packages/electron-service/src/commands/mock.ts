@@ -60,12 +60,10 @@ export async function mock(
     throw new Error('mock requires a valid browser context');
   }
 
-  // If no funcName, treat as class mock
   if (!funcName) {
     return createClassMock(apiName, browserContext);
   }
 
-  // Method mocking (existing behavior)
   try {
     // retrieve an existing mock from the store
     const existingMock = mockStore.getMock(browserContext, `electron.${apiName}.${funcName}`);

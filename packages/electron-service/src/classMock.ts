@@ -84,7 +84,7 @@ async function createPrototypeMock(
  * Creates a mock for an Electron class (e.g. Tray, BrowserWindow).
  * Returns a stub with a `__constructor` mock for tracking instantiation and
  * an `ElectronFunctionMock` for each instance method found on the prototype chain.
- * A class that is already mocked gets its existing mock back, reset.
+ * Mocking a class that's already mocked resets the existing mock and returns it.
  */
 export async function createClassMock(
   className: string,
@@ -97,7 +97,8 @@ export async function createClassMock(
     const stored = new Set(mockStore.getMocks(browserToUse).map(([, mock]) => mock));
     const live = existing.mocks.filter((mock) => stored.has(mock));
     if (existing.sessionId !== browserToUse.sessionId) {
-      // The app restarted without these mocks, so restoring them would delete its real methods.
+      // A new session means reloadSession() restarted the app without these mocks, so restoring them would delete
+      // its real methods. Workaround for #1246; drop once onReload clears the mock state.
       for (const mock of live) {
         mockStore.deleteMock(browserToUse, mock.getMockName());
       }
@@ -109,7 +110,7 @@ export async function createClassMock(
       );
       return existing.classMock;
     } else {
-      // A partly restored mock would leave spies behind for the new mock to record as the originals.
+      // Restore what's left of a partly restored mock, or the new mock would record its spies as the originals.
       await runBulkMockOp(
         live.map((mock) => [mock.getMockName(), mock] as const),
         'mockRestore',

@@ -438,7 +438,7 @@ Mocks an Electron API function when provided with an API name and function name.
 
 When called with only an API name (no function name), mocks an entire Electron class (e.g., `'Tray'`, `'BrowserWindow'`). Returns an [Electron class mock object](#electron-class-mock).
 
-If the function or class is already mocked, `mock()` resets the existing mock and returns it. A class the app doesn't have can't be mocked, so each call returns a new, empty class mock.
+If the function or class is already mocked, `mock()` resets the existing mock and returns it. A name that isn't a class in the app's `electron` module gives a class mock with no methods.
 
 **Signature:**
 

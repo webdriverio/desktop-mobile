@@ -310,7 +310,7 @@ describe('createClassMock()', () => {
       mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
     });
 
-    it('should return the existing mock, reset', async () => {
+    it('should reset and return an existing mock', async () => {
       const mockTray = await createClassMock('Tray');
       await mockTray.setImage.mockReturnValue('image');
       new (appClass('Tray'))().setImage();
