@@ -1,8 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { TauriAPIs, TauriExecuteOptions } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import { execute } from './commands/execute.js';
 import { clearPluginAvailabilityCache } from './pluginCache.js';
-import { clearSessionWindowState, getSessionProvider, setCurrentWindowLabel } from './windowState.js';
+import {
+  clearSessionWindowState,
+  getCurrentWindowLabel,
+  getSessionProvider,
+  setCurrentWindowLabel,
+} from './windowState.js';
 
 const log = createLogger('tauri-service', 'window');
 
@@ -36,6 +42,53 @@ export async function withInternalWindowSwitch<T>(
   return internalWindowSwitchContext.run(browser.sessionId || 'default', operation);
 }
 
+// The label of the window the WebDriver session is in, or null when the plugin can't say
+function readSessionWindowLabel(browser: WebdriverIO.Browser): Promise<string | null> {
+  return browser.executeAsyncScript(
+    `var done = arguments[arguments.length - 1];
+     try {
+       window.__TAURI__.core.invoke('plugin:wdio|get_active_window_label')
+         .then(function(l) { done(l); })
+         ['catch'](function() { done(null); });
+     } catch(e) { done(null); }`,
+    [],
+  );
+}
+
+function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
+  clearPluginAvailabilityCache(browser);
+  setCurrentWindowLabel(browser, label);
+}
+
+/** Point the service's window label at the window a user's `switchToWindow(handle)` moved the session to. */
+export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
+  // The embedded driver's handles are window labels
+  const label = getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser);
+  if (!label) {
+    log.warn(`Could not read the label of window ${handle}; browser.tauri.execute() keeps its previous window`);
+    return;
+  }
+  setSessionWindow(browser, label);
+}
+
+/** Make a user's `switchToWindow(handle)` on this session point the window label at the window it moves to. */
+export function followSwitchToWindow(browser: WebdriverIO.Browser): void {
+  const originalSwitchToWindow = browser.switchToWindow.bind(browser);
+  Object.defineProperty(browser, 'switchToWindow', {
+    value: async (handle: string) => {
+      const result = await originalSwitchToWindow(handle);
+      if (!isInternalWindowSwitch(browser)) {
+        await followSessionWindow(browser, handle).catch((error: unknown) => {
+          log.warn('Failed to follow the window switchToWindow() moved the session to:', error);
+        });
+      }
+      return result;
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
 async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: string): Promise<string> {
   const handles = await browser.getWindowHandles();
   const discovered = new Map<string, string>();
@@ -43,15 +96,7 @@ async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: s
   for (const handle of handles) {
     try {
       await browser.switchToWindow(handle);
-      const handleLabel: string | null = await browser.executeAsyncScript(
-        `var done = arguments[arguments.length - 1];
-         try {
-           window.__TAURI__.core.invoke('plugin:wdio|get_active_window_label')
-             .then(function(l) { done(l); })
-             ['catch'](function() { done(null); });
-         } catch(e) { done(null); }`,
-        [],
-      );
+      const handleLabel = await readSessionWindowLabel(browser);
       if (handleLabel) {
         discovered.set(handleLabel, handle);
         if (handleLabel === targetLabel) {
@@ -92,26 +137,28 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   try {
     const originalHandle = await browser.getWindowHandle();
 
-    try {
-      if (provider === 'embedded') {
-        await browser.switchToWindow(label);
-      } else {
-        const handle = await resolveLabelToHandle(browser, label);
-        await browser.switchToWindow(handle);
+    // Internal, so the afterCommand hook doesn't read a label for every handle tried; the label is set below
+    await withInternalWindowSwitch(browser, async () => {
+      try {
+        if (provider === 'embedded') {
+          await browser.switchToWindow(label);
+        } else {
+          const handle = await resolveLabelToHandle(browser, label);
+          await browser.switchToWindow(handle);
+        }
+      } catch (switchError) {
+        await browser.switchToWindow(originalHandle).catch(() => {});
+        throw new Error(
+          `Failed to switch to window with label "${label}": ${switchError instanceof Error ? switchError.message : String(switchError)}`,
+        );
       }
-    } catch (switchError) {
-      await browser.switchToWindow(originalHandle).catch(() => {});
-      throw new Error(
-        `Failed to switch to window with label "${label}": ${switchError instanceof Error ? switchError.message : String(switchError)}`,
-      );
-    }
+    });
   } catch (error) {
     userSwitchedWindowCache.delete(sessionKey);
     throw error;
   }
 
-  clearPluginAvailabilityCache(browser);
-  setCurrentWindowLabel(browser, label);
+  setSessionWindow(browser, label);
   log.debug(`Successfully switched to window: ${label}`);
 }
 
@@ -145,7 +192,8 @@ export async function getCurrentDevtoolsPort(browser: WebdriverIO.Browser): Prom
   return undefined;
 }
 
-async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<boolean> {
+// Returns the handle it switched to, or undefined when no window has the title
+async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<string | undefined> {
   log.debug(`Switching to window with title containing "${targetTitle}"`);
 
   try {
@@ -171,23 +219,49 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
       if (targetTitle.length > 0 && title.trim() === targetTitle.trim()) {
         log.debug(`Found target window with handle ${handle.substring(0, 8)}...`);
         await browser.switchToWindow(handle);
-        return true;
+        return handle;
       }
     }
 
     log.warn(`Could not find window with title containing "${targetTitle}"`);
-    return false;
+    return undefined;
   } catch (error) {
     log.error('Failed to switch window by title:', error);
-    return false;
+    return undefined;
   }
+}
+
+async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: string): Promise<WindowState[]> {
+  const read = ({ core }: TauriAPIs) => core.invoke<WindowState[]>('plugin:wdio|get_window_states');
+  if (!windowLabel) {
+    return execute(browser, read);
+  }
+  const options = { windowLabel, __wdioOptions__: true } as TauriExecuteOptions;
+  return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
+}
+
+// An open window to ask when the label's window has closed. On the embedded provider a window's handle is its label.
+async function openWindowInPlaceOfLabel(browser: WebdriverIO.Browser): Promise<string | undefined> {
+  if (getSessionProvider(browser) !== 'embedded') {
+    return undefined;
+  }
+  const handles = await browser.getWindowHandles();
+  return handles.includes(getCurrentWindowLabel(browser)) ? undefined : handles[0];
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
   try {
-    const states = await execute(browser, ({ core }) => core.invoke('plugin:wdio|get_window_states'));
-    return states as WindowState[];
+    return await readWindowStates(browser);
   } catch (error) {
+    const openWindow = await openWindowInPlaceOfLabel(browser).catch(() => undefined);
+    if (openWindow) {
+      try {
+        return await readWindowStates(browser, openWindow);
+      } catch (retryError) {
+        log.warn('Failed to get window states:', retryError);
+        return [];
+      }
+    }
     log.warn('Failed to get window states:', error);
     return [];
   }
@@ -267,12 +341,13 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
       `Active window: ${activeWindow.label} (title: "${activeWindow.title}", visible: ${activeWindow.is_visible}, focused: ${activeWindow.is_focused})`,
     );
 
-    // Get current browser title to see if we're already on the right window
-    const currentTitle = await browser.getTitle();
+    // Get current browser title to see if we're already on the right window. It fails when the session's window
+    // has closed, and then the session isn't on the active window.
+    const currentTitle = await browser.getTitle().catch(() => undefined);
     log.debug(`Current browser title: "${currentTitle}"`);
 
     // If we're already on the active window, no need to switch
-    if (currentTitle.trim() === activeWindow.title.trim()) {
+    if (currentTitle !== undefined && currentTitle.trim() === activeWindow.title.trim()) {
       log.debug('Already on active window, no switch needed');
       return;
     }
@@ -282,9 +357,13 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
     // Marked internal: this switch is the service recovering focus, not the user
     // choosing a window. Without the marker the service's own `switchToWindow`
     // would look like an explicit selection and permanently disable recovery.
-    const switched = await withInternalWindowSwitch(browser, () => switchToWindowByTitle(browser, activeWindow.title));
+    const switchedHandle = await withInternalWindowSwitch(browser, () =>
+      switchToWindowByTitle(browser, activeWindow.title),
+    );
 
-    if (switched) {
+    if (switchedHandle) {
+      // Windows can share a title, so the label comes from the window switched to, not from activeWindow
+      await followSessionWindow(browser, switchedHandle);
       log.debug(`[SERVICE] Successfully switched to active window`);
       // Verify the switch worked
       const newTitle = await browser.getTitle();

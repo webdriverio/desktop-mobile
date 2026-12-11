@@ -271,6 +271,36 @@ async fn switch_to_main(app: tauri::AppHandle) -> Result<(), String> {
   Ok(())
 }
 
+// A focused window for a test to close, as an app closes its splash screen
+#[tauri::command]
+async fn open_transient_window(app: tauri::AppHandle) -> Result<(), String> {
+  if app.get_webview_window("transient").is_some() {
+    return Ok(());
+  }
+  let window = tauri::WebviewWindowBuilder::new(
+    &app,
+    "transient",
+    tauri::WebviewUrl::App("transient.html".into()),
+  )
+  .title("Transient Window")
+  .inner_size(300.0, 200.0)
+  .build()
+  .map_err(|e| e.to_string())?;
+  window.set_focus().map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+#[tauri::command]
+async fn close_transient_window(app: tauri::AppHandle) -> Result<(), String> {
+  let main = app.get_webview_window("main").ok_or_else(|| "Main window not found".to_string())?;
+  main.show().map_err(|e| e.to_string())?;
+  main.set_focus().map_err(|e| e.to_string())?;
+  if let Some(window) = app.get_webview_window("transient") {
+    window.close().map_err(|e| e.to_string())?;
+  }
+  Ok(())
+}
+
 // A hidden window that prevents its first close request, like an app confirming a close.
 #[tauri::command]
 async fn open_close_guard_window(app: tauri::AppHandle) -> Result<(), String> {
@@ -417,6 +447,8 @@ fn main() {
       write_clipboard,
       generate_test_logs,
       switch_to_main,
+      open_transient_window,
+      close_transient_window,
       get_deep_links,
       open_url_ran_on_main_thread,
       get_command_line_args,

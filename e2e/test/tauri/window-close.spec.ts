@@ -1,0 +1,33 @@
+import { browser, expect } from '@wdio/globals';
+import { withExecuteOptions } from '@wdio/tauri-service';
+
+describe('closing the window the session is in', () => {
+  before(function () {
+    // Workaround for webdriverio/desktop-mobile#1247; drop once the external providers recover
+    if (process.env.DRIVER_PROVIDER !== 'embedded') {
+      this.skip();
+    }
+  });
+
+  it('should move the session and its scripts to a window still open', async () => {
+    await browser.tauri.execute(({ core }) => core.invoke('open_transient_window'));
+    // Focus recovery takes the session to the focused window
+    await expect(browser).toHaveTitle('Transient Window');
+
+    await browser.tauri.execute(
+      ({ core }) => core.invoke('close_transient_window'),
+      withExecuteOptions({ windowLabel: 'main' }),
+    );
+
+    await expect(browser).toHaveTitle('Tauri E2E Test App');
+    await expect(browser.$('#counter')).toExist();
+    expect(await browser.tauri.execute(() => document.title)).toBe('Tauri E2E Test App');
+
+    const mock = await browser.tauri.mock('get_platform_info');
+    await browser.tauri.execute(async ({ core }) => {
+      await core.invoke('get_platform_info');
+    });
+    await mock.update();
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+});

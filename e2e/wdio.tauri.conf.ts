@@ -105,7 +105,7 @@ switch (envContext.testType) {
     break;
   case 'window':
     // Window tests - only window-specific functionality
-    specs = ['./test/tauri/window.spec.ts'];
+    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
     break;
   case 'deeplink':
     // Deeplink tests require single-instance mode and sequential execution
@@ -119,7 +119,7 @@ switch (envContext.testType) {
     // - window tests (require splash)
     // - deeplink tests (require single-instance)
     // - embedded-only tests (*.embedded.spec.ts, not applicable to tauri-driver)
-    exclude = ['./test/tauri/window.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.embedded.spec.ts'];
+    exclude = ['./test/tauri/window*.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.embedded.spec.ts'];
     break;
 }
 

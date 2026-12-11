@@ -168,6 +168,59 @@ describe('mocks across windows', () => {
   });
 });
 
+// Workaround for #1060: CrabNebula's macOS driver sends script results back as JSON, so elements come back as `{}`
+const crabNebulaOnMacOS = process.platform === 'darwin' && process.env.DRIVER_PROVIDER === 'crabnebula';
+
+describe("browser.tauri.execute() in the session's window", () => {
+  async function switchToWindowTitled(title: string): Promise<void> {
+    for (const handle of await browser.getWindowHandles()) {
+      await browser.switchToWindow(handle);
+      if ((await browser.getTitle()) === title) {
+        return;
+      }
+    }
+    throw new Error(`No window titled "${title}"`);
+  }
+
+  beforeEach(async function () {
+    if (isMultiremote(browser) || !(await browser.tauri.listWindows()).includes('splash')) {
+      this.skip();
+    }
+    await browser.tauri.switchWindow('main');
+    await switchToWindowTitled('Splash Screen');
+  });
+
+  afterEach(async () => {
+    await browser.tauri.switchWindow('main');
+  });
+
+  it('should run in the window browser.switchToWindow() moved the session to', async () => {
+    const label = await browser.tauri.execute(({ core }) => core.invoke<string>('plugin:wdio|get_active_window_label'));
+
+    expect(label).toBe('splash');
+  });
+
+  it('should return an element that element commands find in that window', async function () {
+    if (crabNebulaOnMacOS) {
+      this.skip();
+    }
+    const button = await browser.tauri.execute(() => document.querySelector('#switch-main-window'));
+
+    expect(await browser.$(button as unknown as WebdriverIO.Element).getProperty('textContent')).toBe('Continue');
+  });
+
+  it('should take an element found in that window', async function () {
+    if (crabNebulaOnMacOS) {
+      this.skip();
+    }
+    const button = await browser.$('#switch-main-window');
+
+    const text = await browser.tauri.execute((_tauri, el) => (el as unknown as HTMLElement).textContent, button);
+
+    expect(text).toBe('Continue');
+  });
+});
+
 describe('application window tests', () => {
   before(async () => {
     const windows = await browser.tauri.listWindows();

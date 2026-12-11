@@ -52,6 +52,7 @@ vi.mock('../src/window.js', async (importOriginal) => {
     ...actual,
     clearWindowState: vi.fn(),
     ensureActiveWindowFocus: vi.fn().mockResolvedValue(undefined),
+    followSwitchToWindow: vi.fn(),
     listWindowLabels: vi.fn().mockResolvedValue(['main']),
     suppressActiveWindowFocus: vi.fn(),
     switchWindowByLabel: vi.fn().mockResolvedValue(undefined),
@@ -78,6 +79,7 @@ import type { TauriCapabilities, TauriServiceOptions } from '../src/types.js';
 import {
   clearWindowState,
   ensureActiveWindowFocus,
+  followSwitchToWindow,
   listWindowLabels,
   suppressActiveWindowFocus,
   withInternalWindowSwitch,
@@ -456,6 +458,34 @@ describe('TauriWorkerService', () => {
       await service.before(capabilities, [], mrBrowser);
 
       expect(setCurrentWindowLabel).toHaveBeenCalledWith(instanceA, 'popup');
+    });
+
+    it("should make a standard browser's switchToWindow follow the window it moves to", async () => {
+      const mockBrowser = createMockBrowser();
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+
+      await service.before({} as any, [], mockBrowser);
+
+      expect(followSwitchToWindow).toHaveBeenCalledWith(mockBrowser);
+    });
+
+    it("should make each multiremote instance's switchToWindow follow the window it moves to", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const capabilities = {
+        browserA: { capabilities: {} },
+        browserB: { capabilities: {} },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+
+      await service.before(capabilities, [], mrBrowser);
+
+      expect(vi.mocked(followSwitchToWindow).mock.calls).toEqual([[instanceA], [instanceB]]);
     });
 
     it('should call patchBrowserExecute for standard browser', async () => {

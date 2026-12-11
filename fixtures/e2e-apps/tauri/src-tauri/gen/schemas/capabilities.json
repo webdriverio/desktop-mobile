@@ -5,7 +5,8 @@
     "local": true,
     "windows": [
       "splash",
-      "main"
+      "main",
+      "transient"
     ],
     "permissions": [
       "core:default",
