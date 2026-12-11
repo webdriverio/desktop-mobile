@@ -79,7 +79,6 @@ export interface DriverProcessInfo {
  */
 export class DriverProcess {
   private _proc?: ChildProcess;
-  private viaShell = false;
   private streamHandlers: ReadlineInterface[] = [];
   private startupTimeout?: ReturnType<typeof setTimeout>;
   private pollTimer?: ReturnType<typeof setTimeout>;
@@ -158,8 +157,7 @@ export class DriverProcess {
           detached: false,
           env: env ? mergeEnv(process.env, env) : process.env,
         };
-        this.viaShell = needsShell(driverPath);
-        if (this.viaShell) {
+        if (needsShell(driverPath)) {
           // One quoted command line for cmd.exe: spawn's shell mode joins the arguments unquoted
           this._proc = spawn([driverPath, ...args].map(quoteForCmd).join(' '), { ...spawnOptions, shell: true });
         } else {
@@ -396,8 +394,9 @@ export class DriverProcess {
     if (!this._proc) {
       return;
     }
-    if (this.viaShell) {
-      // Killing cmd.exe alone would leave the driver it started running and holding its port
+    if (process.platform === 'win32' && this._proc.pid !== undefined) {
+      // On Windows, proc.kill() terminates only the driver process itself, leaving
+      // descendants (msedgedriver, the app, or the real driver behind a .cmd/.exe shim) running.
       killWindowsProcessTree(this._proc);
     } else {
       this._proc.kill(signal);
