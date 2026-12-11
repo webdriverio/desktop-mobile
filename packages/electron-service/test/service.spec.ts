@@ -997,6 +997,203 @@ describe('Electron Worker Service', () => {
         expect(() => serviceApi.mockAll('app')).toThrow('CDP bridge is not available, API is disabled');
         expect(() => serviceApi.resetAllMocks()).toThrow('CDP bridge is not available, API is disabled');
         expect(() => serviceApi.restoreAllMocks()).toThrow('CDP bridge is not available, API is disabled');
+        expect(rootBrowser.overwriteCommand).not.toHaveBeenCalled();
+      });
+
+      it("should install element command overrides and sync only the element's owning instance in native multiremote", async () => {
+        const { checkInspectFuse } = await import('../src/fuses.js');
+        vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: true });
+
+        instance = new ElectronWorkerService({}, {});
+        const requestedCapabilities = {
+          alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} },
+        };
+        const browserA = {
+          ...browser,
+          overwriteCommand: vi.fn(),
+          requestedCapabilities,
+          electron: {},
+        } as unknown as WebdriverIO.Browser;
+        const browserB = {
+          ...browser,
+          overwriteCommand: vi.fn(),
+          requestedCapabilities,
+          electron: {},
+        } as unknown as WebdriverIO.Browser;
+        const rootBrowser = {
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn(),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+
+        const oc = vi.mocked(rootBrowser.overwriteCommand);
+        const overridden = oc.mock.calls.map((c: unknown[]) => ({ name: c[0], options: c[2] }));
+        expect(overridden).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ name: 'click', options: { attachToElement: true } }),
+            expect.objectContaining({ name: 'doubleClick', options: { attachToElement: true } }),
+            expect.objectContaining({ name: 'setValue', options: { attachToElement: true } }),
+            expect.objectContaining({ name: 'clearValue', options: { attachToElement: true } }),
+          ]),
+        );
+        expect(browserA.overwriteCommand).not.toHaveBeenCalled();
+        expect(browserB.overwriteCommand).not.toHaveBeenCalled();
+
+        const mockA = { update: vi.fn().mockResolvedValue(undefined) } as unknown as ElectronFunctionMock;
+        const mockB = { update: vi.fn().mockResolvedValue(undefined) } as unknown as ElectronFunctionMock;
+        vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+          if (owner === browserA) {
+            return [['electron.dialog.showOpenDialog', mockA]];
+          }
+          if (owner === browserB) {
+            return [['electron.dialog.showOpenDialog', mockB]];
+          }
+          return [];
+        });
+
+        const clickOverride = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as (
+          this: WebdriverIO.Element,
+          original: (...args: unknown[]) => Promise<unknown>,
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        const origClick = vi.fn().mockResolvedValue('clicked');
+
+        // Direct element owned by browserA (WebdriverIO elements link via .parent, not .browser)
+        await clickOverride.call({ parent: browserA } as unknown as WebdriverIO.Element, origClick);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).not.toHaveBeenCalled();
+
+        // Nested element owned by browserB: browserB.$('#form').$('#btn')
+        await clickOverride.call({ parent: { parent: browserB } } as unknown as WebdriverIO.Element, origClick);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).toHaveBeenCalledTimes(1);
+
+        // Element under a browsing context whose .browser is browserA
+        await clickOverride.call({ parent: { browser: browserA } } as unknown as WebdriverIO.Element, origClick);
+        expect(mockA.update).toHaveBeenCalledTimes(2);
+        expect(mockB.update).toHaveBeenCalledTimes(1);
+
+        // Simulated root multiremote click fans out to each instance's element
+        await Promise.all([
+          clickOverride.call({ parent: browserA } as unknown as WebdriverIO.Element, origClick),
+          clickOverride.call({ parent: browserB } as unknown as WebdriverIO.Element, origClick),
+        ]);
+        expect(mockA.update).toHaveBeenCalledTimes(3);
+        expect(mockB.update).toHaveBeenCalledTimes(2);
+      });
+
+      it("should preserve and chain each instance's existing element overrides in native multiremote", async () => {
+        const { checkInspectFuse } = await import('../src/fuses.js');
+        vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: true });
+
+        const order: string[] = [];
+        const userClickA = vi.fn(async function (
+          this: unknown,
+          origCommand: (...args: unknown[]) => Promise<unknown>,
+          ...args: unknown[]
+        ) {
+          order.push('userA:before');
+          const result = await origCommand(...args);
+          order.push('userA:after');
+          return result;
+        });
+
+        instance = new ElectronWorkerService({}, {});
+        const requestedCapabilities = {
+          alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} },
+        };
+        const browserA = {
+          ...browser,
+          overwriteCommand: vi.fn(),
+          requestedCapabilities,
+          electron: {},
+          __propertiesObject__: { __elementOverrides__: { value: { click: userClickA } } },
+        } as unknown as WebdriverIO.Browser;
+        const browserB = {
+          ...browser,
+          overwriteCommand: vi.fn(),
+          requestedCapabilities,
+          electron: {},
+          __propertiesObject__: { __elementOverrides__: { value: {} } },
+        } as unknown as WebdriverIO.Browser;
+        const rootBrowser = {
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn((name: string, fn: unknown) => {
+            // Mirror WDIO's multiremote overwriteCommand propagating into each instance's map
+            for (const inst of [browserA, browserB]) {
+              const map = (
+                inst as unknown as {
+                  __propertiesObject__: { __elementOverrides__: { value: Record<string, unknown> } };
+                }
+              ).__propertiesObject__.__elementOverrides__.value;
+              map[name] = fn;
+            }
+          }),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+
+        const mockA = {
+          update: vi.fn(async () => {
+            order.push('syncA');
+          }),
+        } as unknown as ElectronFunctionMock;
+        const mockB = {
+          update: vi.fn(async () => {
+            order.push('syncB');
+          }),
+        } as unknown as ElectronFunctionMock;
+        vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+          if (owner === browserA) {
+            return [['electron.dialog.showOpenDialog', mockA]];
+          }
+          if (owner === browserB) {
+            return [['electron.dialog.showOpenDialog', mockB]];
+          }
+          return [];
+        });
+
+        const clickOverride = vi
+          .mocked(rootBrowser.overwriteCommand)
+          .mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as (
+          this: WebdriverIO.Element,
+          original: (...args: unknown[]) => Promise<unknown>,
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        const origClick = vi.fn(async (...args: unknown[]) => {
+          order.push(`original:${String(args[0])}`);
+          return 'clicked';
+        });
+
+        const resA = await clickOverride.call(
+          { parent: { parent: browserA } } as unknown as WebdriverIO.Element,
+          origClick,
+          'optA',
+        );
+        expect(resA).toBe('clicked');
+        expect(userClickA).toHaveBeenCalledTimes(1);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).not.toHaveBeenCalled();
+        expect(order).toEqual(['userA:before', 'original:optA', 'syncA', 'userA:after']);
+
+        order.length = 0;
+        const resB = await clickOverride.call(
+          { parent: browserB } as unknown as WebdriverIO.Element,
+          origClick,
+          'optB',
+        );
+        expect(resB).toBe('clicked');
+        expect(userClickA).toHaveBeenCalledTimes(1);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).toHaveBeenCalledTimes(1);
+        expect(order).toEqual(['original:optB', 'syncB']);
       });
     });
   });
@@ -1838,6 +2035,64 @@ describe('Electron Worker Service', () => {
         // overwriteCommand wrapper propagates to all instances' __elementOverrides__ internally,
         // so a separate call on each instance would double-wrap element commands.
         expect((electronBrowser.overwriteCommand as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+      });
+
+      it("should sync only the element's owning instance via element.parent in browser mode multiremote", async () => {
+        instance = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+
+        const makeBrowserInstance = () =>
+          ({
+            url: vi.fn().mockResolvedValue(undefined),
+            execute: vi.fn().mockResolvedValue(undefined),
+            overwriteCommand: vi.fn(),
+            requestedCapabilities: {
+              alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} },
+            },
+            electron: {},
+          }) as unknown as WebdriverIO.Browser;
+
+        const browserA = makeBrowserInstance();
+        const browserB = makeBrowserInstance();
+        const rootBrowser = {
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+          execute: vi.fn().mockResolvedValue(undefined),
+          url: vi.fn().mockResolvedValue(undefined),
+          overwriteCommand: vi.fn(),
+          isMultiremote: true,
+          electron: {},
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+
+        const mockA = { update: vi.fn().mockResolvedValue(undefined) } as unknown as ElectronFunctionMock;
+        const mockB = { update: vi.fn().mockResolvedValue(undefined) } as unknown as ElectronFunctionMock;
+        vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+          if (owner === browserA) {
+            return [['electron.get-info', mockA]];
+          }
+          if (owner === browserB) {
+            return [['electron.get-info', mockB]];
+          }
+          return [];
+        });
+
+        const clickOverride = vi
+          .mocked(rootBrowser.overwriteCommand)
+          .mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as (
+          this: WebdriverIO.Element,
+          original: (...args: unknown[]) => Promise<unknown>,
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        const origClick = vi.fn().mockResolvedValue(undefined);
+
+        await clickOverride.call({ parent: browserA } as unknown as WebdriverIO.Element, origClick);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).not.toHaveBeenCalled();
+
+        await clickOverride.call({ parent: { parent: browserB } } as unknown as WebdriverIO.Element, origClick);
+        expect(mockA.update).toHaveBeenCalledTimes(1);
+        expect(mockB.update).toHaveBeenCalledTimes(1);
       });
     });
 

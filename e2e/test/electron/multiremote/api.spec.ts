@@ -88,6 +88,28 @@ describe('Electron APIs using Multiremote', () => {
     await browserB.electron.restoreAllMocks();
   });
 
+  it("should sync only the clicked instance's mock after an element command", async () => {
+    const multi = multiRemoteBrowser as WebdriverIO.MultiRemoteBrowser;
+    const browserA = multi.getInstance('browserA');
+    const browserB = multi.getInstance('browserB');
+
+    const mockDialogA = await browserA.electron.mock('dialog', 'showOpenDialog');
+    await mockDialogA.mockResolvedValue({ canceled: true, filePaths: [] });
+    const mockDialogB = await browserB.electron.mock('dialog', 'showOpenDialog');
+    await mockDialogB.mockResolvedValue({ canceled: true, filePaths: [] });
+
+    try {
+      const showDialogButtonA = await browserA.$('.show-dialog');
+      await showDialogButtonA.click();
+
+      expect(mockDialogA).toHaveBeenCalledTimes(1);
+      expect(mockDialogB).not.toHaveBeenCalled();
+    } finally {
+      await browserA.electron.restoreAllMocks();
+      await browserB.electron.restoreAllMocks();
+    }
+  });
+
   // Only browserA sets restoreMocks, so before the second test only its mock is restored.
   describe("each instance's restoreMocks", () => {
     it('should mock an API in both instances', async () => {
