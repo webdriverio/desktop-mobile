@@ -90,9 +90,19 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
    */
   restoreAllMocks: (target?: string) => Promise<void>;
   /**
-   * Checks that a given parameter is an Electron mock function. If you are using TypeScript, it will also narrow down its type.
+   * Checks whether a target path is mocked, or whether a value is an Electron mock function.
+   *
+   * Overloaded:
+   * - With a string target, checks whether an API function (e.g. `'app.getName'`), a class
+   *   (e.g. `'Tray'`), or an IPC channel in browser mode is currently mocked.
+   * - With a non-string object/function value, acts as a TypeScript type guard narrowing to
+   *   {@link ElectronMockInstance}.
+   * - With `unknown` (which may hold a string target at runtime), returns `boolean` without
+   *   unsoundly narrowing strings to {@link ElectronMockInstance}.
    */
-  isMockFunction(fn: unknown): fn is ElectronMockInstance;
+  isMockFunction(target: string): boolean;
+  isMockFunction(fn: object): fn is ElectronMockInstance;
+  isMockFunction(fn: unknown): boolean;
   /**
    * Trigger a deeplink to the Electron application for testing protocol handlers.
    *
@@ -538,7 +548,7 @@ export interface ElectronBrowserExtension<Target extends ServiceApiTarget = 'ins
    *
    * - {@link ElectronServiceAPI.clearAllMocks `browser.electron.clearAllMocks`} - Clear the Electron API mock functions
    * - {@link ElectronServiceAPI.execute `browser.electron.execute`} - Execute code in the Electron main process context
-   * - {@link ElectronServiceAPI.isMockFunction `browser.electron.isMockFunction`} - Check if a function is an Electron mock
+   * - {@link ElectronServiceAPI.isMockFunction `browser.electron.isMockFunction`} - Check if a value is an Electron mock or a target path is mocked
    * - {@link ElectronServiceAPI.mock `browser.electron.mock`} - Mock a function from the Electron API, e.g. `dialog.showOpenDialog`
    * - {@link ElectronServiceAPI.mockAll `browser.electron.mockAll`} - Mock an entire API object of the Electron API, e.g. `app` or `dialog`
    * - {@link ElectronServiceAPI.resetAllMocks `browser.electron.resetAllMocks`} - Reset the Electron API mock functions

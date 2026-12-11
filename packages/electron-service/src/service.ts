@@ -697,7 +697,12 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       clearAllMocks: async (target?: string) => clearAllMocks.call({ browser }, target),
       resetAllMocks: async (target?: string) => resetAllMocks.call({ browser }, target),
       restoreAllMocks: async (target?: string) => restoreAllMocks.call({ browser }, target),
-      isMockFunction: (fn: unknown) => isMockFunction.call(this, fn),
+      isMockFunction: ((targetOrFn: unknown) => {
+        if (typeof targetOrFn === 'string') {
+          return isMockTargetInScope(browser, targetOrFn, false);
+        }
+        return isMockFunction.call(this, targetOrFn);
+      }) as ElectronServiceAPI['isMockFunction'],
       triggerDeeplink: async () => {
         throw new Error('browser.electron.triggerDeeplink() is not supported in browser mode.');
       },
@@ -934,7 +939,12 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
     execute: getMethod((script: string | AbstractFn, ...args: unknown[]) =>
       execute.apply(this, [browser, cdpBridge as ElectronCdpBridge, script, ...args]),
     ),
-    isMockFunction: getMethod(isMockFunction.bind(this)),
+    isMockFunction: getMethod((targetOrFn: unknown) => {
+      if (typeof targetOrFn === 'string') {
+        return isMockTargetInScope(browser, targetOrFn, true);
+      }
+      return isMockFunction.call(this, targetOrFn);
+    }),
     mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName)),
     mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName)),
     resetAllMocks: getMethod((target?: string) => resetAllMocks.call(mockContext, target)),
@@ -954,4 +964,35 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
       await getMockUpdateScheduler(browser).schedule();
     }),
   } as unknown as ElectronServiceAPI<Target>;
+}
+
+// A multiremote root covers its own instances' mocks plus any mocks created on the root itself,
+// matching getMockOwners() without leaking mocks from unrelated services sharing the process.
+function getMocksInScope(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+): [string, ElectronFunctionMock][] {
+  if (!isMultiremote(browser)) {
+    return mockStore.getMocks(browser);
+  }
+  const mocks: [string, ElectronFunctionMock][] = [];
+  for (const name of browser.instances ?? []) {
+    const instance = browser.getInstance?.(name);
+    if (instance) {
+      mocks.push(...mockStore.getMocks(instance));
+    }
+  }
+  mocks.push(...mockStore.getMocks(browser));
+  return mocks;
+}
+
+function isMockTargetInScope(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  target: string,
+  includeClassMocks: boolean,
+): boolean {
+  const directId = `electron.${target}`;
+  const classConstructorId = `electron.${target}.__constructor`;
+  return getMocksInScope(browser).some(
+    ([mockId]) => mockId === directId || (includeClassMocks && mockId === classConstructorId),
+  );
 }
