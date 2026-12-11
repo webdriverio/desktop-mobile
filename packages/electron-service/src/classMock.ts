@@ -1,7 +1,7 @@
 import { type Mock, fn as vitestFn } from '@wdio/native-spy';
 import type { ElectronClassMock, ElectronFunctionMock, ExecuteOpts } from '@wdio/native-types';
 import { createLogger, runBulkMockOp } from '@wdio/native-utils';
-import { buildMockMethods, type MockApplyData, type MockReadAccessor } from './mockFactory.js';
+import { buildMockMethods, type MockApplyData, type MockReadAccessor, setMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
@@ -65,8 +65,7 @@ async function createPrototypeMock(
 
   const applyCalls = (data: MockApplyData) => applyAppCalls(outerMock, outerWithImplementation, data);
 
-  mock.__accessor = accessor;
-  mock.__applyCalls = applyCalls;
+  setMockSyncHooks(mock, { accessor, applyCalls });
 
   mock.update = async () => {
     await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
@@ -231,8 +230,7 @@ export async function createClassMock(
     browserToUse,
   });
 
-  constructorMock.__accessor = constructorAccessor;
-  constructorMock.__applyCalls = applyConstructorCalls;
+  setMockSyncHooks(constructorMock, { accessor: constructorAccessor, applyCalls: applyConstructorCalls });
 
   constructorMock.update = async () => {
     await updateNativeMock(browserToUse, constructorMock.getMockName(), constructorAccessor, applyConstructorCalls);

@@ -826,6 +826,35 @@ describe('browserPreload', () => {
       realm.runInWindow(`(${mocksPreload})();`);
       expect((realm.win.__wdio_mocks__ as Record<string, () => unknown>).cmd()).toBe('default');
     });
+    it('rebuilds remaining mocks preload when retrying unregister after remove succeeded and add failed', async () => {
+      const browser = makeFakeBrowser({ isBidi: true });
+      await registerBrowserIpcPreload(browser, '/* base */');
+
+      const regA = `() => { window.__wdio_mocks__['a'] = 'mockA'; }`;
+      const regB = `() => { window.__wdio_mocks__['b'] = 'mockB'; }`;
+      await syncBrowserPreloadMockRegister(browser, 'a', regA);
+      await syncBrowserPreloadMockRegister(browser, 'b', regB);
+
+      // Fail both attempts (initial + single retry) of adding the B-only preload after removing the shared A+B preload.
+      browser.scriptAddPreloadScript
+        .mockRejectedValueOnce(new Error('transient add failure 1'))
+        .mockRejectedValueOnce(new Error('transient add failure 2'));
+
+      await expect(syncBrowserPreloadMockUnregister(browser, 'a')).rejects.toThrow('transient add failure 2');
+      const addCallsAfterFailure = browser.scriptAddPreloadScript.mock.calls.length;
+
+      // Retrying unregister for 'a' must detect that the remaining 'b' preload is not installed and rebuild it.
+      await expect(syncBrowserPreloadMockUnregister(browser, 'a')).resolves.toBeUndefined();
+      expect(browser.scriptAddPreloadScript.mock.calls.length).toBe(addCallsAfterFailure + 1);
+      const rebuiltBody = browser.scriptAddPreloadScript.mock.calls.at(-1)?.[0].functionDeclaration ?? '';
+      expect(rebuiltBody).toContain('mockB');
+      expect(rebuiltBody).not.toContain('mockA');
+
+      // Once synchronized, another redundant unregister for 'a' is a no-op.
+      const addCallsAfterRebuild = browser.scriptAddPreloadScript.mock.calls.length;
+      await expect(syncBrowserPreloadMockUnregister(browser, 'a')).resolves.toBeUndefined();
+      expect(browser.scriptAddPreloadScript.mock.calls.length).toBe(addCallsAfterRebuild);
+    });
   });
 
   describe('BidiPreloadBrowser compatibility', () => {

@@ -338,12 +338,12 @@ describe('DioxusWorkerService', () => {
       });
     });
 
-    it('should reject naming the instance that has no window with the label, after switching the others', async () => {
+    it('should reject naming the instance that has no window with the label, after the others resolve', async () => {
       const { fakes, dioxusOf } = await setUp();
       vi.mocked(fakes.browserA.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
       vi.mocked(fakes.browserB.execute).mockResolvedValueOnce({ __wdio_value__: ['main'] });
       Object.assign(fakes.browserA, {
-        getWindowHandle: vi.fn().mockResolvedValue('main'),
+        getWindowHandle: vi.fn().mockResolvedValue('window-1'),
         getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
       });
 
@@ -354,12 +354,12 @@ describe('DioxusWorkerService', () => {
       expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
     });
 
-    it('should switch every instance from switchWindow on the root', async () => {
+    it('should resolve switchWindow on the root when every instance is in that window', async () => {
       const { fakes, dioxusOf } = await setUp();
       for (const instance of [fakes.browserA, fakes.browserB]) {
         vi.mocked(instance.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
         Object.assign(instance, {
-          getWindowHandle: vi.fn().mockResolvedValue('main'),
+          getWindowHandle: vi.fn().mockResolvedValue('window-1'),
           getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
         });
       }
@@ -367,9 +367,28 @@ describe('DioxusWorkerService', () => {
       await dioxusOf(fakes.root).switchWindow('window-1');
 
       for (const instance of [fakes.browserA, fakes.browserB]) {
-        expect(instance.getWindowHandles).toHaveBeenCalledOnce();
         expect(getCurrentWindowLabel(instance)).toBe('window-1');
       }
+    });
+
+    it("should reject switchWindow on the root naming the instance the embedded driver can't switch", async () => {
+      const { fakes, dioxusOf } = await setUp();
+      for (const [instance, current] of [
+        [fakes.browserA, 'window-1'],
+        [fakes.browserB, 'main'],
+      ] as const) {
+        vi.mocked(instance.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
+        Object.assign(instance, {
+          getWindowHandle: vi.fn().mockResolvedValue(current),
+          getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
+        });
+      }
+
+      await expect(dioxusOf(fakes.root).switchWindow('window-1')).rejects.toMatchObject({
+        message: `switchWindow('window-1') failed on browserB: [@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
+      });
+      expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
+      expect(getCurrentWindowLabel(fakes.browserB)).toBe('main');
     });
 
     it("should run the configured ops on every instance's mocks before each test", async () => {

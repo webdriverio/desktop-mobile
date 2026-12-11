@@ -28,20 +28,31 @@ export function innerMockPath(accessor: MockAccessor): string[] {
   }
 }
 
-/**
- * Shape of mock call data delivered to a mock's `__applyCalls()` by the
- * batched scheduler. Each mock variant uses what it needs and ignores the
- * rest (only browser-mode mocks consume invocationCallOrder).
- */
+// A browser-mode mock is read from the page by its channel, not from the Electron process
+export type MockReadAccessor = MockAccessor | { kind: 'browser'; channel: string };
+
+// Only browser-mode mocks use invocationCallOrder
 export interface MockApplyData {
   calls: unknown[][];
   results?: Array<{ type: string; value: unknown }>;
   invocationCallOrder?: number[];
 }
 
-// Re-export the user-facing accessor type from native-types under the local
-// `MockReadAccessor` alias for use across service modules.
-export type { ElectronMockReadAccessor as MockReadAccessor } from '@wdio/native-types';
+export interface MockSyncHooks {
+  accessor: MockReadAccessor;
+  applyCalls: (data: MockApplyData) => void;
+}
+
+// Kept off the mock object so the scheduler's hooks stay out of the public mock type
+const mockSyncHooks = new WeakMap<object, MockSyncHooks>();
+
+export function getMockSyncHooks(mock: object): MockSyncHooks | undefined {
+  return mockSyncHooks.get(mock);
+}
+
+export function setMockSyncHooks(mock: object, hooks: MockSyncHooks): void {
+  mockSyncHooks.set(mock, hooks);
+}
 
 // ============================================================================
 // Restore helper for API-function mocks

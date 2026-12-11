@@ -154,6 +154,37 @@ describe('window helpers', () => {
       expect(getCurrentWindowLabel(browser)).toBe('window-1');
     });
 
+    it("should stay in the embedded driver's current window when switching to it", async () => {
+      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']], handles: ['main', 'window-1'] });
+      vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
+
+      await switchWindowByLabel(browser, 'main');
+
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
+      expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it('should throw when switching the embedded driver to another window', async () => {
+      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']], handles: ['main', 'window-1'] });
+      vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
+
+      await expect(switchWindowByLabel(browser, 'window-1')).rejects.toMatchObject({
+        message: `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
+      });
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
+      expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it("should throw that the embedded driver can't switch windows after the session's window closes", async () => {
+      const { browser } = makeBrowser({ executeReturns: [['window-1']], handles: ['window-1'] });
+      vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
+
+      await expect(switchWindowByLabel(browser, 'window-1')).rejects.toMatchObject({
+        message: `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
+      });
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
+    });
+
     it('should throw with a discoverable message when the label is not in the bridge list', async () => {
       const { browser } = makeBrowser({ executeReturns: [['main']] });
       await expect(switchWindowByLabel(browser, 'nope')).rejects.toThrow(

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createClassMock } from '../src/classMock.js';
+import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
 
 let mockExecute: Mock;
@@ -61,6 +62,25 @@ describe('createClassMock()', () => {
 
     expect(mockBrowserWindow.__constructor).toBeDefined();
     expect(mockBrowserWindow.__constructor.getMockName()).toBe('electron.BrowserWindow.__constructor');
+  });
+
+  it('should register sync hooks for each method mock and the constructor mock', async () => {
+    class MockTray {
+      setImage() {}
+    }
+    mockExecute.mockImplementation(makeClassExecute({ Tray: MockTray }));
+
+    const mockTray = await createClassMock('Tray');
+
+    expect(getMockSyncHooks(mockTray.setImage)?.accessor).toStrictEqual({
+      kind: 'prototype',
+      className: 'Tray',
+      methodName: 'setImage',
+    });
+    expect(getMockSyncHooks(mockTray.__constructor)?.accessor).toStrictEqual({
+      kind: 'constructor',
+      className: 'Tray',
+    });
   });
 
   it('should sync constructor calls from inner mock via update()', async () => {

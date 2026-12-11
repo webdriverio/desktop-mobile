@@ -525,7 +525,9 @@ export async function syncBrowserPreloadMockUnregister(browser: BidiPreloadBrows
     targets.map(async ({ browser: targetBrowser, session }) => {
       const existing = session.mocks.get(name);
       const removed = session.mocks.delete(name);
-      if (!removed && session.stalePreloadIds.size === 0) {
+      const desiredScript =
+        session.mocks.size > 0 ? buildMocksPreloadFunctionDeclaration(session.mocks.values()) : undefined;
+      if (!removed && session.stalePreloadIds.size === 0 && desiredScript === session.lastAppliedScript) {
         return;
       }
       let cleanupPromise: Promise<unknown> | undefined;
