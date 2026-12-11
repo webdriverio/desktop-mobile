@@ -5,6 +5,71 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [@wdio/dioxus-bridge@2.0.0-next.2] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-bridge@v2.0.0-next.1...wdio-dioxus-bridge@v2.0.0-next.2)
+
+### Breaking
+
+- **dioxus**: throw from switchWindow() for another window with the embedded driver (PR [#1233](https://github.com/webdriverio/desktop-mobile/pull/1233))
+
+## [@wdio/dioxus-service@2.0.0-next.3] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0-next.2...wdio-dioxus-service@v2.0.0-next.3)
+
+### Breaking
+
+- **dioxus**: throw from switchWindow() for another window with the embedded driver (PR [#1233](https://github.com/webdriverio/desktop-mobile/pull/1233))
+- **electron**: throw when a mock's calls can't be read (PR [#1242](https://github.com/webdriverio/desktop-mobile/pull/1242) · closes [#1241](https://github.com/webdriverio/desktop-mobile/issues/1241))
+
+## [wdio-dioxus-embedded-driver@2.0.0-next.2] - 2026-12-11
+
+### Breaking
+
+- **dioxus**: throw from switchWindow() for another window with the embedded driver (\#1233)
+
+## [@wdio/tauri-service@2.0.0-next.3] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-tauri-service@v2.0.0-next.2...wdio-tauri-service@v2.0.0-next.3)
+
+### Breaking
+
+- **electron**: throw when a mock's calls can't be read (PR [#1242](https://github.com/webdriverio/desktop-mobile/pull/1242) · closes [#1241](https://github.com/webdriverio/desktop-mobile/issues/1241))
+
+## [@wdio/electron-service@11.0.0-next.3] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electron-service@v11.0.0-next.2...wdio-electron-service@v11.0.0-next.3)
+
+### Breaking
+
+- **electron,native-types**: keep the mock-update scheduler's hooks off the public mock type (PR [#1234](https://github.com/webdriverio/desktop-mobile/pull/1234))
+- **electron**: throw when a mock's calls can't be read (PR [#1242](https://github.com/webdriverio/desktop-mobile/pull/1242) · closes [#1241](https://github.com/webdriverio/desktop-mobile/issues/1241))
+
+### Changed
+
+- **electron**: add [#1183](https://github.com/webdriverio/desktop-mobile/issues/1183) to the release notes (PR [#1232](https://github.com/webdriverio/desktop-mobile/pull/1232))
+
+### Fixed
+
+- **electron**: return the existing mock when mocking a class again (PR [#1236](https://github.com/webdriverio/desktop-mobile/pull/1236) · closes [#1216](https://github.com/webdriverio/desktop-mobile/issues/1216))
+
+## [@wdio/native-spy@2.0.0-next.3] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-spy@v2.0.0-next.2...wdio-native-spy@v2.0.0-next.3)
+
+### Breaking
+
+- **electron**: throw when a mock's calls can't be read (PR [#1242](https://github.com/webdriverio/desktop-mobile/pull/1242) · closes [#1241](https://github.com/webdriverio/desktop-mobile/issues/1241))
+
+## [@wdio/native-types@3.0.0-next.3] - 2026-12-11
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-types@v3.0.0-next.2...wdio-native-types@v3.0.0-next.3)
+
+### Breaking
+
+- **electron,native-types**: keep the mock-update scheduler's hooks off the public mock type (PR [#1234](https://github.com/webdriverio/desktop-mobile/pull/1234))
+- **dioxus**: throw from switchWindow() for another window with the embedded driver (PR [#1233](https://github.com/webdriverio/desktop-mobile/pull/1233))
+
 ## [@wdio/dioxus-service@2.0.0-next.2] - 2026-12-10
 
 [Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0-next.1...wdio-dioxus-service@v2.0.0-next.2)
