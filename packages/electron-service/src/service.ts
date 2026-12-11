@@ -139,10 +139,8 @@ class MockUpdateScheduler {
       }
     }
 
-    // Each lane is retried once (after 50 ms) before failing hard (see tryUpdate). Silently
-    // swallowing a mock-update failure leaves mock.calls empty downstream, which is harder to
-    // diagnose than an AggregateError surfaced at the call site. Empty native/browser lanes are
-    // omitted — their batch helpers early-return, so including them only adds no-op scaffold.
+    // A lane whose read fails is retried once (see tryUpdate) and then throws, as calls left silently empty are
+    // harder to diagnose.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
       ...(native.length > 0
         ? [{ label: laneLabel('native', native), run: () => batchUpdateNativeMocks(this.#browser, native) }]

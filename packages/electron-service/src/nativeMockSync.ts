@@ -69,11 +69,10 @@ export async function readNativeMocks(
         }
         return v;
       };
-      // A value that can't be copied, such as a BigInt or a cycle, becomes a marker; the others still arrive.
+      // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
       const copy = (v: unknown) => {
         try {
           const json = JSON.stringify(v, replacer);
-          // JSON can't encode a function or symbol, so it reads as null in an argument list and as undefined in a result
           return json === undefined ? undefined : JSON.parse(json);
         } catch (e) {
           return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };

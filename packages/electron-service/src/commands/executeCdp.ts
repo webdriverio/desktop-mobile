@@ -77,7 +77,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
   }
 
   if (executionError) {
-    // The script's error is the one to throw, so a failed read only warns
+    // Throw the script's error; a failed read only warns.
     await syncMockStatus(browser, args).catch((error) =>
       log.warn(`Mock update failed after the script threw: ${errorMessage(error)}`),
     );

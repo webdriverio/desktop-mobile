@@ -32,8 +32,8 @@ const CALL_DATA_REPLACER = `function(_k, v) {
   }`;
 
 /**
- * The page-side read of a mock's calls and results. Each argument and result is copied on its own, and one
- * that can't be, such as a BigInt or a cycle, becomes a marker, so the mock's other values still arrive.
+ * The page-side read of a mock's calls and results. Each value is copied on its own, so one that can't be,
+ * such as a BigInt, becomes a marker without losing the rest.
  */
 export function buildCallDataReadScript(paramName: string, mockName: string): string {
   return `(${paramName}) => {
