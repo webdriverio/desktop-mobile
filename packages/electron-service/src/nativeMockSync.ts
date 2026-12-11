@@ -73,7 +73,7 @@ export async function readNativeMocks(
       const copy = (v: unknown) => {
         try {
           const json = JSON.stringify(v, replacer);
-          // JSON can't encode a function or symbol, so leave it for CDP to drop, as a whole-array copy did
+          // JSON can't encode a function or symbol, so it reads as null in an argument list and as undefined in a result
           return json === undefined ? undefined : JSON.parse(json);
         } catch (e) {
           return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
