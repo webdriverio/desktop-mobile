@@ -184,7 +184,7 @@ await browser.dioxus.restoreAllMocks();
 
 ### `browser.dioxus.switchWindow(label)`
 
-Switch the active Dioxus window for subsequent operations. Changes the window that `browser.dioxus.execute()` and other Dioxus-specific operations target.
+Switch the session to the window labelled `label`. The embedded driver can't switch windows yet ([#722](https://github.com/webdriverio/desktop-mobile/issues/722)), so this throws for any window but the session's own.
 
 **Parameters:**
 
@@ -195,19 +195,16 @@ Switch the active Dioxus window for subsequent operations. Changes the window th
 **Example:**
 
 ```typescript
-// Switch to the second window the app opened
-await browser.dioxus.switchWindow('window-1');
-
-// Now executes in that window
-const data = await browser.dioxus.execute(({ invoke }) => invoke('get_settings'));
-
-// Switch back to main window
+// The session's own window: resolves
 await browser.dioxus.switchWindow('main');
+
+// Another window: the embedded driver throws
+await expect(browser.dioxus.switchWindow('window-1')).rejects.toThrow();
 ```
 
 **Note:** The window label must exist in your Dioxus app. Use `browser.dioxus.listWindows()` to get available labels.
 
-**Multiremote:** On the root, `switchWindow` switches every instance to the window. If any instance fails, for example because it has no window with that label, the others still switch, and it rejects with an error naming each instance that failed.
+**Multiremote:** On the root, `switchWindow` runs on every instance. If any instance fails, for example because it has no window with that label or the embedded driver can't move it there, the others still run, and it rejects with an error naming each instance that failed.
 
 ---
 
