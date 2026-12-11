@@ -11,7 +11,7 @@ Browser mode is the right choice when your tests are renderer-focused: asserting
 It is **not** suitable when your tests need to:
 
 - Call `browser.dioxus.execute()` to run code with access to the bridge
-- List windows with `browser.dioxus.listWindows()`
+- List or switch windows with `browser.dioxus.listWindows()` or `browser.dioxus.switchWindow()`
 - Use `browser.dioxus.triggerDeeplink()`
 - Assert on real command round-trips to a running Rust backend
 

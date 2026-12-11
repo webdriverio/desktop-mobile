@@ -206,7 +206,7 @@ await expect(browser.dioxus.switchWindow('window-1')).rejects.toThrow();
 
 **Note:** The window label must exist in your Dioxus app. Use `browser.dioxus.listWindows()` to get available labels.
 
-**Multiremote:** On the root, `switchWindow` switches every instance to the window. If any instance fails, for example because it has no window with that label, the others still switch, and it rejects with an error naming each instance that failed.
+**Multiremote:** On the root, `switchWindow` runs on every instance. If any instance fails, for example because it has no window with that label or the embedded driver can't move it there, the others still run, and it rejects with an error naming each instance that failed.
 
 ---
 

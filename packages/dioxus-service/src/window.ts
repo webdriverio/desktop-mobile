@@ -8,7 +8,8 @@
 //   - A per-sessionId label cache so service code can ask "what window did
 //     the user last switch to?" without re-querying the bridge.
 //   - `switchWindowByLabel` which validates the label exists, resolves it
-//     to a WebDriver handle, and updates the cache.
+//     to a WebDriver handle, and updates the cache. The embedded driver
+//     can't switch windows, so there it only accepts the session's window.
 
 import { createLogger } from '@wdio/native-utils';
 
@@ -101,8 +102,11 @@ export async function listWindowLabels(browser: WebdriverIO.Browser): Promise<st
  * label it corresponds to. Returns the handle string for the matching
  * label, or throws if no handle reports that label.
  */
-async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: string): Promise<string> {
-  const handles = await browser.getWindowHandles();
+async function resolveLabelToHandle(
+  browser: WebdriverIO.Browser,
+  targetLabel: string,
+  handles: string[],
+): Promise<string> {
   const discovered = new Map<string, string>();
 
   for (const handle of handles) {
@@ -130,9 +134,11 @@ async function resolveLabelToHandle(browser: WebdriverIO.Browser, targetLabel: s
  * Switch the active WebDriver context to the window labelled `label`.
  *
  *   1. Validates that `label` is in the bridge's live-window list.
- *   2. Walks handles via `resolveLabelToHandle` (which leaves the driver
- *      on the matching handle as a side effect).
- *   3. Updates the per-session label cache.
+ *   2. On the embedded driver, whose handles are the labels, resolves only
+ *      when `label` is the session's window and throws for any other.
+ *   3. Otherwise walks handles via `resolveLabelToHandle` (which leaves the
+ *      driver on the matching handle as a side effect).
+ *   4. Updates the per-session label cache.
  *
  * If resolution fails, the original handle is restored before the error
  * is propagated.
@@ -145,10 +151,11 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
     );
   }
 
+  const handles = await browser.getWindowHandles();
   const originalHandle = await browser.getWindowHandle();
   // The embedded driver's handles are the window labels. Workaround for #722: every window takes
   // scripts from one queue, so the session can't move to another window. Drop once scripts are routed per window.
-  if (available.includes(originalHandle)) {
+  if (handles.includes(label)) {
     if (label !== originalHandle) {
       throw new Error(
         `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "${originalHandle}"`,
@@ -161,7 +168,7 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   try {
     // resolveLabelToHandle leaves the driver focused on the matching
     // handle when it succeeds — no follow-up switchToWindow call needed.
-    await resolveLabelToHandle(browser, label);
+    await resolveLabelToHandle(browser, label, handles);
   } catch (switchError) {
     await browser.switchToWindow(originalHandle).catch(() => undefined);
     // Re-throw the inner error unmodified — it already carries the

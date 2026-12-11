@@ -155,7 +155,7 @@ describe('window helpers', () => {
     });
 
     it("should stay in the embedded driver's current window when switching to it", async () => {
-      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']] });
+      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']], handles: ['main', 'window-1'] });
       vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
 
       await switchWindowByLabel(browser, 'main');
@@ -165,7 +165,7 @@ describe('window helpers', () => {
     });
 
     it('should throw when switching the embedded driver to another window', async () => {
-      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']] });
+      const { browser } = makeBrowser({ executeReturns: [['main', 'window-1']], handles: ['main', 'window-1'] });
       vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
 
       await expect(switchWindowByLabel(browser, 'window-1')).rejects.toMatchObject({
@@ -173,6 +173,16 @@ describe('window helpers', () => {
       });
       expect(browser.switchToWindow).not.toHaveBeenCalled();
       expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it("should throw that the embedded driver can't switch windows after the session's window closes", async () => {
+      const { browser } = makeBrowser({ executeReturns: [['window-1']], handles: ['window-1'] });
+      vi.mocked(browser.getWindowHandle).mockResolvedValue('main');
+
+      await expect(switchWindowByLabel(browser, 'window-1')).rejects.toMatchObject({
+        message: `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
+      });
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
     });
 
     it('should throw with a discoverable message when the label is not in the bridge list', async () => {
