@@ -376,6 +376,28 @@ describe('execute', () => {
     expect(sent).not.toContain('__wdio_tauri');
     expect(sent).toContain('async(42)');
   });
+
+  it('should pass InvokeOptions through to real invoke for unmocked commands while passing only args to mocks', async () => {
+    await execute('(tauri) => tauri.core.invoke("cmd", { a: 1 }, { headers: { "x-test": "1" } })');
+
+    const pluginCalls = originalInvoke.mock.calls.filter((call: unknown[]) => call[0] === 'plugin:wdio|execute');
+    const wrapped = pluginCalls[0][1].request.script as string;
+
+    const realInvoke = vi.fn().mockResolvedValue('real-result');
+    (window as any).__wdio_original_core__ = { invoke: realInvoke };
+    delete (window as any).__wdio_mocks__;
+
+    await expect(new Function(`return ${wrapped}`)()).resolves.toBe('real-result');
+    expect(realInvoke).toHaveBeenCalledWith('cmd', { a: 1 }, { headers: { 'x-test': '1' } });
+
+    realInvoke.mockClear();
+    const mockFn = vi.fn().mockResolvedValue('mock-result');
+    (window as any).__wdio_mocks__ = { cmd: mockFn };
+
+    await expect(new Function(`return ${wrapped}`)()).resolves.toBe('mock-result');
+    expect(mockFn).toHaveBeenCalledWith({ a: 1 });
+    expect(realInvoke).not.toHaveBeenCalled();
+  });
 });
 
 describe('setupConsoleForwarding', () => {

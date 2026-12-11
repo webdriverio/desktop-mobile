@@ -158,6 +158,41 @@ describe('wrapScriptForDirectEval', () => {
       await expect(run(wrapped)).resolves.toMatchObject({ value: 42 });
       await expect(run(wrapped, 5)).resolves.toMatchObject({ value: 10 });
     });
+
+    it('should pass InvokeOptions through to real invoke for unmocked commands', async () => {
+      const realInvoke = vi.fn().mockResolvedValue('ok');
+      vi.stubGlobal('window', { __wdio_original_core__: { invoke: realInvoke } });
+
+      const result = await run(
+        wrapScriptForDirectEval(
+          '(tauri) => tauri.core.invoke("get_secret", { id: 1 }, { headers: { "x-token": "abc" } })',
+          '[]',
+        ),
+      );
+
+      expect(result).toEqual({ ok: true, value: 'ok', undef: false });
+      expect(realInvoke).toHaveBeenCalledWith('get_secret', { id: 1 }, { headers: { 'x-token': 'abc' } });
+    });
+
+    it('should pass only args to mocked commands even when InvokeOptions are provided', async () => {
+      const realInvoke = vi.fn();
+      const mockCmd = vi.fn().mockResolvedValue('mocked');
+      vi.stubGlobal('window', {
+        __wdio_original_core__: { invoke: realInvoke },
+        __wdio_mocks__: { get_secret: mockCmd },
+      });
+
+      const result = await run(
+        wrapScriptForDirectEval(
+          '(tauri) => tauri.core.invoke("get_secret", { id: 1 }, { headers: { "x-token": "abc" } })',
+          '[]',
+        ),
+      );
+
+      expect(result).toEqual({ ok: true, value: 'mocked', undef: false });
+      expect(mockCmd).toHaveBeenCalledWith({ id: 1 });
+      expect(realInvoke).not.toHaveBeenCalled();
+    });
   });
 
   describe('callback contract', () => {
