@@ -28,13 +28,10 @@ export function innerMockPath(accessor: MockAccessor): string[] {
   }
 }
 
+// A browser-mode mock is read from the page by its channel, not from the Electron process
 export type MockReadAccessor = MockAccessor | { kind: 'browser'; channel: string };
 
-/**
- * Shape of mock call data the batched scheduler hands to a mock's `applyCalls`.
- * Each mock variant uses what it needs and ignores the rest
- * (only browser-mode mocks consume invocationCallOrder).
- */
+// Only browser-mode mocks use invocationCallOrder
 export interface MockApplyData {
   calls: unknown[][];
   results?: Array<{ type: string; value: unknown }>;

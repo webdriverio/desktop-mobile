@@ -118,11 +118,8 @@ class MockUpdateScheduler {
       return;
     }
 
-    // Split mocks by accessor kind so we can route each subset through the
-    // right transport in exactly one round-trip: native mocks ride
-    // browser.electron.execute() over CDP, browser-mode mocks ride a plain
-    // browser.execute() against window.__wdio_mocks__. Mocks without an
-    // accessor (legacy test doubles) fall back to per-mock update().
+    // One round trip per lane: native mocks are read over CDP, browser-mode mocks from the page.
+    // A mock without sync hooks falls back to its own update().
     const native: Array<[string, ElectronMock]> = [];
     const browserMode: Array<[string, ElectronMock]> = [];
     const legacy: Array<[string, ElectronMock]> = [];
@@ -147,7 +144,7 @@ class MockUpdateScheduler {
       ...legacy.map(([mockId, m]) => ({
         label: `legacy:${mockId}`,
         run: async () => {
-          log.debug(`Updating legacy mock (no accessor): ${mockId}`);
+          log.debug(`Updating legacy mock (no sync hooks): ${mockId}`);
           await m.update?.();
         },
       })),
@@ -197,10 +194,6 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-/**
- * Reads every registered native mock's record in one browser.electron.execute() round trip, then
- * each mock applies its own through its applyCalls hook.
- */
 async function batchUpdateNativeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -227,15 +220,7 @@ async function batchUpdateNativeMocks(
   }
 }
 
-/**
- * Walk every registered browser-mode mock through a single browser.execute()
- * round-trip against window.__wdio_mocks__. Each channel's read script is
- * built by the interceptor (same serialisation contract as per-mock update()),
- * then the batch wrapper invokes them inside one round-trip. Ids and scripts
- * are passed as WebDriver args, not spliced into the script source. Raw
- * payloads run through parseCallData() per mock to restore the `undefined`
- * and `Error` markers, then go to each mock's applyCalls hook.
- */
+// Ids and scripts go in as WebDriver args, never spliced into the script source
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -248,8 +233,7 @@ async function batchUpdateBrowserModeMocks(
     const accessor = getMockSyncHooks(m)?.accessor;
     return accessor?.kind === 'browser' ? accessor.channel : '';
   });
-  // One script per channel — same source the per-mock update() path uses, so
-  // both paths share a single Error-serialisation contract.
+  // The script each mock's own update() runs, so both paths serialise errors alike
   const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
 
   const raw = (await browser.execute(

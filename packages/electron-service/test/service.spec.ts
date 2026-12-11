@@ -333,9 +333,7 @@ describe('Electron Worker Service', () => {
       const original = vi.fn().mockResolvedValue('ok');
       await overrideFn?.call({} as unknown as WebdriverIO.Element, original);
 
-      // Batched scheduler hands the read-back call data to applyCalls; this
-      // proves the override still drives mock sync after the per-mock update()
-      // path was retired.
+      // The override syncs mocks through the batched scheduler
       expect(mockObj.applyCalls).toHaveBeenCalledTimes(1);
       expect(original).toHaveBeenCalled();
     });
@@ -413,9 +411,8 @@ describe('Electron Worker Service', () => {
       const original = vi.fn().mockResolvedValue('ok');
       await overrideFn.call({} as unknown as WebdriverIO.Element, original);
 
-      // Acceptance criteria: one CDP round-trip regardless of mock count.
+      // One CDP round trip, however many mocks
       expect(executeMock).toHaveBeenCalledTimes(1);
-      // Every registered mock still receives its slice via applyCalls.
       expect(mockA.applyCalls).toHaveBeenCalledTimes(1);
       expect(mockB.applyCalls).toHaveBeenCalledTimes(1);
       expect(mockC.applyCalls).toHaveBeenCalledTimes(1);
