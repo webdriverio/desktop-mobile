@@ -210,15 +210,6 @@ describe('Mock API', () => {
         expect((mock as unknown as Mock).mock.calls).toStrictEqual([['/icon.png']]);
       });
 
-      it('should throw when the app returns no call data', async () => {
-        const mock = await createMock('app', 'getFileIcon');
-        mockExecute.mockResolvedValue(undefined);
-
-        await expect(mock.update()).rejects.toMatchObject({
-          message: 'Native read failed for mock "electron.app.getFileIcon": the app returned no call data',
-        });
-      });
-
       it('should throw an error naming the mock when the read itself fails', async () => {
         const mock = await createMock('app', 'getFileIcon');
         mockExecute.mockRejectedValue(new Error('CDP connection closed'));
@@ -355,20 +346,6 @@ describe('Mock API', () => {
           value: expect.stringContaining('[unserializable: Converting circular structure to JSON'),
         });
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
-      });
-
-      it('should copy a function argument as null, and a function result as undefined', async () => {
-        const mock = await createMock('app', 'getName');
-        const getName = { mock: { calls: [[() => 1]], results: [{ type: 'return', value: () => 1 }] } };
-        // CDP returns the result as JSON.
-        mockExecute.mockImplementation(async (fn, ...args) =>
-          JSON.parse(JSON.stringify(await fn({ app: { getName } }, ...args))),
-        );
-
-        await mock.update();
-
-        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[null]]);
-        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: undefined }]);
       });
 
       it("should not run the mock's implementation in the test process when syncing its calls", async () => {

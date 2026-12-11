@@ -120,16 +120,11 @@ export async function readNativeMocks(
     items,
     { internal: true },
   );
-  // No reply means the read itself failed, e.g. with no CDP bridge, so the calls are unknown, not empty
-  if (!records) {
-    throw new Error('the app returned no call data');
-  }
-
   return Object.fromEntries(
     accessors.map(([id]) => {
-      const record = records[id];
+      const record = records?.[id];
       if (!record || record.__error) {
-        const reason = record?.__error ?? "the app's reply had no record for it";
+        const reason = record?.__error ?? 'the app sent no call data for it';
         return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${reason}`) }];
       }
       const data = parseCallData(record);

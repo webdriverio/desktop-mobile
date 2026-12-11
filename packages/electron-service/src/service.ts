@@ -139,19 +139,12 @@ class MockUpdateScheduler {
       }
     }
 
-    // A lane whose read fails is retried once (see tryUpdate) and then throws, as calls left silently empty are
-    // harder to diagnose.
+    // A failed lane is retried once (see tryUpdate) and then throws, as calls left silently empty are harder to
+    // diagnose.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
-      ...(native.length > 0
-        ? [{ label: laneLabel('native', native), run: () => batchUpdateNativeMocks(this.#browser, native) }]
-        : []),
+      ...(native.length > 0 ? [{ label: 'native', run: () => batchUpdateNativeMocks(this.#browser, native) }] : []),
       ...(browserMode.length > 0
-        ? [
-            {
-              label: laneLabel('browser', browserMode),
-              run: () => batchUpdateBrowserModeMocks(this.#browser, browserMode),
-            },
-          ]
+        ? [{ label: 'browser', run: () => batchUpdateBrowserModeMocks(this.#browser, browserMode) }]
         : []),
       ...legacy.map(([mockId, m]) => ({
         label: `legacy:${mockId}`,
@@ -182,15 +175,11 @@ class MockUpdateScheduler {
   }
 }
 
-// A lane's read succeeded but some of its mocks' calls couldn't be read; the others were applied.
+// Some of a lane's mocks couldn't be read; the others were applied.
 class MockReadErrors extends Error {
   constructor(readonly errors: Error[]) {
     super(errors.map((error) => error.message).join('; '));
   }
-}
-
-function laneLabel(lane: string, entries: Array<[string, ElectronMock]>): string {
-  return `${lane} (${entries.map(([id]) => id).join(', ')})`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -204,10 +193,6 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   try {
     await run();
   } catch (firstError) {
-    // The reply arrived, so a retry would read the same data
-    if (firstError instanceof MockReadErrors) {
-      throw firstError;
-    }
     log.debug(`Mock update lane "${label}" failed, retrying in 50ms:`, firstError);
     await sleep(50);
     await run();
@@ -287,15 +272,11 @@ async function batchUpdateBrowserModeMocks(
     ids,
     perChannelScripts,
   )) as Record<string, unknown> | null;
-  if (!raw || typeof raw !== 'object') {
-    throw new Error('the page returned no call data');
-  }
-
   const failures: Error[] = [];
   for (const [id, m] of entries) {
-    const slice = raw[id] as { __error?: string } | undefined;
+    const slice = raw?.[id] as { __error?: string } | undefined;
     if (!slice || slice.__error) {
-      const reason = slice?.__error ?? 'the page returned no call data';
+      const reason = slice?.__error ?? 'the page sent no call data for it';
       failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
       continue;
     }

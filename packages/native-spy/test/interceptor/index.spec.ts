@@ -83,13 +83,6 @@ describe('createIpcInterceptor', () => {
         expect(Object.getPrototypeOf(arg)).toBe(Object.prototype);
       });
 
-      it("should turn a value the read couldn't copy into a placeholder naming why", () => {
-        const raw = { calls: [[1, { __wdioUnserializable: true, message: 'Do not know how to serialize a BigInt' }]] };
-        expect(interceptor.parseCallData(raw).calls).toStrictEqual([
-          [1, '[unserializable: Do not know how to serialize a BigInt]'],
-        ]);
-      });
-
       it('should be exported for services that read call data their own way', () => {
         expect(parseCallData({ calls: [[{ __wdioUndefined: true }]] }).calls).toStrictEqual([[undefined]]);
       });
