@@ -1,8 +1,8 @@
 {
   "packages/dioxus-bridge": {
     "name": "@wdio/dioxus-bridge",
-    "version": "2.0.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
+    "version": "2.0.0-next.2",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "1.1.0",
       "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
@@ -19,8 +19,8 @@
   },
   "packages/dioxus-embedded-driver": {
     "name": "wdio-dioxus-embedded-driver",
-    "version": "2.0.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
+    "version": "2.0.0-next.2",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "1.1.0",
       "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
@@ -28,8 +28,8 @@
   },
   "packages/dioxus-service": {
     "name": "@wdio/dioxus-service",
-    "version": "2.0.0-next.2",
-    "at": "a61c93e91e7810c082885dfd3992335dca906f36",
+    "version": "2.0.0-next.3",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "1.1.0",
       "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
@@ -55,8 +55,8 @@
   },
   "packages/electron-service": {
     "name": "@wdio/electron-service",
-    "version": "11.0.0-next.2",
-    "at": "a61c93e91e7810c082885dfd3992335dca906f36",
+    "version": "11.0.0-next.3",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "10.4.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
@@ -96,8 +96,8 @@
   },
   "packages/native-spy": {
     "name": "@wdio/native-spy",
-    "version": "2.0.0-next.2",
-    "at": "a61c93e91e7810c082885dfd3992335dca906f36",
+    "version": "2.0.0-next.3",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "1.4.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
@@ -105,8 +105,8 @@
   },
   "packages/native-types": {
     "name": "@wdio/native-types",
-    "version": "3.0.0-next.2",
-    "at": "a61c93e91e7810c082885dfd3992335dca906f36",
+    "version": "3.0.0-next.3",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "2.6.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
@@ -146,8 +146,8 @@
   },
   "packages/tauri-service": {
     "name": "@wdio/tauri-service",
-    "version": "2.0.0-next.2",
-    "at": "a61c93e91e7810c082885dfd3992335dca906f36",
+    "version": "2.0.0-next.3",
+    "at": "c355c34415f4d90bff593493fd54d3ba1b915b6c",
     "lastStable": {
       "version": "1.5.1",
       "at": "ba733f664e034976499fd3d43cf940f357f904c4"
