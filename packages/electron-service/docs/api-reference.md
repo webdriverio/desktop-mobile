@@ -63,7 +63,7 @@ Creates an Electron capabilities object for use with `startWdioSession()` or in 
 ```ts
 import { createElectronCapabilities } from '@wdio/electron-service';
 
-createElectronCapabilities(options: ElectronServiceOptions): ElectronStandaloneCapability
+createElectronCapabilities(options: ElectronServiceOptions): ElectronCapabilities
 ```
 
 **Parameters:**
@@ -87,7 +87,7 @@ See [Configuration](./configuration.md) for the full list of `ElectronServiceOpt
 
 **Returns:**
 
-`ElectronStandaloneCapability` - A single capabilities object
+`ElectronCapabilities` - A single capabilities object
 
 **Throws:**
 
@@ -107,7 +107,7 @@ const caps = createElectronCapabilities({
   logDir: './test-logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 ```
 
 **See Also:**
@@ -172,17 +172,19 @@ Starts a WebdriverIO session in standalone mode (without the WDIO test runner). 
 import { startWdioSession } from '@wdio/electron-service';
 
 startWdioSession(
-  capabilities: ElectronServiceCapabilities,
+  capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser>
 ```
 
 **Parameters:**
 
-| Parameter       | Type                                                      | Description                                                                                                                                                                |
-| --------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities`  | `ElectronServiceCapabilities`                             | An array of standalone capability objects (typically one, built with [`createElectronCapabilities()`](#createelectroncapabilities)), or a multiremote capabilities object. |
-| `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. Service-level options applied to all capabilities (e.g., `rootDir`), and standalone session options.                                                             |
+| Parameter       | Type                                                      | Description                                                                                                                                                                                                                                                                                                                           |
+| --------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities`  | `ElectronCapabilities`                                    | The session's capabilities, typically built with [`createElectronCapabilities()`](#createelectroncapabilities).                                                                                                                                                                                                                       |
+| `globalOptions` | `ElectronServiceGlobalOptions & StandaloneSessionOptions` | Optional. The service-level options, such as `rootDir` and `devServer`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `wdio:electronServiceOptions` in the capabilities take precedence over them, as in a WebdriverIO config. |
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.electron.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:**
 
@@ -199,7 +201,7 @@ const caps = createElectronCapabilities({
   logDir: './logs',
 });
 
-const browser = await startWdioSession([caps]);
+const browser = await startWdioSession(caps);
 
 try {
   const name = await browser.electron.execute((electron) => electron.app.getName());
@@ -435,6 +437,8 @@ await expect($('#status')).toHaveText('ready');
 Mocks an Electron API function when provided with an API name and function name. Returns a [mock object](#mock-object-methods).
 
 When called with only an API name (no function name), mocks an entire Electron class (e.g., `'Tray'`, `'BrowserWindow'`). Returns an [Electron class mock object](#electron-class-mock).
+
+If the function or class is already mocked, `mock()` resets the existing mock and returns it. A name that isn't a class in the app's `electron` module gives a class mock with no methods.
 
 **Signature:**
 

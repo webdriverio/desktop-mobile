@@ -394,21 +394,6 @@ clearMocks: true;
 
 ---
 
-### `clearMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are cleared. Only used when `clearMocks: true`.
-
-**Example:**
-
-```typescript
-clearMocks: true,
-clearMocksPrefix: 'clipboard'  // Only clears clipboard.* mocks
-```
-
-**Default:** `undefined`
-
----
-
 ### `resetMocks` (boolean, optional)
 
 If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.tauri.resetAllMocks()` in a `beforeEach`.
@@ -420,14 +405,6 @@ resetMocks: true;
 ```
 
 **Default:** `false`
-
----
-
-### `resetMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are reset. Only used when `resetMocks: true`.
-
-**Default:** `undefined`
 
 ---
 
@@ -443,15 +420,15 @@ restoreMocks: true;
 
 **Default:** `false`
 
----
+To limit one of these to some commands, call `browser.tauri.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
-### `restoreMocksPrefix` (string, optional)
+```typescript
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
+```
 
-If set, only mocks whose command name starts with this prefix are restored. Only used when `restoreMocks: true`.
-
-**Default:** `undefined`
-
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options, and their prefixes, from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
 
 ---
 

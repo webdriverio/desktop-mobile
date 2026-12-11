@@ -104,9 +104,24 @@ export interface DioxusServiceAPI<Target extends ServiceApiTarget = 'instance'> 
   mock(command: string): Promise<DioxusMock>;
   isMockFunction(target: string): boolean;
   isMockFunction(fn: unknown): fn is DioxusMockInstance;
-  clearAllMocks(prefix?: string): Promise<void>;
-  resetAllMocks(prefix?: string): Promise<void>;
-  restoreAllMocks(prefix?: string): Promise<void>;
+  /**
+   * Clear the Dioxus mocks.
+   *
+   * @param target clear only this command, such as `'read_file'` or `'read_*'`
+   */
+  clearAllMocks(target?: string): Promise<void>;
+  /**
+   * Reset the Dioxus mocks.
+   *
+   * @param target reset only this command, such as `'read_file'` or `'read_*'`
+   */
+  resetAllMocks(target?: string): Promise<void>;
+  /**
+   * Restore the Dioxus mocks.
+   *
+   * @param target restore only this command, such as `'read_file'` or `'read_*'`
+   */
+  restoreAllMocks(target?: string): Promise<void>;
 
   /** Switch the WebDriver session to the window labelled `label`. */
   switchWindow(label: string): Promise<void>;

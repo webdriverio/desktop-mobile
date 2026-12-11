@@ -6,6 +6,7 @@ import {
   failStartup as failStartupShared,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
@@ -82,8 +83,15 @@ export async function init(
   log.debug('Initializing Dioxus service in standalone mode…');
 
   const capabilities = copyCapabilities(callerCapabilities);
+  const serviceOptions = standaloneServiceOptions<DioxusServiceOptions & DioxusServiceGlobalOptions>({
+    capabilities,
+    capabilityKey: 'wdio:dioxusServiceOptions',
+    globalOptions,
+    apiName: 'dioxus',
+    log,
+  });
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-  const launcher = new DioxusLaunchService(globalOptions ?? {}, capabilities, testRunnerOpts);
+  const launcher = new DioxusLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
   await launcher.onPrepare(testRunnerOpts, [capabilities]);
 
@@ -104,7 +112,7 @@ export async function init(
 
   activeLaunchers.set(browser, launcher);
 
-  const service = new DioxusWorkerService(capabilities['wdio:dioxusServiceOptions'] ?? {}, capabilities);
+  const service = new DioxusWorkerService(serviceOptions, capabilities);
   try {
     await service.before(capabilities, [], browser);
   } catch (error) {

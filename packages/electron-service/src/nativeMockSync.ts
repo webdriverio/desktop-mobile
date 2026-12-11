@@ -1,7 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import { parseCallData } from '@wdio/native-spy/interceptor';
-import type { ExecuteOpts } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import type { ExecuteOpts, Result } from '@wdio/native-types';
+import { createLogger, errorMessage } from '@wdio/native-utils';
 import { innerMockPath, type MockAccessor, type MockApplyData } from './mockFactory.js';
 
 const log = createLogger('electron-service', 'mock');
@@ -13,7 +13,6 @@ type CallRecord = {
   results: RawResult[];
   settled?: Array<Settled | undefined>;
   __error?: string;
-  __resultsError?: string;
 };
 
 // The settle function of each placeholder for a result still pending in the app, for a later read to call.
@@ -44,92 +43,93 @@ function restorePromise(result: RawResult, settled: Settled | undefined): RawRes
 
 /**
  * Reads each inner mock's calls and results from the app in one round trip, keyed by the id paired
- * with its accessor.
+ * with its accessor. A mock whose calls couldn't be read gets an error instead.
  */
 export async function readNativeMocks(
   browser: WebdriverIO.Browser,
   accessors: Array<[string, MockAccessor]>,
-): Promise<Record<string, MockApplyData>> {
+): Promise<Record<string, Result<MockApplyData, Error>>> {
   if (accessors.length === 0) {
     return {};
   }
   const items = accessors.map(([id, accessor]): [string, string[]] => [id, innerMockPath(accessor)]);
 
-  const records =
-    (await browser.electron.execute<Promise<Record<string, CallRecord>>, [Array<[string, string[]]>, ExecuteOpts]>(
-      async (electron, items) => {
-        // JSON has no undefined or Error, so mark them for parseCallData to restore.
-        const replacer = (_k: string, v: unknown) => {
-          if (v === undefined) {
-            return { __wdioUndefined: true };
-          }
-          if (v instanceof Error) {
-            return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-          }
-          return v;
-        };
-        const copy = (v: unknown) => JSON.parse(JSON.stringify(v, replacer));
-        const pending = {};
-        const out: Record<string, CallRecord> = {};
-        for (const item of items) {
-          const id = item[0];
-          try {
-            const target = item[1].reduce<unknown>(
-              (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
-              electron,
-            ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
-            const record: CallRecord = {
-              calls: target?.mock?.calls ? copy(target.mock.calls) : [],
-              results: [],
-              settled: [],
-            };
-            // Copy each result on its own, so one that can't be copied doesn't take the calls with it.
-            for (const result of target?.mock?.results ?? []) {
+  const records = await browser.electron.execute<
+    Promise<Record<string, CallRecord> | undefined>,
+    [Array<[string, string[]]>, ExecuteOpts]
+  >(
+    async (electron, items) => {
+      // JSON has no undefined or Error, so mark them for parseCallData to restore.
+      const replacer = (_k: string, v: unknown) => {
+        if (v === undefined) {
+          return { __wdioUndefined: true };
+        }
+        if (v instanceof Error) {
+          return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
+        }
+        return v;
+      };
+      // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
+      const copy = (v: unknown) => {
+        try {
+          const json = JSON.stringify(v, replacer);
+          return json === undefined ? undefined : JSON.parse(json);
+        } catch (e) {
+          return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
+        }
+      };
+      const pending = {};
+      const out: Record<string, CallRecord> = {};
+      for (const item of items) {
+        const id = item[0];
+        try {
+          const target = item[1].reduce<unknown>(
+            (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
+            electron,
+          ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
+          const record: CallRecord = {
+            calls: (target?.mock?.calls ?? []).map((args) => args.map((arg) => copy(arg))),
+            results: [],
+            settled: [],
+          };
+          for (const result of target?.mock?.results ?? []) {
+            let value = result.value;
+            let settled: Settled | undefined;
+            if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
+              // A settled promise wins the race against `pending`, which tells the two apart without waiting.
               try {
-                let value = result.value;
-                let settled: Settled | undefined;
-                if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
-                  // A settled promise wins the race against `pending`, which tells the two apart without waiting.
-                  try {
-                    const awaited = await Promise.race([value, pending]);
-                    settled = awaited === pending ? 'pending' : 'fulfilled';
-                    value = awaited === pending ? undefined : awaited;
-                  } catch (e) {
-                    settled = 'rejected';
-                    value = e;
-                  }
-                }
-                record.results.push({ type: result.type, value: copy(value) });
-                record.settled?.push(settled);
+                const awaited = await Promise.race([value, pending]);
+                settled = awaited === pending ? 'pending' : 'fulfilled';
+                value = awaited === pending ? undefined : awaited;
               } catch (e) {
-                record.results.push({ type: 'return', value: copy(undefined) });
-                record.settled?.push(undefined);
-                record.__resultsError ??= e instanceof Error ? e.message : String(e);
+                settled = 'rejected';
+                value = e;
               }
             }
-            out[id] = record;
-          } catch (e) {
-            // Report the error, or empty calls would let assertions pass vacuously.
-            out[id] = { calls: [], results: [], __error: e instanceof Error ? e.message : String(e) };
+            record.results.push({ type: result.type, value: copy(value) });
+            record.settled?.push(settled);
           }
+          out[id] = record;
+        } catch (e) {
+          // Report the error, or empty calls would let assertions pass vacuously.
+          out[id] = { calls: [], results: [], __error: e instanceof Error ? e.message : String(e) };
         }
-        return out;
-      },
-      items,
-      { internal: true },
-    )) ?? {};
-
+      }
+      return out;
+    },
+    items,
+    { internal: true },
+  );
   return Object.fromEntries(
     accessors.map(([id]) => {
-      const record = records[id] ?? { calls: [], results: [] };
-      if (record.__error) {
-        log.warn(`Native read failed for mock "${id}": ${record.__error}`);
-      }
-      if (record.__resultsError) {
-        log.warn(`Native result read failed for mock "${id}", its calls were kept: ${record.__resultsError}`);
+      const record = records?.[id];
+      if (!record || record.__error) {
+        const reason = record?.__error ?? 'the app sent no call data for it';
+        return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${reason}`) }];
       }
       const data = parseCallData(record);
-      return [id, { ...data, results: data.results.map((result, i) => restorePromise(result, record.settled?.[i])) }];
+      const results = data.results.map((result, i) => restorePromise(result, record.settled?.[i]));
+      return [id, { ok: true, value: { ...data, results } }];
     }),
   );
 }
@@ -180,9 +180,19 @@ export function applyAppCalls(
 /** Reads one mock's record from the app and applies its new calls. */
 export async function updateNativeMock(
   browser: WebdriverIO.Browser,
+  mockName: string,
   accessor: MockAccessor,
   applyCalls: (data: MockApplyData) => void,
 ): Promise<void> {
-  const { mock } = await readNativeMocks(browser, [['mock', accessor]]);
-  applyCalls(mock);
+  let reads: Record<string, Result<MockApplyData, Error>>;
+  try {
+    reads = await readNativeMocks(browser, [[mockName, accessor]]);
+  } catch (error) {
+    throw new Error(`Native read failed for mock "${mockName}": ${errorMessage(error)}`, { cause: error });
+  }
+  const read = reads[mockName];
+  if (!read.ok) {
+    throw read.error;
+  }
+  applyCalls(read.value);
 }

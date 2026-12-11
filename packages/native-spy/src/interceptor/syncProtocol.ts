@@ -17,6 +17,9 @@ function reviveMarkers(value: unknown): unknown {
   if (obj.__wdioUndefined === true) {
     return undefined;
   }
+  if (obj.__wdioUnserializable === true) {
+    return `[unserializable: ${typeof obj.message === 'string' ? obj.message : 'unknown reason'}]`;
+  }
   if (obj.__wdioError === true) {
     const err = new Error(typeof obj.message === 'string' ? obj.message : '');
     if (typeof obj.name === 'string') {
@@ -31,7 +34,7 @@ function reviveMarkers(value: unknown): unknown {
   return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, reviveMarkers(v)]));
 }
 
-/** Restore the `undefined` and `Error` markers that a call-data read writes. */
+/** Restore the markers that a call-data read writes for `undefined`, `Error` and values it couldn't copy. */
 export function parseCallData(raw: unknown): MockCallData {
   if (!raw || typeof raw !== 'object') {
     return { calls: [], results: [], invocationCallOrder: [] };

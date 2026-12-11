@@ -175,6 +175,50 @@ describe('Mock API', () => {
         expect(returnedMock).toHaveBeenCalledTimes(0);
       });
 
+      it("should replace an argument that can't be copied, and keep the rest of the call", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        const getFileIcon = { mock: { calls: [['/icon.png', 1n]], results: [{ type: 'return', value: 'icon' }] } };
+        mockExecute.mockImplementation((fn, apiName, funcName) => fn({ app: { getFileIcon } }, apiName, funcName));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([
+          ['/icon.png', expect.stringContaining('[unserializable: ')],
+        ]);
+        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: 'icon' }]);
+      });
+
+      it("should throw, and keep the calls it has, when the app's calls can't be read", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        const getFileIcon = { mock: { calls: [['/icon.png']], results: [{ type: 'return', value: 'icon' }] } };
+        let readable = true;
+        const app = {
+          get getFileIcon() {
+            if (!readable) {
+              throw new Error('app is gone');
+            }
+            return getFileIcon;
+          },
+        };
+        mockExecute.mockImplementation((fn, apiName, funcName) => fn({ app }, apiName, funcName));
+        await mock.update();
+        readable = false;
+
+        await expect(mock.update()).rejects.toMatchObject({
+          message: 'Native read failed for mock "electron.app.getFileIcon": app is gone',
+        });
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([['/icon.png']]);
+      });
+
+      it('should throw an error naming the mock when the read itself fails', async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        mockExecute.mockRejectedValue(new Error('CDP connection closed'));
+
+        await expect(mock.update()).rejects.toMatchObject({
+          message: 'Native read failed for mock "electron.app.getFileIcon": CDP connection closed',
+        });
+      });
+
       it("should copy the app's results, including a value set with mockReturnValue", async () => {
         const mock = await createMock('app', 'getName');
         await mock.mockReturnValue('mocked');
@@ -279,7 +323,7 @@ describe('Mock API', () => {
         }
       });
 
-      it('should keep the calls when a result cannot be copied', async () => {
+      it("should replace a result that can't be copied, and keep the calls", async () => {
         const mock = await createMock('app', 'getName');
         const circular: Record<string, unknown> = {};
         circular.self = circular;
@@ -297,7 +341,10 @@ describe('Mock API', () => {
 
         const returnedMock = mock as unknown as Mock;
         expect(returnedMock.mock.calls).toStrictEqual([['a'], ['b']]);
-        expect(returnedMock.mock.results[0]).toStrictEqual({ type: 'return', value: undefined });
+        expect(returnedMock.mock.results[0]).toStrictEqual({
+          type: 'return',
+          value: expect.stringContaining('[unserializable: Converting circular structure to JSON'),
+        });
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
       });
 
@@ -796,6 +843,30 @@ describe('createElectronBrowserModeMock()', () => {
       await mock.update();
 
       expect(mock.mock.results).toStrictEqual([{ type: 'return', value: undefined }]);
+    });
+
+    it("should throw an error naming the mock, and keep its calls, when the page's calls can't be read", async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockRejectedValueOnce(new Error('Do not know how to serialize a BigInt'));
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": Do not know how to serialize a BigInt',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
+    });
+
+    it('should throw, and keep its calls, when the page returns no call data', async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockResolvedValueOnce(null);
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": the page returned no call data',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
     });
   });
 

@@ -127,17 +127,14 @@ interface FlutterServiceOptions {
   // Log capture: the device's logcat or syslog
   captureBackendLogs?: boolean;
 
-  // Clear, reset or restore every mock before each test, or only those under a prefix
+  // Clear, reset or restore every mock before each test
   clearMocks?: boolean;
   resetMocks?: boolean;
   restoreMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocksPrefix?: string;
-  restoreMocksPrefix?: string;
 }
 ```
 
-A prefix covers the target and everything under it: `'Foo'` matches `Foo` and `Foo.Bar`, but not `Foo2`.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.flutter.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead.
 
 These don't work as described yet:
 
@@ -188,9 +185,9 @@ expect(track.mock.calls).toHaveLength(1);
 - There's no `mockImplementation`, because a JavaScript function can't run in Dart. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.
 
-### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(targetOrFn)`
+### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
 
-Clear, reset or restore every mock on `browser.flutter`, or only those under `prefix`. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.flutter`, or only those of `target`. A target covers the name and everything under it: `'Analytics'` matches `Analytics` and `Analytics.track`, but not `Analytics2`. A `*` matches any characters: `'Analytics.track*'` covers `Analytics.track` and `Analytics.trackEvent`. Every other character matches literally. `isMockFunction` checks whether a target is mocked, or whether a value is a mock.
 
 ### `browser.flutter.triggerDeeplink(url)`
 
@@ -250,6 +247,8 @@ try {
   await cleanupWdioSession(browser);
 }
 ```
+
+The optional second argument takes the service options, as you'd pass them to the service in a WebdriverIO config, with the `wdio:flutterServiceOptions` in the capabilities taking precedence. It also sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.flutter.clearAllMocks()` and the like yourself.
 
 ## Known Limitations
 

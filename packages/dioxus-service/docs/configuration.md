@@ -233,27 +233,11 @@ If `true`, all mock call history is cleared before each test. Equivalent to call
 
 ---
 
-### `clearMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are cleared. Only used when `clearMocks: true`.
-
-**Default:** `undefined`
-
----
-
 ### `resetMocks` (boolean, optional)
 
 If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.dioxus.resetAllMocks()` in a `beforeEach`.
 
 **Default:** `false`
-
----
-
-### `resetMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are reset. Only used when `resetMocks: true`.
-
-**Default:** `undefined`
 
 ---
 
@@ -263,15 +247,15 @@ If `true`, all mocks are restored to their original implementations before each 
 
 **Default:** `false`
 
----
+To limit one of these to some commands, call `browser.dioxus.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
-### `restoreMocksPrefix` (string, optional)
+```typescript
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('read_*');
+});
+```
 
-If set, only mocks whose command name starts with this prefix are restored. Only used when `restoreMocks: true`.
-
-**Default:** `undefined`
-
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options, and their prefixes, from its own `wdio:dioxusServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:dioxusServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
 
 ---
 

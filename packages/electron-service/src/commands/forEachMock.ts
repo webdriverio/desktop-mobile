@@ -1,5 +1,5 @@
 import { forEachInstance, instanceFailuresError, settleOnEach } from '@wdio/native-core';
-import { isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { isMultiremote, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import mockStore, { type MockOwner } from '../mockStore.js';
 
@@ -41,21 +41,8 @@ export async function runOnMockOwners(
   throw instanceFailuresError(commandName, failures);
 }
 
-function targetMatcher(target: string): (name: string) => boolean {
-  const targetName = `electron.${target}`;
-  if (target.includes('*')) {
-    const pattern = new RegExp(`^${targetName.split('*').map(escapeRegExp).join('.*')}$`);
-    return (name) => pattern.test(name);
-  }
-  return (name) => name === targetName || name.startsWith(`${targetName}.`);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, target?: string): Promise<void> {
-  await runBulkMockOp(mockStore.getMocks(owner), op, { matches: target ? targetMatcher(target) : undefined });
+  await runBulkMockOp(mockStore.getMocks(owner), op, { matches: targetMatcher(target, 'electron') });
 }
 
 export async function forEachMock(

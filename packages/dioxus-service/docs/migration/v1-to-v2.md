@@ -125,13 +125,27 @@ No change is needed unless your own tooling connects to the server directly and 
 
 ### Mocking
 
+#### The bulk mock methods take a target
+
+The optional argument of `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` is renamed from `commandPrefix` to `target`. In v1 it matched the start of each command name. Now it matches whole names, so add a `*` to match part of one: `'read'` no longer covers `read_file`, but `'read_*'` does. It also no longer accepts a `dioxus.` prefix: pass `'read_file'`, not `'dioxus.read_file'`.
+
+See [Targets](../api-reference.md#targets).
+
 #### Each multiremote instance has its own mocks
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
 
 #### `clearMocks`, `resetMocks` and `restoreMocks` take effect
 
-`clearMocks`, `resetMocks` and `restoreMocks`, including their `*Prefix` options, now run before each test. Remove them if your tests rely on mocks carrying over between tests.
+`clearMocks`, `resetMocks` and `restoreMocks` did nothing in v1. They now run before each test, on every mock. Remove them if your tests rely on mocks carrying over between tests.
+
+v1 also ignored `clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix`, and v2 removes them. To clean up only some commands' mocks, call the bulk method with a [target](#the-bulk-mock-methods-take-a-target) in a `beforeEach` hook:
+
+```ts
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('read_*');
+});
+```
 
 #### `undefined` arguments in call data
 
@@ -236,7 +250,7 @@ Apps with their own `with_on_window` callback need a change to enable it: see [A
 
 - Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
 - Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
-- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`. A standalone session takes it on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability). A command or object `devServer` also needs `devServerUrl` at service level.
+- `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`. A standalone session still takes it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
 
 **Before (v1):**
 
@@ -277,25 +291,11 @@ const capabilities = createDioxusCapabilities('./target/debug/my_app', { appArgs
 const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] });
 ```
 
-#### `startWdioSession()` takes one capability
+#### Standalone service options
 
-[`startWdioSession()`](../api-reference.md#startwdiosessioncapability-sessionoptions) reads every service option from the capability, including service-level ones such as `devServer` and `dioxusDriverPort`, and its second argument only takes `connectionRetryTimeout`. Move any service options you passed in the second argument into `createDioxusCapabilities()`. The worker now gets them too, so a `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
+A standalone session's worker now gets the service-level options from [`startWdioSession()`](../api-reference.md#startwdiosessioncapabilities-globaloptions)'s second argument, with the `wdio:dioxusServiceOptions` in the capabilities merged over them, as the launcher always did. A `mode`, `devServerUrl` or `driverProvider` you passed there in v1, which reached only the launcher, now applies to the whole session.
 
 `clearMocks`, `resetMocks` and `restoreMocks` now log a warning in standalone mode, where no test runs to apply them. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` instead.
-
-**Before (v1):**
-
-```ts
-const capabilities = createDioxusCapabilities('./target/debug/my_app');
-const browser = await startWdioSession(capabilities, { dioxusDriverPort: 4445 });
-```
-
-**After (v2):**
-
-```ts
-const capabilities = createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', dioxusDriverPort: 4445 });
-const browser = await startWdioSession(capabilities);
-```
 
 #### Sessions
 
@@ -309,7 +309,7 @@ For example, a capability with `startTimeout: 30_000` previously produced a 120-
 const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 120_000 });
 ```
 
-See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-sessionoptions).
+See [`startWdioSession`](../api-reference.md#startwdiosessioncapabilities-globaloptions).
 
 ## Verification
 

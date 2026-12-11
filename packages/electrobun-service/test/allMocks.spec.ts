@@ -75,7 +75,7 @@ describe('allMocks helpers', () => {
       expect(b.mock.calls).toHaveLength(0);
     });
 
-    it('should honour a prefix filter', async () => {
+    it('should clear only the mocks of a target', async () => {
       const { bridge, window } = makeBridge({ fs: { read: () => 1 }, net: { get: () => 2 } });
       const read = await createMock('fs.read', bridge, store);
       const get = await createMock('net.get', bridge, store);
@@ -84,7 +84,7 @@ describe('allMocks helpers', () => {
       await read.update();
       await get.update();
 
-      await clearAllMocks(store, 'fs.');
+      await clearAllMocks(store, 'fs');
 
       expect(read.mock.calls).toHaveLength(0);
       expect(get.mock.calls).toHaveLength(1);

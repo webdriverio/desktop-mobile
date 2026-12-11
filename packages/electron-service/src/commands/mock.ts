@@ -60,15 +60,10 @@ export async function mock(
     throw new Error('mock requires a valid browser context');
   }
 
-  // If no funcName, treat as class mock
   if (!funcName) {
-    log.debug(`[${apiName}] Creating class mock`);
-    // For class mocks, we don't cache in mockStore (each call creates fresh mocks)
-    // This is because class mocks are more complex objects with multiple method mocks
     return createClassMock(apiName, browserContext);
   }
 
-  // Method mocking (existing behavior)
   try {
     // retrieve an existing mock from the store
     const existingMock = mockStore.getMock(browserContext, `electron.${apiName}.${funcName}`);

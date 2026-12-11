@@ -150,10 +150,8 @@ class MockUpdateScheduler {
       }
     }
 
-    // Each lane is retried once (after 50 ms) before failing hard (see tryUpdate). Silently
-    // swallowing a mock-update failure leaves mock.calls empty downstream, which is harder to
-    // diagnose than an AggregateError surfaced at the call site. Empty native/browser lanes are
-    // omitted — their batch helpers early-return, so including them only adds no-op scaffold.
+    // A failed lane is retried once (see tryUpdate) and then throws, as calls left silently empty are harder to
+    // diagnose.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
       ...(native.length > 0 ? [{ label: 'native', run: () => batchUpdateNativeMocks(this.#browser, native) }] : []),
       ...(browserMode.length > 0
@@ -169,16 +167,29 @@ class MockUpdateScheduler {
     ];
 
     const results = await Promise.allSettled(lanes.map(({ label, run }) => tryUpdate(label, run)));
-    const failures = results
-      .map((result, i) => ({ result, label: lanes[i].label }))
-      .filter((entry): entry is { result: PromiseRejectedResult; label: string } => entry.result.status === 'rejected');
+    const failures = results.flatMap((result, i): Array<{ error: unknown; message: string }> => {
+      if (result.status === 'fulfilled') {
+        return [];
+      }
+      if (result.reason instanceof MockReadErrors) {
+        return result.reason.errors.map((error) => ({ error, message: error.message }));
+      }
+      return [{ error: result.reason, message: `${lanes[i].label}: ${errorMessage(result.reason)}` }];
+    });
     if (failures.length > 0) {
       throw new AggregateError(
-        failures.map((f) => f.result.reason),
-        `Mock updates failed for: ${failures.map((f) => f.label).join(', ')}`,
+        failures.map((f) => f.error),
+        `Mock updates failed: ${failures.map((f) => f.message).join('; ')}`,
       );
     }
     log.debug('All mock updates completed successfully');
+  }
+}
+
+// Some of a lane's mocks couldn't be read; the others were applied.
+class MockReadErrors extends Error {
+  constructor(readonly errors: Error[]) {
+    super(errors.map((error) => error.message).join('; '));
   }
 }
 
@@ -211,8 +222,17 @@ async function batchUpdateNativeMocks(
     browser,
     entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
   );
+  const failures: Error[] = [];
   for (const [id, m] of entries) {
-    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(records[id]);
+    const read = records[id];
+    if (!read.ok) {
+      failures.push(read.error);
+      continue;
+    }
+    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(read.value);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 
@@ -250,9 +270,7 @@ async function batchUpdateBrowserModeMocks(
           const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
           out[innerIds[i]] = reader();
         } catch (e) {
-          // Isolate per-reader failures so one bad channel doesn't tank the
-          // whole batch — mirrors batchUpdateNativeMocks. The outer loop
-          // surfaces __error via log.warn before forwarding to __applyCalls.
+          // Report one channel's failure without losing the others' reads
           out[innerIds[i]] = {
             calls: [],
             results: [],
@@ -266,16 +284,17 @@ async function batchUpdateBrowserModeMocks(
     ids,
     perChannelScripts,
   )) as Record<string, unknown> | null;
-  const data = raw && typeof raw === 'object' ? raw : {};
-
   const pendingOnceCounts: Record<string, number> = {};
+  const failures: Error[] = [];
   for (let i = 0; i < entries.length; i++) {
     const [id, m] = entries[i];
-    const slice = data[id] as { __error?: string } | undefined;
-    if (slice?.__error) {
-      log.warn(`Browser-mode batch read failed for mock "${id}": ${slice.__error}`);
+    const slice = raw?.[id] as { __error?: string } | undefined;
+    if (!slice || slice.__error) {
+      const reason = slice?.__error ?? 'the page sent no call data for it';
+      failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
+      continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice ?? null);
+    const parsed = browserInterceptor.parseCallData(slice);
     (
       m as {
         __applyCalls?: (d: {
@@ -291,6 +310,9 @@ async function batchUpdateBrowserModeMocks(
   }
   if (Object.keys(pendingOnceCounts).length > 0) {
     await syncBrowserPreloadMockPruneOnce(browser, pendingOnceCounts, onceVersions);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 

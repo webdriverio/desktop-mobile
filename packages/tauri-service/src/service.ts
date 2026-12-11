@@ -58,9 +58,9 @@ const browserInterceptor = createIpcInterceptor('tauri');
 type ElementCommands = 'click' | 'doubleClick' | 'setValue' | 'clearValue';
 
 const MOCK_OPTION_COMMANDS = [
-  ['clearMocks', 'clearMocksPrefix', 'clearAllMocks'],
-  ['resetMocks', 'resetMocksPrefix', 'resetAllMocks'],
-  ['restoreMocks', 'restoreMocksPrefix', 'restoreAllMocks'],
+  ['clearMocks', 'clearAllMocks'],
+  ['resetMocks', 'resetAllMocks'],
+  ['restoreMocks', 'restoreAllMocks'],
 ] as const;
 
 export default class TauriWorkerService {
@@ -245,11 +245,8 @@ export default class TauriWorkerService {
     const targets = getMockTargets(this.browser, this.capabilities);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, prefixOption, commandName] of MOCK_OPTION_COMMANDS) {
-      const enabled = targets.flatMap((target) => {
-        const options = this.mockOptions(target.caps);
-        return options[option] ? [{ ...target, prefix: options[prefixOption] }] : [];
-      });
+    for (const [option, commandName] of MOCK_OPTION_COMMANDS) {
+      const enabled = targets.filter((target) => this.mockOptions(target.caps)[option]);
       if (enabled.length === 0) {
         continue;
       }
@@ -501,8 +498,8 @@ export default class TauriWorkerService {
         return result;
       },
 
-      clearAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return clearAllMocks.call({ browser }, commandPrefix);
+      clearAllMocks: async (target?: string): Promise<void> => {
+        return clearAllMocks.call({ browser }, target);
       },
 
       isMockFunction: ((commandOrFn: unknown) => {
@@ -516,12 +513,12 @@ export default class TauriWorkerService {
         return mock.call({ browser }, command);
       },
 
-      resetAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return resetAllMocks.call({ browser }, commandPrefix);
+      resetAllMocks: async (target?: string): Promise<void> => {
+        return resetAllMocks.call({ browser }, target);
       },
 
-      restoreAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return restoreAllMocks.call({ browser }, commandPrefix);
+      restoreAllMocks: async (target?: string): Promise<void> => {
+        return restoreAllMocks.call({ browser }, target);
       },
 
       triggerDeeplink: async (url: string): Promise<void> => {

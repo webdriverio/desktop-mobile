@@ -10,10 +10,10 @@ export default ElectronWorkerService;
 export const startWdioSession = initSession;
 export const cleanupWdioSession = cleanup;
 export type {
+  ElectronCapabilities,
   ElectronServiceCapabilities,
   ElectronServiceGlobalOptions,
   ElectronServiceOptions,
-  ElectronStandaloneCapability,
 } from '@wdio/native-types';
 export { getAppBuildInfo } from './appBuildInfo.js';
 export { getBinaryPath } from './binaryPath.js';

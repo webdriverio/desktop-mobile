@@ -117,13 +117,13 @@ function clearIfMock(value: unknown) {
 
 ---
 
-### `browser.dioxus.clearAllMocks(commandPrefix?)`
+### `browser.dioxus.clearAllMocks(target?)`
 
 Clear all mock call history and reset results, but keep the mock implementations in place. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with command names starting with this prefix will be cleared
+- `target` (string, optional) - Clear only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -133,31 +133,43 @@ Clear all mock call history and reset results, but keep the mock implementations
 // Clear all mocks
 await browser.dioxus.clearAllMocks();
 
-// Clear only clipboard-related mocks
-await browser.dioxus.clearAllMocks('clipboard');
+// Clear only the mocks of commands that start with read_
+await browser.dioxus.clearAllMocks('read_*');
+```
+
+#### Targets
+
+A target names a command, such as `'read_file'`. A target without a `*` matches only the command of that name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`. Every other character matches literally.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
+
+```typescript
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('read_*');
+});
 ```
 
 ---
 
-### `browser.dioxus.resetAllMocks(commandPrefix?)`
+### `browser.dioxus.resetAllMocks(target?)`
 
 Reset all mocks to their initial state (clears implementations and call history). In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are reset
+- `target` (string, optional) - Reset only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `browser.dioxus.restoreAllMocks(commandPrefix?)`
+### `browser.dioxus.restoreAllMocks(target?)`
 
 Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are restored
+- `target` (string, optional) - Restore only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -440,8 +452,10 @@ Initialize the Dioxus service in standalone mode. Use this when you want to mana
 
 **Parameters:**
 
-- `capabilities` (Capabilities) - WebdriverIO capabilities with Dioxus options
-- `globalOptions?` (DioxusServiceGlobalOptions & StandaloneSessionOptions) - Global service and standalone session options
+- `capabilities` (`DioxusCapabilities`) - The session's capabilities, typically built with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions)
+- `globalOptions?` (`DioxusServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `dioxusDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `'wdio:dioxusServiceOptions'` in the capabilities take precedence over them, as in a WebdriverIO config.
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 

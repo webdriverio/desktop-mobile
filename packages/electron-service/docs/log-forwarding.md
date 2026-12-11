@@ -71,16 +71,14 @@ Renderer capture connects to each window separately, so it works without the fus
 When using `startWdioSession()` without the WDIO test runner, logs are written to files instead of being forwarded to WDIO's logger:
 
 ```ts
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      logDir: './test-logs', // Required for standalone mode
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    logDir: './test-logs', // Required for standalone mode
   },
-]);
+});
 ```
 
 See [Standalone Mode documentation](./standalone-mode.md#log-capture-in-standalone-mode) for details.

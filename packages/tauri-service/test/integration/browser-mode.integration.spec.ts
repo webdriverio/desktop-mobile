@@ -1,5 +1,6 @@
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriServiceAPI } from '@wdio/native-types';
+import { targetPattern } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
 import TauriWorkerService from '../../src/service.js';
@@ -512,14 +513,14 @@ describe('browser mode — multiremote mocks', () => {
     expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
   });
 
-  it("should pass an instance's own prefix to the in-app bulk call", async () => {
-    const service = await setUp({ restoreMocks: true }, { browserB: { restoreMocksPrefix: 'gr' } });
+  it("should send the target's pattern to the instance's in-app bulk call", async () => {
+    await setUp();
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await tauriOf('browserB').restoreAllMocks('gr*');
 
-    expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
-    expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), 'gr');
+    expect(instance('browserA').execute).not.toHaveBeenCalled();
+    expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), targetPattern('gr*').source);
   });
 
   it("should sync only an instance's mocks after it emits, and every instance's after a click", async () => {

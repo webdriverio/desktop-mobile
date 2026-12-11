@@ -111,17 +111,14 @@ interface ReactNativeServiceOptions {
   backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error'; // default: 'info'
   frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error'; // default: 'info'
 
-  // Clear, reset or restore every mock before each test, or only those under a prefix
+  // Clear, reset or restore every mock before each test
   clearMocks?: boolean;
   resetMocks?: boolean;
   restoreMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocksPrefix?: string;
-  restoreMocksPrefix?: string;
 }
 ```
 
-A prefix covers the path and everything under it: `'Analytics'` matches `Analytics.track`, but not `Analytics2.track`.
+To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.reactNative.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead.
 
 These don't work as described yet ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)):
 
@@ -164,7 +161,7 @@ await track.mockReturnValue(undefined);
 expect(track.mock.calls).toHaveLength(1);
 ```
 
-Write each path the same way, without a `globalThis.` prefix. The prefix options and the `*AllMocks` helpers match the path as you wrote it, so a mock created as `'globalThis.Analytics.track'` isn't under the prefix `'Analytics'`.
+Write each path the same way, without a `globalThis.` prefix. The `*AllMocks` helpers match the path as you wrote it, so a mock created as `'globalThis.Analytics.track'` isn't covered by the target `'Analytics'`.
 
 Only JavaScript functions can be mocked. Code inside a native module, in Java, Kotlin, Objective-C or Swift, can't.
 
@@ -177,9 +174,9 @@ const clipboard = await browser.reactNative.mockAll('Clipboard');
 await clipboard.getString.mockResolvedValue('mocked');
 ```
 
-### `clearAllMocks(prefix?)`, `resetAllMocks(prefix?)`, `restoreAllMocks(prefix?)`, `isMockFunction(pathOrFn)`
+### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(pathOrFn)`
 
-Clear, reset or restore every mock on `browser.reactNative`, or only those under `prefix`. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
+Clear, reset or restore every mock on `browser.reactNative`, or only those of `target`. A target covers the path and everything under it: `'Analytics'` matches `Analytics.track`, but not `Analytics2.track`. A `*` matches any characters: `'Analytics.track*'` covers `Analytics.track` and `Analytics.trackEvent`. Every other character matches literally. `isMockFunction` checks whether a path is mocked, or whether a value is a mock.
 
 ### `browser.reactNative.triggerDeeplink(url)`
 
@@ -261,6 +258,8 @@ try {
   await cleanupWdioSession(browser);
 }
 ```
+
+The optional second argument takes the service options, as you'd pass them to the service in a WebdriverIO config, with the `wdio:reactNativeServiceOptions` in the capabilities taking precedence. It also sets how the session connects: the Appium server's `hostname`, `port`, `path` and `protocol` (`localhost:4723/` by default), and `connectionRetryTimeout`. `clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests, so call `browser.reactNative.clearAllMocks()` and the like yourself.
 
 ## Known Limitations
 
