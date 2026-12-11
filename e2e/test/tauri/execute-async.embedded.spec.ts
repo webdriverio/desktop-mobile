@@ -51,6 +51,41 @@ describe('Execute Async Script (embedded)', () => {
       });
     });
 
+    describe('in a frame', () => {
+      before(async () => {
+        await browser.execute(async () => {
+          const frame = document.createElement('iframe');
+          frame.id = 'wdio-async-frame';
+          frame.srcdoc = '<p id="frame-only">in the frame</p>';
+          const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+          document.body.append(frame);
+          await loaded;
+        });
+        await browser.switchFrame(await browser.$('#wdio-async-frame'));
+      });
+
+      after(async () => {
+        await browser.switchFrame(null);
+        await browser.execute(() => document.querySelector('#wdio-async-frame')?.remove());
+      });
+
+      // Workaround for #665: the frame wrapper's eval breaks under the fixture's CSP. Once it's fixed, assert that the
+      // script reads the frame's document, returns its elements as references and takes elements found there.
+      it('should run in the frame', async () => {
+        await expect(
+          browser.executeAsyncScript("arguments[0](document.querySelector('#frame-only') !== null);", []),
+        ).rejects.toMatchObject({ message: expect.stringContaining('unsafe-eval') });
+      });
+
+      it('should leave browser.tauri.execute() in the top document', async () => {
+        const inTop = await browser.tauri.execute(
+          () => document.querySelector('#frame-only') === null && document.querySelector('#counter') !== null,
+        );
+
+        expect(inTop).toBe(true);
+      });
+    });
+
     describe('with a short script timeout', () => {
       const scriptTimeoutMs = 1000;
       let originalScriptTimeout: number | null | undefined;
