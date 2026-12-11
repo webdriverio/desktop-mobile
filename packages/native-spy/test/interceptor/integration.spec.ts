@@ -369,6 +369,8 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     const data = read(win);
     expect(data.calls).toStrictEqual([[null]]);
     expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
+    const raw = evalScript(interceptor.buildCallDataReadScript('my_cmd'), win) as { results: object[] };
+    expect(raw.results).toStrictEqual([{ type: 'return' }]);
   });
 
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {

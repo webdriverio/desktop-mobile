@@ -52,7 +52,11 @@ export function buildCallDataReadScript(paramName: string, mockName: string): st
   };
   return {
     calls: (m.calls || []).map((args) => args.map((arg) => copy(arg))),
-    results: (m.results || []).map((r) => ({ type: r.type, value: copy(r.value) })),
+    results: (m.results || []).map((r) => {
+      const value = copy(r.value);
+      // Leave the key out, as a driver that follows the WebDriver spec would send an undefined value as null
+      return value === undefined ? { type: r.type } : { type: r.type, value };
+    }),
     invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
   };
 }`;
