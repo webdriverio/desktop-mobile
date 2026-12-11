@@ -71,7 +71,7 @@ vi.mock('../src/crabnebulaBackend.js', () => ({
 import { existsSync } from 'node:fs';
 import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { SevereServiceError } from 'webdriverio';
-import { startTestRunnerBackend } from '../src/crabnebulaBackend.js';
+import { startTestRunnerBackend, stopTestRunnerBackend, waitTestRunnerBackendReady } from '../src/crabnebulaBackend.js';
 import { ensureTauriDriver } from '../src/driverManager.js';
 import { ensureMsEdgeDriver } from '../src/edgeDriverManager.js';
 import { checkEmbeddedServerAlive, startEmbeddedDriver } from '../src/embeddedProvider.js';
@@ -455,6 +455,63 @@ describe('app env', () => {
         ['a', 'a', 'http://127.0.0.1:3000'],
         ['b', 'b', 'http://127.0.0.1:3002'],
       ]);
+    });
+
+    it('should stop the shared backend if waitTestRunnerBackendReady fails during onPrepare', async () => {
+      const backendProc = { pid: 101 };
+      vi.mocked(startTestRunnerBackend).mockResolvedValueOnce({ proc: backendProc as never, port: 3000 });
+      vi.mocked(waitTestRunnerBackendReady).mockRejectedValueOnce(new Error('backend readiness timeout'));
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+
+      await expect(launcher.onPrepare({ maxInstances: 1 }, [appCap()])).rejects.toThrow('backend readiness timeout');
+      expect(stopTestRunnerBackend).toHaveBeenCalledWith(backendProc);
+    });
+
+    it('should stop a multiremote backend if waitTestRunnerBackendReady fails during onPrepare', async () => {
+      const backendProcA = { pid: 201 };
+      const backendProcB = { pid: 202 };
+      vi.mocked(startTestRunnerBackend)
+        .mockResolvedValueOnce({ proc: backendProcA as never, port: 3000 })
+        .mockResolvedValueOnce({ proc: backendProcB as never, port: 3002 });
+      vi.mocked(waitTestRunnerBackendReady)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('backend B readiness timeout'));
+      const capabilities = { a: { capabilities: appCap() }, b: { capabilities: appCap() } };
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+
+      await expect(launcher.onPrepare({ maxInstances: 1 }, capabilities)).rejects.toThrow(
+        'backend B readiness timeout',
+      );
+      expect(stopTestRunnerBackend).toHaveBeenCalledWith(backendProcB);
+    });
+
+    it('should stop a worker backend if waitTestRunnerBackendReady fails during onWorkerStart', async () => {
+      const backendProc = { pid: 301 };
+      vi.mocked(startTestRunnerBackend).mockResolvedValueOnce({ proc: backendProc as never, port: 3000 });
+      vi.mocked(waitTestRunnerBackendReady).mockRejectedValueOnce(new Error('worker backend timeout'));
+      const cap = appCap();
+      const launcher = createLauncher({ driverProvider: 'crabnebula' }, 2);
+      await launcher.onPrepare({ maxInstances: 2 }, [cap]);
+
+      await expect(launcher.onWorkerStart('0-0', cap)).rejects.toThrow('worker backend timeout');
+      expect(stopTestRunnerBackend).toHaveBeenCalledWith(backendProc);
+    });
+
+    it('should stop a restarted backend if waitTestRunnerBackendReady fails during onWorkerEnd cycling', async () => {
+      const initialProc = { pid: 401 };
+      const restartedProc = { pid: 402 };
+      vi.mocked(startTestRunnerBackend)
+        .mockResolvedValueOnce({ proc: initialProc as never, port: 3000 })
+        .mockResolvedValueOnce({ proc: restartedProc as never, port: 3000 });
+      vi.mocked(waitTestRunnerBackendReady)
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('restart backend timeout'));
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+      await launcher.onPrepare({ maxInstances: 1 }, [appCap()]);
+
+      await expect(launcher.onWorkerEnd('0-0')).rejects.toThrow('restart backend timeout');
+      expect(stopTestRunnerBackend).toHaveBeenCalledWith(initialProc);
+      expect(stopTestRunnerBackend).toHaveBeenCalledWith(restartedProc);
     });
   });
 

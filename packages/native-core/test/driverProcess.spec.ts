@@ -168,6 +168,267 @@ describe('DriverProcess.start', () => {
     expect(env).toMatchObject({ [userKey]: 'C:\\tools', APP_FLAG: 'on' });
     expect(env).not.toHaveProperty(pathKey);
   });
+
+  it('should kill a running driver process on POSIX when an error marker rejects startup', async () => {
+    setPlatform('linux');
+    const proc = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      pid: 4321,
+      killed: false,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      kill: vi.fn((signal?: NodeJS.Signals) => {
+        setImmediate(() => {
+          proc.signalCode = signal ?? 'SIGTERM';
+          proc.emit('exit', null, proc.signalCode);
+        });
+        return true;
+      }),
+    });
+    vi.mocked(spawn).mockReturnValue(proc as never);
+
+    const driver = new DriverProcess();
+    vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+    const started = driver.start({
+      mode: 'single',
+      identifier: 'driver',
+      port: 4444,
+      nativePort: 4445,
+      driverPath: '/usr/bin/tauri-driver',
+      errorMarkers: ['can not listen'],
+    });
+    proc.stderr.write('Error: can not listen on port 4444\n');
+
+    await expect(started).rejects.toThrow('can not listen');
+    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(proc.kill).not.toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('should force-kill with SIGKILL on POSIX when a failed driver ignores SIGTERM', async () => {
+    setPlatform('linux');
+    vi.stubEnv('CI', '');
+    vi.useFakeTimers();
+    try {
+      const proc = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        pid: 4321,
+        killed: false,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn((signal?: NodeJS.Signals) => {
+          if (signal === 'SIGKILL') {
+            proc.signalCode = 'SIGKILL';
+            proc.emit('exit', null, 'SIGKILL');
+          }
+          return true;
+        }),
+      });
+      vi.mocked(spawn).mockReturnValue(proc as never);
+
+      const driver = new DriverProcess();
+      vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+      let settled = false;
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+          errorMarkers: ['can not listen'],
+        })
+        .then(
+          () => {
+            settled = true;
+            return undefined;
+          },
+          (error: unknown) => {
+            settled = true;
+            return error;
+          },
+        );
+
+      proc.stderr.write('Error: can not listen on port 4444\n');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+      expect(proc.kill).not.toHaveBeenCalledWith('SIGKILL');
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await outcome).toMatchObject({ message: expect.stringContaining('can not listen') });
+      expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('should reject after the force-kill timeout if a failed driver never emits exit', async () => {
+    setPlatform('linux');
+    vi.stubEnv('CI', '');
+    vi.useFakeTimers();
+    try {
+      const proc = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        pid: 4321,
+        killed: false,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn(() => true),
+      });
+      vi.mocked(spawn).mockReturnValue(proc as never);
+
+      const driver = new DriverProcess();
+      vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+          errorMarkers: ['can not listen'],
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      proc.stderr.write('Error: can not listen on port 4444\n');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+      expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await outcome).toMatchObject({ message: expect.stringContaining('can not listen') });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('should kill the Windows process tree when an error marker rejects startup', async () => {
+    setPlatform('win32');
+    const proc = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      pid: 4321,
+      killed: false,
+      exitCode: null as number | null,
+      signalCode: null,
+      kill: vi.fn(() => true),
+    });
+    vi.mocked(spawn).mockImplementation(((command: string) => {
+      if (command === 'taskkill') {
+        const taskkill = new EventEmitter();
+        setImmediate(() => {
+          taskkill.emit('exit', 0);
+          proc.exitCode = 1;
+          proc.emit('exit', 1, null);
+        });
+        return taskkill;
+      }
+      return proc;
+    }) as never);
+
+    const driver = new DriverProcess();
+    vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+    const started = driver.start({
+      mode: 'single',
+      identifier: 'driver',
+      port: 4444,
+      nativePort: 4445,
+      driverPath: 'C:\\drivers\\tauri-driver.exe',
+      errorMarkers: ['can not listen'],
+    });
+    proc.stderr.write('Error: can not listen on port 4444\n');
+
+    await expect(started).rejects.toThrow('can not listen');
+    expect(spawn).toHaveBeenCalledWith('taskkill', ['/pid', '4321', '/T', '/F'], { stdio: 'ignore' });
+  });
+
+  it('should kill a running driver when readiness polling times out', async () => {
+    setPlatform('linux');
+    vi.useFakeTimers();
+    try {
+      const proc = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        pid: 4321,
+        killed: false,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn((signal?: NodeJS.Signals) => {
+          proc.signalCode = signal ?? 'SIGTERM';
+          proc.emit('exit', null, proc.signalCode);
+          return true;
+        }),
+      });
+      vi.mocked(spawn).mockReturnValue(proc as never);
+
+      const driver = new DriverProcess();
+      vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+      const outcome = driver
+        .start({
+          mode: 'single',
+          identifier: 'driver',
+          port: 4444,
+          nativePort: 4445,
+          driverPath: '/usr/bin/tauri-driver',
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+
+      await vi.advanceTimersByTimeAsync(10_200);
+      expect(await outcome).toMatchObject({
+        message: expect.stringContaining('failed to become ready within 10000ms'),
+      });
+      expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should not try to kill when spawn fails with an error event and no pid', async () => {
+    setPlatform('win32');
+    const proc = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      pid: undefined,
+      killed: false,
+      exitCode: null as number | null,
+      signalCode: null,
+      kill: vi.fn(() => true),
+    });
+    vi.mocked(spawn).mockReturnValue(proc as never);
+
+    const driver = new DriverProcess();
+    vi.spyOn(driver as unknown as { isPortOpen: () => Promise<boolean> }, 'isPortOpen').mockResolvedValue(false);
+
+    const started = driver.start({
+      mode: 'single',
+      identifier: 'driver',
+      port: 4444,
+      nativePort: 4445,
+      driverPath: 'C:\\missing\\tauri-driver.exe',
+    });
+    proc.emit('error', new Error('ENOENT'));
+
+    await expect(started).rejects.toThrow('ENOENT');
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalledWith('taskkill', expect.anything(), expect.anything());
+  });
 });
 
 describe('DriverProcess.stop', () => {
