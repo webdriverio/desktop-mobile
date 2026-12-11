@@ -1,6 +1,11 @@
 import {
+  clearBrowserPreloadState,
   forEachInstance,
+  hasBrowserIpcPreload,
   instanceFailuresError,
+  patchBrowserPreloadNavigationCommands,
+  prepareBrowserPreloadForNavigation,
+  registerBrowserIpcPreload,
   requireInstance,
   runOnEachInstance,
   settleOnEach,
@@ -316,6 +321,7 @@ export default class TauriWorkerService {
   async afterSession(_config: unknown, _capabilities: TauriCapabilities, _specs: string[]): Promise<void> {
     log.debug('Cleaning up session...');
     mockStore.clear();
+    clearBrowserPreloadState(this.browser);
 
     if (!this.browser) {
       log.warn('No browser instance available for session cleanup');
@@ -376,7 +382,7 @@ export default class TauriWorkerService {
     // primary injection path.
     const preloaded: boolean[] = [];
     for (const { instance } of targets) {
-      preloaded.push(await this.registerBidiPreload(instance, injectionScript));
+      preloaded.push(await registerBrowserIpcPreload(instance, injectionScript));
     }
 
     for (const [index, { instance, devServerUrl }] of targets.entries()) {
@@ -410,47 +416,18 @@ export default class TauriWorkerService {
   }
 
   /**
-   * Register the IPC injection script as a WebDriver BiDi preload so it runs in the main
-   * world before any page script. This is what lets mocks capture invoke() calls fired
-   * during the app's startup (module init / DOMContentLoaded), which the post-load
-   * execute() inject misses (issue #259). The preload also re-runs automatically on every
-   * navigation, so it subsumes patchBrowserUrl's re-injection when BiDi is active.
-   *
-   * No-ops when the session isn't BiDi (e.g. wdio:enforceWebDriverClassic), and swallows
-   * failures, leaving the post-load inject + patchBrowserUrl as the classic fallback — so
-   * a non-BiDi session behaves exactly as before. Returns true only when a preload was
-   * actually installed, so callers can tell whether the interceptor is already present
-   * before navigation.
-   */
-  private async registerBidiPreload(browser: WebdriverIO.Browser, injectionScript: string): Promise<boolean> {
-    if (!browser.isBidi) {
-      return false;
-    }
-    try {
-      // buildBrowserIpcInjectionScript() returns an idempotent IIFE; wrap it as a function
-      // declaration the BiDi agent invokes on each new realm. Omitting `sandbox` runs it in
-      // the main world, so it patches the same window the page's own scripts see.
-      await browser.scriptAddPreloadScript({ functionDeclaration: `() => {\n${injectionScript}\n}` });
-      log.debug('Registered BiDi preload IPC interceptor');
-      return true;
-    } catch (error) {
-      log.warn('Failed to register BiDi preload script — falling back to post-load injection:', error);
-      return false;
-    }
-  }
-
-  /**
    * Override browser.url() so the IPC injection script is re-applied after every
    * navigation. A page load wipes window state, so without this any browser.url()
    * call inside a test would silently remove __TAURI_INTERNALS__ patching and
    * __wdio_mocks__, breaking all mocks registered for that test.
    *
-   * Skipped on BiDi sessions: the preload (registerBidiPreload) already re-runs in the
-   * main world on every navigation, so this execute()-based re-inject is redundant there.
-   * Crucially it must not run on BiDi — rethrowing its (best-effort) failure would make
+   * Skipped on sessions with an active BiDi preload (registered via @wdio/native-core):
+   * the preload already re-runs the interceptor and current mocks in the main world on
+   * every navigation, so this execute()-based re-inject is redundant there. Crucially it
+   * must not run when a preload is active — rethrowing its (best-effort) failure would make
    * the redundant call load-bearing, contradicting the layered fallback design. The check
-   * is per-session (`this.isBidi`), so a mixed multiremote keeps re-injecting on any
-   * classic instance.
+   * is per-session (`hasBrowserIpcPreload(this)`), so a mixed multiremote keeps re-injecting
+   * on any classic or preload-fallback instance.
    *
    * Uses overwriteCommand rather than reassigning browser.url, which is a
    * read-only command property on webdriverio (>=9.27) — direct assignment throws
@@ -465,8 +442,12 @@ export default class TauriWorkerService {
       originalUrl: (href?: string) => Promise<string | undefined>,
       href?: string,
     ): Promise<string | undefined> {
+      const isBrowserMode = Boolean((this as unknown as Record<string, boolean>).__wdioBrowserMode__);
+      if (href !== undefined && isBrowserMode && hasBrowserIpcPreload(this)) {
+        await prepareBrowserPreloadForNavigation(this);
+      }
       const result = await Reflect.apply(originalUrl, this, [href]);
-      if (href !== undefined && (this as unknown as Record<string, boolean>).__wdioBrowserMode__ && !this.isBidi) {
+      if (href !== undefined && isBrowserMode && !hasBrowserIpcPreload(this)) {
         try {
           await this.execute(injectionScript);
         } catch (error) {
@@ -476,6 +457,9 @@ export default class TauriWorkerService {
       }
       return result;
     } as Parameters<typeof browser.overwriteCommand>[1]);
+    patchBrowserPreloadNavigationCommands(browser, (instance) =>
+      Boolean((instance as Record<string, boolean>).__wdioBrowserMode__),
+    );
   }
 
   /**

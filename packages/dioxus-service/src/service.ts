@@ -1,4 +1,13 @@
-import { forEachInstance, requireInstance, runOnEachInstance } from '@wdio/native-core';
+import {
+  clearBrowserPreloadState,
+  forEachInstance,
+  hasBrowserIpcPreload,
+  patchBrowserPreloadNavigationCommands,
+  prepareBrowserPreloadForNavigation,
+  registerBrowserIpcPreload,
+  requireInstance,
+  runOnEachInstance,
+} from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { DioxusMock, DioxusServiceAPI } from '@wdio/native-types';
 import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
@@ -154,6 +163,7 @@ export default class DioxusWorkerService {
   async afterSession(): Promise<void> {
     log.debug('DioxusWorkerService.afterSession — clearing mock and window state');
     mockStore.clear();
+    clearBrowserPreloadState(this.browser);
     clearWindowState();
   }
 
@@ -214,30 +224,41 @@ export default class DioxusWorkerService {
       },
       this.capabilities,
     );
+    const injectionScript = interceptor.buildBrowserIpcInjectionScript();
+    for (const { instance } of targets) {
+      await registerBrowserIpcPreload(instance, injectionScript);
+    }
+
     for (const { instance, devServerUrl } of targets) {
       log.debug(`Browser mode: navigating to ${devServerUrl}`);
       await instance.url(devServerUrl);
       await this.injectSpy(instance);
     }
 
-    // Re-inject the spy after every navigation so the mock infrastructure survives page
-    // loads within the same test session. Uses overwriteCommand rather than reassigning
-    // browser.url, which is a read-only command property on webdriverio (>=9.27) — direct
-    // assignment throws "Cannot assign to read only property 'url'".
+    // Re-inject the spy after every navigation on classic (non-BiDi) sessions so the mock
+    // infrastructure survives page loads. When a BiDi preload is active, it re-runs the
+    // interceptor and current mocks before page scripts on every navigation, so post-load
+    // re-injection is skipped. Uses overwriteCommand rather than reassigning browser.url,
+    // which is a read-only command property on webdriverio (>=9.27) — direct assignment
+    // throws "Cannot assign to read only property 'url'".
     const injectSpy = this.injectSpy.bind(this);
     browser.overwriteCommand('url', async function (
       this: WebdriverIO.Browser,
       originalUrl: (u?: string) => Promise<unknown>,
       url?: string,
     ): Promise<unknown> {
+      if (url !== undefined && hasBrowserIpcPreload(this)) {
+        await prepareBrowserPreloadForNavigation(this);
+      }
       const result = await Reflect.apply(originalUrl, this, [url]);
-      if (url !== undefined) {
+      if (url !== undefined && !hasBrowserIpcPreload(this)) {
         await injectSpy(this).catch((err) => {
           log.warn('Failed to re-inject spy after navigation:', err);
         });
       }
       return result;
     } as Parameters<typeof browser.overwriteCommand>[1]);
+    patchBrowserPreloadNavigationCommands(browser, () => true);
 
     this.addDioxusApi(browser);
     if (isMultiremote(browser)) {

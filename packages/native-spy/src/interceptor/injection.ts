@@ -58,6 +58,9 @@ export function buildCallDataReadScript(paramName: string, mockName: string): st
       return value === undefined ? { type: r.type } : { type: r.type, value };
     }),
     invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
+    ...(typeof mockObj.__wdioPendingOnceCount === 'number'
+      ? { pendingOnceCount: mockObj.__wdioPendingOnceCount }
+      : {}),
   };
 }`;
 }
@@ -79,6 +82,8 @@ export const WDIO_MOCK_SETUP_SCRIPT = `  window.__wdio_call_id__ = window.__wdio
     var _name = 'spy';
     var _defaultImpl;
     var _implQueue = [];
+    var _suspendedQueues = [];
+    var _onOnceConsumed;
     var _defaultReturnValue = NOT_SET;
     var _defaultResolvedValue = NOT_SET;
     var _defaultRejectedValue = NOT_SET;
@@ -90,7 +95,15 @@ export const WDIO_MOCK_SETUP_SCRIPT = `  window.__wdio_call_id__ = window.__wdio
       var args = Array.prototype.slice.call(arguments);
       _calls.push(args);
       _invocationCallOrder.push(window.__wdio_call_id__++);
-      var impl = _implQueue.length > 0 ? _implQueue.shift() : _defaultImpl;
+      var impl;
+      if (_implQueue.length > 0) {
+        impl = _implQueue.shift();
+        if (_suspendedQueues.length === 0 && typeof _onOnceConsumed === 'function') {
+          try { _onOnceConsumed(); } catch (_e) {}
+        }
+      } else {
+        impl = _defaultImpl;
+      }
       if (impl !== null && impl !== undefined && typeof impl === 'object' && impl.__wdioType) {
         if (impl.__wdioType === 'resolve') {
           _results.push({ type: 'return', value: impl.__wdioVal });
@@ -131,6 +144,14 @@ export const WDIO_MOCK_SETUP_SCRIPT = `  window.__wdio_call_id__ = window.__wdio
     Object.defineProperty(mockFn, 'mock', {
       get: function() { return _mockSnapshot; },
       enumerable: true, configurable: true
+    });
+    Object.defineProperty(mockFn, '__wdioPendingOnceCount', {
+      get: function() { return _suspendedQueues.length > 0 ? _suspendedQueues[0].length : _implQueue.length; },
+      enumerable: false, configurable: true
+    });
+    Object.defineProperty(mockFn, '__wdioSetOnceConsumedHook', {
+      value: function(cb) { _onOnceConsumed = typeof cb === 'function' ? cb : undefined; },
+      enumerable: false, configurable: true
     });
     mockFn.mockName = function(n) { _name = n; return mockFn; };
     mockFn.getMockName = function() { return _name; };
@@ -173,17 +194,27 @@ export const WDIO_MOCK_SETUP_SCRIPT = `  window.__wdio_call_id__ = window.__wdio
     };
     mockFn.withImplementation = function(fn, callback) {
       var prevImpl = _defaultImpl, prevQueue = _implQueue.slice(), prevReturnThis = _returnThis;
+      _suspendedQueues.push(prevQueue);
       _defaultImpl = fn; _implQueue = []; _returnThis = false;
-      var result = callback();
-      if (result && typeof result.then === 'function') {
-        return result.then(function(r) {
-          _defaultImpl = prevImpl; _implQueue = prevQueue; _returnThis = prevReturnThis; return r;
-        }, function(e) {
-          _defaultImpl = prevImpl; _implQueue = prevQueue; _returnThis = prevReturnThis; throw e;
-        });
+      var restore = function() {
+        _suspendedQueues.pop();
+        _defaultImpl = prevImpl; _implQueue = prevQueue; _returnThis = prevReturnThis;
+      };
+      try {
+        var result = callback();
+        if (result && typeof result.then === 'function') {
+          return result.then(function(r) {
+            restore(); return r;
+          }, function(e) {
+            restore(); throw e;
+          });
+        }
+        restore();
+        return result;
+      } catch (e) {
+        restore();
+        throw e;
       }
-      _defaultImpl = prevImpl; _implQueue = prevQueue; _returnThis = prevReturnThis;
-      return result;
     };
     return mockFn;
   }
