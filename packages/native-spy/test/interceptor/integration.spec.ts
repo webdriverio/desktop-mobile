@@ -348,6 +348,29 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(data.results.map((r) => r.value)).toStrictEqual([undefined, null, undefined]);
   });
 
+  it("should replace a value that can't be copied, and keep the rest of the read", () => {
+    const { win, mock } = setup();
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    mock.mockReturnValueOnce(cycle);
+    mock('a', 1n);
+    mock('b');
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([['a', expect.stringContaining('[unserializable: ')], ['b']]);
+    expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
+  });
+
+  it('should copy a function argument as null, and a function result as undefined', () => {
+    const { win, mock } = setup();
+    mock.mockReturnValueOnce(() => 1);
+    mock(() => 1);
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([[null]]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
+  });
+
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {
     const { win, mock } = setup();
     mock({ a: 1 }, undefined);
