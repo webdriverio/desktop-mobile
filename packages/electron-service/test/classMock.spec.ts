@@ -370,6 +370,28 @@ describe('createClassMock()', () => {
       const instanceTray = await createClassMock('Tray', instance);
 
       expect(instanceTray).not.toBe(mockTray);
+      expect(await createClassMock('Tray')).toBe(mockTray);
+      expect(await createClassMock('Tray', instance)).toBe(instanceTray);
+    });
+
+    it('should create a new mock after the session is reloaded', async () => {
+      const session = globalThis.browser as { sessionId: string };
+      session.sessionId = 'first';
+      const mockTray = await createClassMock('Tray');
+      session.sessionId = 'second';
+      for (const key of ['originalApi', '__protoOriginals', '__electronClassMocks']) {
+        delete (globalThis as Record<string, unknown>)[key];
+      }
+      MockTray.prototype.setImage = realSetImage;
+      mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
+
+      const again = await createClassMock('Tray');
+
+      expect(again).not.toBe(mockTray);
+      expect(appClass('Tray')).not.toBe(MockTray);
+      expect(mockStore.getMock(globalThis.browser, 'electron.Tray.setImage')).toBe(again.setImage);
+      await again.mockRestore();
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
     });
   });
 

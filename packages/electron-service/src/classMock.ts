@@ -7,7 +7,7 @@ import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
 const log = createLogger('electron-service', 'mock');
 
-type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[] };
+type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[]; sessionId: string };
 
 const classMocks = new WeakMap<WebdriverIO.Browser, Map<string, ClassMockEntry>>();
 
@@ -96,19 +96,25 @@ export async function createClassMock(
   if (existing) {
     const stored = new Set(mockStore.getMocks(browserToUse).map(([, mock]) => mock));
     const live = existing.mocks.filter((mock) => stored.has(mock));
-    if (live.length === existing.mocks.length) {
+    if (existing.sessionId !== browserToUse.sessionId) {
+      // The app restarted without these mocks, so restoring them would delete its real methods.
+      for (const mock of live) {
+        mockStore.deleteMock(browserToUse, mock.getMockName());
+      }
+    } else if (live.length === existing.mocks.length) {
       log.debug(`[${className}] Found existing class mock, resetting`);
       await runBulkMockOp(
         live.map((mock) => [mock.getMockName(), mock] as const),
         'mockReset',
       );
       return existing.classMock;
+    } else {
+      // A partly restored mock would leave spies behind for the new mock to record as the originals.
+      await runBulkMockOp(
+        live.map((mock) => [mock.getMockName(), mock] as const),
+        'mockRestore',
+      );
     }
-    // A partly restored mock would leave spies behind for the new mock to record as the originals.
-    await runBulkMockOp(
-      live.map((mock) => [mock.getMockName(), mock] as const),
-      'mockRestore',
-    );
   }
 
   const methodNames = await browserToUse.electron.execute<string[] | null, [string, ExecuteOpts]>(
@@ -251,7 +257,7 @@ export async function createClassMock(
     browserClassMocks = new Map();
     classMocks.set(browserToUse, browserClassMocks);
   }
-  browserClassMocks.set(className, { classMock, mocks });
+  browserClassMocks.set(className, { classMock, mocks, sessionId: browserToUse.sessionId });
 
   return classMock;
 }
