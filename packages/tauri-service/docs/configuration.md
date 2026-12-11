@@ -267,7 +267,7 @@ captureFrontendLogs: true;
 
 **Default:** `false`
 
-**Note:** Logs go to the same log file as backend logs, filtered by `frontendLogLevel`. `console.log` is `trace` level, below the default `'info'`. Not available in browser mode. See [Log Forwarding](./log-forwarding.md).
+**Note:** Logs go to the same log file as backend logs, filtered by `frontendLogLevel`. Not available in browser mode. See [Log Forwarding](./log-forwarding.md).
 
 ---
 
