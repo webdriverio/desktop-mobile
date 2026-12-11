@@ -117,6 +117,7 @@ export async function createClassMock(
     }
   }
 
+  log.debug(`[${className}] Creating class mock`);
   const methodNames = await browserToUse.electron.execute<string[] | null, [string, ExecuteOpts]>(
     (electron, className) => {
       const ElectronClass = electron[className as keyof typeof electron] as
