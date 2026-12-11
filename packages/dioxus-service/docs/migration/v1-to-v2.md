@@ -237,7 +237,7 @@ Tab and Shift+Tab now move focus, and a tab character in Send Keys presses Tab i
 
 #### Switching windows
 
-`browser.dioxus.switchWindow()` now throws for any window except the one the session is in, where it resolved without switching. The embedded driver can't move the session to another window. Remove `switchWindow()` calls to other windows.
+The embedded driver can't switch windows, so `browser.dioxus.switchWindow()` now throws for any window but the session's own. It used to resolve without switching, so later commands still ran in the session's window. Remove calls that switch to other windows.
 
 #### Focus on Windows
 

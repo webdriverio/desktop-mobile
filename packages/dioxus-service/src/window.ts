@@ -9,7 +9,8 @@
 //     the user last switch to?" without re-querying the bridge.
 //   - `switchWindowByLabel` which validates the label exists, resolves it
 //     to a WebDriver handle, and updates the cache. The embedded driver
-//     can't switch windows, so there it only accepts the session's window.
+//     can't switch windows yet, so it throws for any window but the
+//     session's own.
 
 import { createLogger } from '@wdio/native-utils';
 
@@ -131,17 +132,9 @@ async function resolveLabelToHandle(
 }
 
 /**
- * Switch the active WebDriver context to the window labelled `label`.
- *
- *   1. Validates that `label` is in the bridge's live-window list.
- *   2. On the embedded driver, whose handles are the labels, resolves only
- *      when `label` is the session's window and throws for any other.
- *   3. Otherwise walks handles via `resolveLabelToHandle` (which leaves the
- *      driver on the matching handle as a side effect).
- *   4. Updates the per-session label cache.
- *
- * If resolution fails, the original handle is restored before the error
- * is propagated.
+ * Switch the session to the window labelled `label` and cache the label.
+ * On the embedded driver this resolves only for the session's own window;
+ * elsewhere it walks the handles, and restores the original one if that fails.
  */
 export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: string): Promise<void> {
   const available = await listWindowLabels(browser);
@@ -166,14 +159,11 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   }
 
   try {
-    // resolveLabelToHandle leaves the driver focused on the matching
-    // handle when it succeeds — no follow-up switchToWindow call needed.
+    // Leaves the driver on the matching handle.
     await resolveLabelToHandle(browser, label, handles);
   } catch (switchError) {
     await browser.switchToWindow(originalHandle).catch(() => undefined);
-    // Re-throw the inner error unmodified — it already carries the
-    // package prefix and discoverable context (which handles were
-    // probed, etc.). Wrapping here produced a double-prefixed string.
+    // The inner error already carries the package prefix and the labels it found.
     throw switchError;
   }
 

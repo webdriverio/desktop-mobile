@@ -167,10 +167,6 @@ describe('Multi-Window Testing', () => {
     expect(windows).toContain('window-1');
   });
 
-  it("should not switch the embedded driver's session to another window", async () => {
-    await expect(browser.dioxus.switchWindow('window-1')).rejects.toThrow();
-  });
-
   it('should handle non-existent window gracefully', async () => {
     await expect(browser.dioxus.switchWindow('nonexistent')).rejects.toThrow('window label "nonexistent" not found');
   });

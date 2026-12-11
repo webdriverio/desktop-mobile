@@ -184,9 +184,7 @@ await browser.dioxus.restoreAllMocks();
 
 ### `browser.dioxus.switchWindow(label)`
 
-Switch the session to another Dioxus window.
-
-The embedded driver, the default, can't switch windows: it throws for any window except the one the session is in.
+Switch the session to the window labelled `label`. The embedded driver can't switch windows yet ([#722](https://github.com/webdriverio/desktop-mobile/issues/722)), so this throws for any window but the session's own.
 
 **Parameters:**
 
