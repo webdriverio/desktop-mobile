@@ -652,6 +652,61 @@ describe('window management', () => {
 
       expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
     });
+
+    describe("when the session's window has closed", () => {
+      beforeEach(() => {
+        vi.mocked(execute).mockClear();
+      });
+
+      function createClosedWindowBrowser(sessionId: string) {
+        return {
+          sessionId,
+          tauri: {
+            execute: vi
+              .fn()
+              .mockRejectedValueOnce(new Error("Window 'splash' not found. Available: [main]"))
+              .mockResolvedValue([{ label: 'main', title: 'Main Window', is_visible: true, is_focused: true }]),
+          },
+          getTitle: vi.fn().mockRejectedValueOnce(new Error('no such window')).mockResolvedValue('Main Window'),
+          getWindowHandles: vi.fn().mockResolvedValue(['main']),
+          switchToWindow: vi.fn().mockResolvedValue(undefined),
+        } as unknown as WebdriverIO.Browser;
+      }
+
+      it('should read the window states from a window that is still open', async () => {
+        const mockBrowser = createClosedWindowBrowser('closed-states');
+        setCurrentWindowLabel(mockBrowser, 'splash');
+
+        await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+        expect(execute).toHaveBeenNthCalledWith(
+          2,
+          mockBrowser,
+          expect.any(Function),
+          expect.objectContaining({ windowLabel: 'main' }),
+        );
+      });
+
+      it('should move the session and the window label to the active window', async () => {
+        const mockBrowser = createClosedWindowBrowser('closed-switch');
+        setCurrentWindowLabel(mockBrowser, 'splash');
+
+        await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+        expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('main');
+        expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+      });
+
+      it('should not ask another window on the external providers, whose handles are not labels', async () => {
+        const mockBrowser = createClosedWindowBrowser('closed-external');
+        setSessionProvider(mockBrowser, 'external');
+
+        await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+        expect(mockBrowser.getWindowHandles).not.toHaveBeenCalled();
+        expect(execute).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('followSwitchToWindow', () => {

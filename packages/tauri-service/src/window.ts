@@ -1,8 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { TauriAPIs, TauriExecuteOptions } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import { execute } from './commands/execute.js';
 import { clearPluginAvailabilityCache } from './pluginCache.js';
-import { clearSessionWindowState, getSessionProvider, setCurrentWindowLabel } from './windowState.js';
+import {
+  clearSessionWindowState,
+  getCurrentWindowLabel,
+  getSessionProvider,
+  setCurrentWindowLabel,
+} from './windowState.js';
 
 const log = createLogger('tauri-service', 'window');
 
@@ -225,11 +231,37 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
   }
 }
 
+async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: string): Promise<WindowState[]> {
+  const read = ({ core }: TauriAPIs) => core.invoke<WindowState[]>('plugin:wdio|get_window_states');
+  if (!windowLabel) {
+    return execute(browser, read);
+  }
+  const options = { windowLabel, __wdioOptions__: true } as TauriExecuteOptions;
+  return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
+}
+
+// An open window to ask when the label's window has closed. On the embedded provider a window's handle is its label.
+async function openWindowInPlaceOfLabel(browser: WebdriverIO.Browser): Promise<string | undefined> {
+  if (getSessionProvider(browser) !== 'embedded') {
+    return undefined;
+  }
+  const handles = await browser.getWindowHandles();
+  return handles.includes(getCurrentWindowLabel(browser)) ? undefined : handles[0];
+}
+
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
   try {
-    const states = await execute(browser, ({ core }) => core.invoke('plugin:wdio|get_window_states'));
-    return states as WindowState[];
+    return await readWindowStates(browser);
   } catch (error) {
+    const openWindow = await openWindowInPlaceOfLabel(browser).catch(() => undefined);
+    if (openWindow) {
+      try {
+        return await readWindowStates(browser, openWindow);
+      } catch (retryError) {
+        log.warn('Failed to get window states:', retryError);
+        return [];
+      }
+    }
     log.warn('Failed to get window states:', error);
     return [];
   }
@@ -309,12 +341,13 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
       `Active window: ${activeWindow.label} (title: "${activeWindow.title}", visible: ${activeWindow.is_visible}, focused: ${activeWindow.is_focused})`,
     );
 
-    // Get current browser title to see if we're already on the right window
-    const currentTitle = await browser.getTitle();
+    // Get current browser title to see if we're already on the right window. It fails when the session's window
+    // has closed, and then the session isn't on the active window.
+    const currentTitle = await browser.getTitle().catch(() => undefined);
     log.debug(`Current browser title: "${currentTitle}"`);
 
     // If we're already on the active window, no need to switch
-    if (currentTitle.trim() === activeWindow.title.trim()) {
+    if (currentTitle !== undefined && currentTitle.trim() === activeWindow.title.trim()) {
       log.debug('Already on active window, no switch needed');
       return;
     }
