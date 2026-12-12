@@ -294,7 +294,7 @@ With the `external` and `crabnebula` providers, `browser.tauri.execute()` now ru
 
 `browser.tauri.execute()` and `browser.tauri.mock()` target the window the WebDriver session is in. `browser.switchToWindow()` moves them, as `browser.tauri.switchWindow()` does, and so does the service when it moves the session to the window with focus before an element command. In v1 they stayed in the `windowLabel` window, or the last one `switchWindow()` chose, so a script could run in one window while `browser.$()` searched another.
 
-If the window the session is in closes, switch to another window before your next command.
+The service moves the session to the window with focus only before an element command. When the app closes or hides the window the session is in, such as a splash screen, switch to another window before your next command.
 
 Mocks stay in the window they were registered in. To run a script in another window without moving the session, pass the window to the call:
 
