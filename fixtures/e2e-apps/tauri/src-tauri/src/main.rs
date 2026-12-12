@@ -271,11 +271,15 @@ async fn switch_to_main(app: tauri::AppHandle) -> Result<(), String> {
   Ok(())
 }
 
-// A focused window for a test to close, as an app closes its splash screen
+// A window for a test to close, as an app closes its splash screen. It's the only one visible, so focus
+// recovery picks it even where the OS doesn't report focus.
 #[tauri::command]
 async fn open_transient_window(app: tauri::AppHandle) -> Result<(), String> {
   if app.get_webview_window("transient").is_some() {
     return Ok(());
+  }
+  for window in app.webview_windows().into_values() {
+    window.hide().map_err(|e| e.to_string())?;
   }
   let window = tauri::WebviewWindowBuilder::new(
     &app,

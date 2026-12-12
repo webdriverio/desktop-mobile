@@ -11,7 +11,7 @@ describe('closing the window the session is in', () => {
 
   it('should move the session and its scripts to a window still open', async () => {
     await browser.tauri.execute(({ core }) => core.invoke('open_transient_window'));
-    // Focus recovery takes the session to the focused window
+    // Focus recovery takes the session to the only window shown
     await expect(browser).toHaveTitle('Transient Window');
 
     await browser.tauri.execute(

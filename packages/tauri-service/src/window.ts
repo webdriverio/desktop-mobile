@@ -240,29 +240,29 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
   return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
 }
 
-// An open window to ask when the label's window has closed. On the embedded provider a window's handle is its label.
-async function openWindowInPlaceOfLabel(browser: WebdriverIO.Browser): Promise<string | undefined> {
+// Open windows to ask when the label's window has closed. On the embedded provider a window's handle is its label.
+async function openWindowsInPlaceOfLabel(browser: WebdriverIO.Browser): Promise<string[]> {
   if (getSessionProvider(browser) !== 'embedded') {
-    return undefined;
+    return [];
   }
   const handles = await browser.getWindowHandles();
-  return handles.includes(getCurrentWindowLabel(browser)) ? undefined : handles[0];
+  return handles.includes(getCurrentWindowLabel(browser)) ? [] : handles;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
   try {
     return await readWindowStates(browser);
   } catch (error) {
-    const openWindow = await openWindowInPlaceOfLabel(browser).catch(() => undefined);
-    if (openWindow) {
+    let lastError = error;
+    // A window can't answer when it is still loading or outside the app's capabilities, so try each
+    for (const openWindow of await openWindowsInPlaceOfLabel(browser).catch(() => [])) {
       try {
         return await readWindowStates(browser, openWindow);
       } catch (retryError) {
-        log.warn('Failed to get window states:', retryError);
-        return [];
+        lastError = retryError;
       }
     }
-    log.warn('Failed to get window states:', error);
+    log.warn('Failed to get window states:', lastError);
     return [];
   }
 }

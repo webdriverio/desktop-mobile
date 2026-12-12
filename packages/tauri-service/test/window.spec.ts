@@ -687,6 +687,27 @@ describe('window management', () => {
         );
       });
 
+      it('should try the next open window when one cannot answer', async () => {
+        const mockBrowser = createClosedWindowBrowser('closed-next-window');
+        vi.mocked(mockBrowser.tauri.execute)
+          .mockReset()
+          .mockRejectedValueOnce(new Error("Window 'splash' not found. Available: [tray, main]"))
+          .mockRejectedValueOnce(new Error('wdio.get_window_states not allowed on window "tray"'))
+          .mockResolvedValue([{ label: 'main', title: 'Main Window', is_visible: true, is_focused: true }]);
+        vi.mocked(mockBrowser.getWindowHandles).mockResolvedValue(['tray', 'main']);
+        setCurrentWindowLabel(mockBrowser, 'splash');
+
+        await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+        expect(execute).toHaveBeenNthCalledWith(
+          3,
+          mockBrowser,
+          expect.any(Function),
+          expect.objectContaining({ windowLabel: 'main' }),
+        );
+        expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+      });
+
       it('should move the session and the window label to the active window', async () => {
         const mockBrowser = createClosedWindowBrowser('closed-switch');
         setCurrentWindowLabel(mockBrowser, 'splash');
