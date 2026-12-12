@@ -6,6 +6,7 @@ import { clearPluginAvailabilityCache } from './pluginCache.js';
 import {
   clearSessionWindowState,
   getCurrentWindowLabel,
+  getDefaultWindowLabel,
   getSessionProvider,
   setCurrentWindowLabel,
 } from './windowState.js';
@@ -63,9 +64,12 @@ function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
 /** Point the service's window label at the window a user's `switchToWindow(handle)` moved the session to. */
 export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
   // The embedded driver's handles are window labels
-  const label = getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser);
+  const label =
+    getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser).catch(() => null);
   if (!label) {
-    log.warn(`Could not read the label of window ${handle}; browser.tauri.execute() keeps its previous window`);
+    // On the external providers the default label runs scripts in the session's own window
+    log.warn(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
+    setSessionWindow(browser, getDefaultWindowLabel());
     return;
   }
   setSessionWindow(browser, label);
@@ -240,13 +244,13 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
   return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
 }
 
-// Open windows to ask when the label's window has closed. On the embedded provider a window's handle is its label.
-async function openWindowsInPlaceOfLabel(browser: WebdriverIO.Browser): Promise<string[]> {
+// Other windows to ask when the label's window can't answer. On the embedded provider a window's handle is its label.
+async function otherOpenWindows(browser: WebdriverIO.Browser): Promise<string[]> {
   if (getSessionProvider(browser) !== 'embedded') {
     return [];
   }
-  const handles = await browser.getWindowHandles();
-  return handles.includes(getCurrentWindowLabel(browser)) ? [] : handles;
+  const label = getCurrentWindowLabel(browser);
+  return (await browser.getWindowHandles()).filter((handle) => handle !== label);
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
@@ -254,8 +258,8 @@ async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowStat
     return await readWindowStates(browser);
   } catch (error) {
     let lastError = error;
-    // A window can't answer when it is still loading or outside the app's capabilities, so try each
-    for (const openWindow of await openWindowsInPlaceOfLabel(browser).catch(() => [])) {
+    // A window can't answer when it has closed, is still loading or is outside the app's capabilities
+    for (const openWindow of await otherOpenWindows(browser).catch(() => [])) {
       try {
         return await readWindowStates(browser, openWindow);
       } catch (retryError) {

@@ -653,7 +653,7 @@ describe('window management', () => {
       expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
     });
 
-    describe("when the session's window has closed", () => {
+    describe("when the label's window can't answer", () => {
       beforeEach(() => {
         vi.mocked(execute).mockClear();
       });
@@ -706,6 +706,25 @@ describe('window management', () => {
           expect.objectContaining({ windowLabel: 'main' }),
         );
         expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+      });
+
+      it("should try the other windows when the label's window is open but cannot answer", async () => {
+        const mockBrowser = createClosedWindowBrowser('open-but-denied');
+        vi.mocked(mockBrowser.tauri.execute)
+          .mockReset()
+          .mockRejectedValueOnce(new Error('wdio.get_window_states not allowed on window "about"'))
+          .mockResolvedValue([{ label: 'main', title: 'Main Window', is_visible: true, is_focused: true }]);
+        vi.mocked(mockBrowser.getWindowHandles).mockResolvedValue(['about', 'main']);
+        setCurrentWindowLabel(mockBrowser, 'about');
+
+        await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+        expect(execute).toHaveBeenNthCalledWith(
+          2,
+          mockBrowser,
+          expect.any(Function),
+          expect.objectContaining({ windowLabel: 'main' }),
+        );
       });
 
       it('should move the session and the window label to the active window', async () => {
@@ -805,17 +824,30 @@ describe('window management', () => {
       clearCacheSpy.mockRestore();
     });
 
-    it('should keep the label when the window has none to report', async () => {
+    it("should fall back to the session's own window when the window has no label to report", async () => {
       const mockBrowser = {
         sessionId: 'follow-unknown',
         executeAsyncScript: vi.fn().mockResolvedValue(null),
       } as unknown as WebdriverIO.Browser;
       setSessionProvider(mockBrowser, 'external');
-      setCurrentWindowLabel(mockBrowser, 'main');
+      setCurrentWindowLabel(mockBrowser, 'settings');
 
       await followSessionWindow(mockBrowser, 'uuid-ccc');
 
-      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+      expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
+    });
+
+    it("should fall back to the session's own window when the label read fails", async () => {
+      const mockBrowser = {
+        sessionId: 'follow-read-fails',
+        executeAsyncScript: vi.fn().mockRejectedValue(new Error('script timeout')),
+      } as unknown as WebdriverIO.Browser;
+      setSessionProvider(mockBrowser, 'external');
+      setCurrentWindowLabel(mockBrowser, 'settings');
+
+      await followSessionWindow(mockBrowser, 'uuid-ddd');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
     });
   });
 
