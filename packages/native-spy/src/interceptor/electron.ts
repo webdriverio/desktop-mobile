@@ -1,7 +1,7 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
   buildBatchCallDataReadScript,
-  buildSingleCallDataReadScript,
+  buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
   scriptStringLiteral,
@@ -29,7 +29,7 @@ export class ElectronAdapter implements FrameworkAdapter {
   }
 
   buildCallDataReadScript(mockName: string): string {
-    return buildSingleCallDataReadScript('_electron', mockName);
+    return buildCallDataReadScript('_electron', mockName);
   }
 
   buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {

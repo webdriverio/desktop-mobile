@@ -235,6 +235,10 @@ Tab and Shift+Tab now move focus, and a tab character in Send Keys presses Tab i
 
 `releaseActions()` now releases held keys and pointer buttons together, latest press first, instead of releasing every key before any button. Update tests that assert the old event order.
 
+#### Switching windows
+
+The embedded driver can't switch windows, so `browser.dioxus.switchWindow()` now throws for any window but the session's own. It used to resolve without switching, so later commands still ran in the session's window. Remove calls that switch to other windows.
+
 #### Focus on Windows
 
 On Windows, WebView2 focus emulation now fires `focus` and `blur` when focus moves in a background window. Update tests that expected those handlers not to run.

@@ -103,8 +103,6 @@ windowLabel: 'window-1'; // Start in the second window the app opens
 
 **Default:** the first window to open (`main`)
 
-**Note:** Override at runtime with `browser.dioxus.switchWindow(label)`.
-
 ---
 
 ### `captureBackendLogs` (boolean, optional)

@@ -1,7 +1,7 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
   buildBatchCallDataReadScript,
-  buildSingleCallDataReadScript,
+  buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
   scriptStringLiteral,
@@ -38,7 +38,7 @@ export class DioxusAdapter implements FrameworkAdapter {
   }
 
   buildCallDataReadScript(mockName: string): string {
-    return buildSingleCallDataReadScript('_dx', mockName);
+    return buildCallDataReadScript('_dx', mockName);
   }
 
   buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {

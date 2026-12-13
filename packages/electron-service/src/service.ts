@@ -6,7 +6,6 @@ import type {
   ElectronFunctionMock,
   ElectronInterface,
   ElectronMock,
-  ElectronMockReadAccessor,
   ElectronServiceAPI,
   ElectronServiceGlobalOptions,
   ElectronType,
@@ -37,7 +36,7 @@ import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
 import { createElectronBrowserModeMock } from './mock.js';
-import type { MockAccessor, MockApplyData } from './mockFactory.js';
+import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { readNativeMocks } from './nativeMockSync.js';
 import { ServiceConfig } from './serviceConfig.js';
@@ -119,30 +118,24 @@ class MockUpdateScheduler {
       return;
     }
 
-    // Split mocks by accessor kind so we can route each subset through the
-    // right transport in exactly one round-trip: native mocks ride
-    // browser.electron.execute() over CDP, browser-mode mocks ride a plain
-    // browser.execute() against window.__wdio_mocks__. Mocks without an
-    // accessor (legacy test doubles) fall back to per-mock update().
+    // One round trip per lane: native mocks are read over CDP, browser-mode mocks from the page.
+    // A mock without sync hooks falls back to its own update().
     const native: Array<[string, ElectronMock]> = [];
     const browserMode: Array<[string, ElectronMock]> = [];
     const legacy: Array<[string, ElectronMock]> = [];
     for (const entry of mocks) {
-      const [, m] = entry;
-      const acc = (m as { __accessor?: ElectronMockReadAccessor }).__accessor;
-      if (acc?.kind === 'browser') {
+      const kind = getMockSyncHooks(entry[1])?.accessor.kind;
+      if (kind === 'browser') {
         browserMode.push(entry);
-      } else if (acc && typeof (m as { __applyCalls?: unknown }).__applyCalls === 'function') {
+      } else if (kind) {
         native.push(entry);
       } else {
         legacy.push(entry);
       }
     }
 
-    // Each lane is retried once (after 50 ms) before failing hard (see tryUpdate). Silently
-    // swallowing a mock-update failure leaves mock.calls empty downstream, which is harder to
-    // diagnose than an AggregateError surfaced at the call site. Empty native/browser lanes are
-    // omitted — their batch helpers early-return, so including them only adds no-op scaffold.
+    // A failed lane is retried once (see tryUpdate) and then throws, as calls left silently empty are harder to
+    // diagnose.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
       ...(native.length > 0 ? [{ label: 'native', run: () => batchUpdateNativeMocks(this.#browser, native) }] : []),
       ...(browserMode.length > 0
@@ -151,23 +144,36 @@ class MockUpdateScheduler {
       ...legacy.map(([mockId, m]) => ({
         label: `legacy:${mockId}`,
         run: async () => {
-          log.debug(`Updating legacy mock (no accessor): ${mockId}`);
+          log.debug(`Updating legacy mock (no sync hooks): ${mockId}`);
           await m.update?.();
         },
       })),
     ];
 
     const results = await Promise.allSettled(lanes.map(({ label, run }) => tryUpdate(label, run)));
-    const failures = results
-      .map((result, i) => ({ result, label: lanes[i].label }))
-      .filter((entry): entry is { result: PromiseRejectedResult; label: string } => entry.result.status === 'rejected');
+    const failures = results.flatMap((result, i): Array<{ error: unknown; message: string }> => {
+      if (result.status === 'fulfilled') {
+        return [];
+      }
+      if (result.reason instanceof MockReadErrors) {
+        return result.reason.errors.map((error) => ({ error, message: error.message }));
+      }
+      return [{ error: result.reason, message: `${lanes[i].label}: ${errorMessage(result.reason)}` }];
+    });
     if (failures.length > 0) {
       throw new AggregateError(
-        failures.map((f) => f.result.reason),
-        `Mock updates failed for: ${failures.map((f) => f.label).join(', ')}`,
+        failures.map((f) => f.error),
+        `Mock updates failed: ${failures.map((f) => f.message).join('; ')}`,
       );
     }
     log.debug('All mock updates completed successfully');
+  }
+}
+
+// Some of a lane's mocks couldn't be read; the others were applied.
+class MockReadErrors extends Error {
+  constructor(readonly errors: Error[]) {
+    super(errors.map((error) => error.message).join('; '));
   }
 }
 
@@ -188,32 +194,33 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-/**
- * Reads every registered native mock's record in one browser.electron.execute() round trip, then
- * each mock applies its own via __applyCalls.
- */
 async function batchUpdateNativeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
 ): Promise<void> {
+  const hooked = entries.flatMap(([id, m]) => {
+    const hooks = getMockSyncHooks(m);
+    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, accessor: hooks.accessor, hooks }] : [];
+  });
   const records = await readNativeMocks(
     browser,
-    entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
+    hooked.map(({ id, accessor }) => [id, accessor]),
   );
-  for (const [id, m] of entries) {
-    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(records[id]);
+  const failures: Error[] = [];
+  for (const { id, hooks } of hooked) {
+    const read = records[id];
+    if (!read.ok) {
+      failures.push(read.error);
+      continue;
+    }
+    hooks.applyCalls(read.value);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 
-/**
- * Walk every registered browser-mode mock through a single browser.execute()
- * round-trip against window.__wdio_mocks__. Each channel's read script is
- * built by the interceptor (same serialisation contract as per-mock update()),
- * then the batch wrapper invokes them inside one round-trip. Ids and scripts
- * are passed as WebDriver args, not spliced into the script source. Raw
- * payloads run through parseCallData() per mock to restore the `undefined`
- * and `Error` markers, then go to __applyCalls.
- */
+// Ids and scripts go in as WebDriver args, never spliced into the script source
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -223,11 +230,10 @@ async function batchUpdateBrowserModeMocks(
   }
   const ids = entries.map(([id]) => id);
   const channels = entries.map(([, m]) => {
-    const acc = (m as { __accessor: ElectronMockReadAccessor }).__accessor;
-    return acc.kind === 'browser' ? acc.channel : '';
+    const accessor = getMockSyncHooks(m)?.accessor;
+    return accessor?.kind === 'browser' ? accessor.channel : '';
   });
-  // One script per channel — same source the per-mock update() path uses, so
-  // both paths share a single Error-serialisation contract.
+  // The script each mock's own update() runs, so both paths serialise errors alike
   const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
 
   const raw = (await browser.execute(
@@ -238,9 +244,7 @@ async function batchUpdateBrowserModeMocks(
           const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
           out[innerIds[i]] = reader();
         } catch (e) {
-          // Isolate per-reader failures so one bad channel doesn't tank the
-          // whole batch — mirrors batchUpdateNativeMocks. The outer loop
-          // surfaces __error via log.warn before forwarding to __applyCalls.
+          // Report one channel's failure without losing the others' reads
           out[innerIds[i]] = {
             calls: [],
             results: [],
@@ -254,23 +258,19 @@ async function batchUpdateBrowserModeMocks(
     ids,
     perChannelScripts,
   )) as Record<string, unknown> | null;
-  const data = raw && typeof raw === 'object' ? raw : {};
-
+  const failures: Error[] = [];
   for (const [id, m] of entries) {
-    const slice = data[id] as { __error?: string } | undefined;
-    if (slice?.__error) {
-      log.warn(`Browser-mode batch read failed for mock "${id}": ${slice.__error}`);
+    const slice = raw?.[id] as { __error?: string } | undefined;
+    if (!slice || slice.__error) {
+      const reason = slice?.__error ?? 'the page sent no call data for it';
+      failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
+      continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice ?? null);
-    (
-      m as {
-        __applyCalls?: (d: {
-          calls: unknown[][];
-          results?: Array<{ type: string; value: unknown }>;
-          invocationCallOrder?: number[];
-        }) => void;
-      }
-    ).__applyCalls?.(parsed);
+    const parsed = browserInterceptor.parseCallData(slice);
+    getMockSyncHooks(m)?.applyCalls(parsed);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 

@@ -1,7 +1,7 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
   buildBatchCallDataReadScript,
-  buildSingleCallDataReadScript,
+  buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
   scriptStringLiteral,
@@ -30,7 +30,7 @@ export class TauriAdapter implements FrameworkAdapter {
   }
 
   buildCallDataReadScript(mockName: string): string {
-    return buildSingleCallDataReadScript('_tauri', mockName);
+    return buildCallDataReadScript('_tauri', mockName);
   }
 
   buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {

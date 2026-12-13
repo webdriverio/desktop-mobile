@@ -13,7 +13,7 @@ So the default answer to "should this service have feature X?" is **yes, with th
 | `clearAllMocks` / `resetAllMocks` / `restoreAllMocks` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
 | `isMockFunction` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
 | `triggerDeeplink(url)` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `switchWindow` / `listWindows` | ✅ standard multi-window API | ⚠️ gap¹ | ✅ | ✅ | ✅ contexts³ |
+| `switchWindow` / `listWindows` | ✅ standard multi-window API | ⚠️ gap¹ | ✅ | ⚠️ gap⁵ | ✅ contexts³ |
 | `emitEvent(...)` | ✅ where an event bus exists | ✅ | ✅ | ⚠️ gap² | ✅ ⁴ |
 | `mockAll(apiName)` / class mock | extension (object-API frameworks) | ✅ | — | — | — |
 
@@ -21,6 +21,7 @@ So the default answer to "should this service have feature X?" is **yes, with th
 ² Dioxus has no event bus today, so it omits `emitEvent`. Documented gap, not a deliberate exclusion.
 ³ React Native realises `switchWindow`/`listWindows` over **Appium contexts** (`NATIVE_APP` ↔ `WEBVIEW_*`) — the cleanly-converged form of the same surface Electron still diverges from. Same API, mobile semantics.
 ⁴ React Native's `emitEvent` drives RN's `DeviceEventEmitter` over the Hermes JS-realm bridge.
+⁵ Dioxus's embedded driver can't switch windows: every window takes scripts from one queue, so `switchWindow` throws for any window but the session's own. `listWindows` works.
 
 ## Mocking — the two-tier doctrine
 

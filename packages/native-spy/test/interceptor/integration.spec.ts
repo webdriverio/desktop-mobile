@@ -348,6 +348,29 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(data.results.map((r) => r.value)).toStrictEqual([undefined, null, undefined]);
   });
 
+  it("should replace a value that can't be copied, and keep the rest of the read", () => {
+    const { win, mock } = setup();
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    mock.mockReturnValueOnce(cycle);
+    mock('a', 1n);
+    mock('b');
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([['a', expect.stringContaining('[unserializable: ')], ['b']]);
+    expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
+  });
+
+  it('should copy a function argument as null, and a function result as undefined', () => {
+    const { win, mock } = setup();
+    mock.mockReturnValueOnce(() => 1);
+    mock(() => 1);
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([[null]]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
+  });
+
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {
     const { win, mock } = setup();
     mock({ a: 1 }, undefined);
@@ -427,18 +450,27 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(equalAfterClear.cmd_a.calls).toStrictEqual([['new1'], ['new2']]);
   });
 
-  it('should isolate per-mock serialization errors without failing healthy mocks', () => {
+  it('should mark unserializable values per value and isolate per-mock read errors without failing healthy mocks', () => {
     const win = makeWindow();
     evalScript(interceptor.buildRegistrationScript('healthy'), win);
     evalScript(interceptor.buildRegistrationScript('circular'), win);
     win.__wdio_mocks__.healthy('ok');
     const loop: Record<string, unknown> = {};
     loop.self = loop;
-    win.__wdio_mocks__.circular(loop);
+    win.__wdio_mocks__.circular(loop, 'kept');
+    Object.defineProperty(win.__wdio_mocks__, 'broken', {
+      get() {
+        throw new Error('broken mock');
+      },
+      enumerable: true,
+      configurable: true,
+    });
 
-    const batch = readBatch(win, ['healthy', 'circular']);
+    const batch = readBatch(win, ['healthy', 'circular', 'broken']);
     expect(batch.healthy.calls).toStrictEqual([['ok']]);
     expect(batch.healthy.__error).toBeUndefined();
-    expect(batch.circular.__error).toEqual(expect.any(String));
+    expect(batch.circular.__error).toBeUndefined();
+    expect(batch.circular.calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'kept']]);
+    expect(batch.broken.__error).toBe('broken mock');
   });
 });

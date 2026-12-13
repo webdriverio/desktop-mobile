@@ -27,22 +27,42 @@ export function buildRegistrationCheckScript(mockName: string): string {
 }
 
 // JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore
-export const CALL_DATA_REPLACER = `function(_k, v) {
+const CALL_DATA_REPLACER = `function(_k, v) {
     if (v === undefined) { return { __wdioUndefined: true }; }
     if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
     return v;
   }`;
 
-export function buildSingleCallDataReadScript(paramName: string, mockName: string): string {
-  const lookup = mockLookupExpr(mockName);
+const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
+  const copy = (v) => {
+    try {
+      const json = JSON.stringify(v, replacer);
+      // JSON can't encode a function or symbol, so it reads as null in an argument list and as undefined in a result
+      return json === undefined ? undefined : JSON.parse(json);
+    } catch (e) {
+      return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const copyCalls = (list) => list.map((args) => args.map((arg) => copy(arg)));
+  const copyResults = (list) => list.map((r) => {
+    const value = copy(r.value);
+    // Leave the key out, as a driver that follows the WebDriver spec would send an undefined value as null
+    return value === undefined ? { type: r.type } : { type: r.type, value };
+  });`;
+
+/**
+ * The page-side read of a mock's calls and results. Each value is copied on its own, so one that can't be,
+ * such as a BigInt, becomes a marker without losing the rest.
+ */
+export function buildCallDataReadScript(paramName: string, mockName: string): string {
   return `(${paramName}) => {
-  const mockObj = ${lookup};
+  const mockObj = ${mockLookupExpr(mockName)};
   if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
   const m = mockObj.mock;
-  const replacer = ${CALL_DATA_REPLACER};
+  ${CALL_DATA_COPY_HELPERS}
   return {
-    calls: JSON.parse(JSON.stringify(m.calls || [], replacer)),
-    results: JSON.parse(JSON.stringify(m.results || [], replacer)),
+    calls: copyCalls(m.calls || []),
+    results: copyResults(m.results || []),
     invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
   };
 }`;
@@ -69,7 +89,7 @@ export function buildBatchCallDataReadScript(
   return `(${paramName}) => {
   const targets = ${escapeUnsafeJsChars(JSON.stringify(normalized))};
   const mocks = window.__wdio_mocks__;
-  const replacer = ${CALL_DATA_REPLACER};
+  ${CALL_DATA_COPY_HELPERS}
   const out = {};
   const setEntry = (name, value) => {
     Object.defineProperty(out, name, { value, enumerable: true, configurable: true, writable: true });
@@ -100,8 +120,8 @@ export function buildBatchCallDataReadScript(
           if (samePrefix) {
             setEntry(name, {
               start: t.s,
-              calls: JSON.parse(JSON.stringify(calls.slice(t.s), replacer)),
-              results: JSON.parse(JSON.stringify(results.slice(t.s), replacer)),
+              calls: copyCalls(calls.slice(t.s)),
+              results: copyResults(results.slice(t.s)),
               invocationCallOrder: JSON.parse(JSON.stringify(order.slice(t.s))),
             });
             continue;
@@ -111,8 +131,8 @@ export function buildBatchCallDataReadScript(
       const reset = t.s !== undefined && t.s > 0 && total >= t.s;
       const slice = {
         start: 0,
-        calls: JSON.parse(JSON.stringify(calls, replacer)),
-        results: JSON.parse(JSON.stringify(results, replacer)),
+        calls: copyCalls(calls),
+        results: copyResults(results),
         invocationCallOrder: JSON.parse(JSON.stringify(order)),
       };
       if (reset) {
@@ -131,7 +151,6 @@ export function buildBatchCallDataReadScript(
   return out;
 }`;
 }
-
 export function errorReconstructExpr(varName: string): string {
   return `(${varName} && typeof ${varName} === 'object' && ${varName}.__wdioError === true ? new Error(${varName}.message) : ${varName})`;
 }
