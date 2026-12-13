@@ -3,7 +3,7 @@ import { withExecuteOptions } from '@wdio/tauri-service';
 
 describe('closing the window the session is in', () => {
   before(function () {
-    // Workaround for webdriverio/desktop-mobile#1247; drop once the external providers recover
+    // Workaround for #1247; drop once the external providers recover
     if (process.env.DRIVER_PROVIDER !== 'embedded') {
       this.skip();
     }

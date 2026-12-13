@@ -278,7 +278,7 @@ See [Deeplink Testing](./deeplink-testing.md) for full usage guide.
 
 Switch the active Tauri window for subsequent operations. Changes the window that `browser.tauri.execute()` and other Tauri-specific operations target. Existing mocks stay in the window they were created in.
 
-`browser.switchToWindow()` changes the target as well. So does the service, when it moves the session to the window with focus before an element command, which it stops doing once you switch windows yourself.
+`browser.switchToWindow()` changes that window too, and so does the service when it moves the session to the focused window before an element command. The service stops moving the session once you switch windows yourself.
 
 **Parameters:**
 

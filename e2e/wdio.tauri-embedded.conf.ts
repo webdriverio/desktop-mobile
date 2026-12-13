@@ -98,8 +98,8 @@ switch (envContext.testType) {
     specs = ['./test/tauri/standalone/*.spec.ts'];
     break;
   case 'window':
-    // Window tests - only window-specific functionality. One at a time in the shared app, and the spec that
-    // opens and closes a window last.
+    // Window tests - only window-specific functionality. They share one app, so they run one at a time, with the
+    // spec that closes a window last.
     specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
     maxInstances = 1;
     break;

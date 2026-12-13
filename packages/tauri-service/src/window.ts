@@ -61,7 +61,7 @@ function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
   setCurrentWindowLabel(browser, label);
 }
 
-/** Point the service's window label at the window a user's `switchToWindow(handle)` moved the session to. */
+/** Point the service's window label at the window the session moved to. */
 export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
   // The embedded driver's handles are window labels
   const label =
@@ -141,7 +141,7 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   try {
     const originalHandle = await browser.getWindowHandle();
 
-    // Internal, so the afterCommand hook doesn't read a label for every handle tried; the label is set below
+    // Internal, so the switchToWindow wrapper doesn't read a label for each handle tried; the label is set below
     await withInternalWindowSwitch(browser, async () => {
       try {
         if (provider === 'embedded') {
@@ -204,7 +204,8 @@ async function sessionWindowHandle(browser: WebdriverIO.Browser): Promise<string
   }
 }
 
-// On the embedded provider a closed window keeps its handle but drops out of the open ones; the external drivers throw
+// The embedded driver still returns a closed window's handle, which is missing from the open ones; the external
+// drivers throw instead
 async function sessionWindowClosed(browser: WebdriverIO.Browser): Promise<boolean> {
   const handle = await sessionWindowHandle(browser);
   return handle === undefined || !(await browser.getWindowHandles()).includes(handle);
@@ -245,7 +246,7 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
     }
 
     log.warn(`Could not find window with title containing "${targetTitle}"`);
-    // Back to the window the session was in, or, when it has closed, stay in the last one read
+    // Go back to the session's window, or stay in the last one read if it has closed
     if (originalHandle !== undefined && handles.includes(originalHandle)) {
       await browser.switchToWindow(originalHandle);
       return undefined;
@@ -266,7 +267,7 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
   return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
 }
 
-// Other windows to ask when the label's window can't answer. On the embedded provider a window's handle is its label.
+// Other windows to ask when the label's window can't answer. Embedded only, where a handle is a label.
 async function otherOpenWindows(browser: WebdriverIO.Browser): Promise<string[]> {
   if (getSessionProvider(browser) !== 'embedded') {
     return [];
@@ -372,8 +373,8 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
     try {
       currentTitle = await browser.getTitle();
     } catch (error) {
-      // A closed window has no title, and the session isn't on the active window. Give up on any other error, such
-      // as an open alert.
+      // The session's window has closed, so it isn't on the active window. Give up on any other error, such as an
+      // open alert.
       if (!(await sessionWindowClosed(browser))) {
         throw error;
       }
