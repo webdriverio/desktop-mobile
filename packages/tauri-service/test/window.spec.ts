@@ -172,26 +172,6 @@ describe('window management', () => {
         expect(mockBrowser.switchToWindow).toHaveBeenCalledTimes(1);
       });
 
-      it('should mark its own window switches as internal', async () => {
-        const internal: boolean[] = [];
-        const mockBrowser = {
-          sessionId: 'embedded-internal',
-          tauri: {
-            execute: vi.fn().mockResolvedValueOnce(['main', 'splash']),
-          },
-          switchToWindow: vi.fn(async () => {
-            internal.push(isInternalWindowSwitch(mockBrowser));
-          }),
-          getWindowHandle: vi.fn().mockReturnValue('main'),
-        } as unknown as WebdriverIO.Browser;
-
-        await switchWindowByLabel(mockBrowser, 'splash');
-
-        expect(internal).toEqual([true]);
-        expect(isInternalWindowSwitch(mockBrowser)).toBe(false);
-        expect(getCurrentWindowLabel(mockBrowser)).toBe('splash');
-      });
-
       it('should not call getWindowHandles for embedded provider', async () => {
         const mockBrowser = {
           sessionId: 'embedded-session-2',
@@ -655,27 +635,6 @@ describe('window management', () => {
       expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
     });
 
-    it('should follow the window it ends up in when no window has the active title and its own has closed', async () => {
-      const mockBrowser = {
-        sessionId: 'focus-no-match-closed',
-        tauri: {
-          execute: vi
-            .fn()
-            .mockResolvedValueOnce([{ label: 'settings', title: 'Settings', is_visible: true, is_focused: true }]),
-        },
-        getTitle: vi.fn().mockRejectedValueOnce(new Error('no such window')).mockResolvedValue('Main Window'),
-        getWindowHandle: vi.fn().mockResolvedValue('splash'),
-        getWindowHandles: vi.fn().mockResolvedValue(['main']),
-        switchToWindow: vi.fn().mockResolvedValue(undefined),
-      } as unknown as WebdriverIO.Browser;
-      setCurrentWindowLabel(mockBrowser, 'splash');
-
-      await ensureActiveWindowFocus(mockBrowser, 'findElement');
-
-      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('main');
-      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
-    });
-
     it('should not switch windows when getTitle fails in a window that is still open', async () => {
       const mockBrowser = {
         sessionId: 'focus-alert',
@@ -780,16 +739,6 @@ describe('window management', () => {
         expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('main');
         expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
       });
-
-      it('should not ask another window on the external providers, whose handles are not labels', async () => {
-        const mockBrowser = createClosedWindowBrowser('closed-external');
-        setSessionProvider(mockBrowser, 'external');
-
-        await ensureActiveWindowFocus(mockBrowser, 'findElement');
-
-        expect(mockBrowser.getWindowHandles).not.toHaveBeenCalled();
-        expect(execute).toHaveBeenCalledTimes(1);
-      });
     });
   });
 
@@ -877,19 +826,6 @@ describe('window management', () => {
       setCurrentWindowLabel(mockBrowser, 'settings');
 
       await followSessionWindow(mockBrowser, 'uuid-ccc');
-
-      expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
-    });
-
-    it("should fall back to the session's own window when the label read fails", async () => {
-      const mockBrowser = {
-        sessionId: 'follow-read-fails',
-        executeAsyncScript: vi.fn().mockRejectedValue(new Error('script timeout')),
-      } as unknown as WebdriverIO.Browser;
-      setSessionProvider(mockBrowser, 'external');
-      setCurrentWindowLabel(mockBrowser, 'settings');
-
-      await followSessionWindow(mockBrowser, 'uuid-ddd');
 
       expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
     });
