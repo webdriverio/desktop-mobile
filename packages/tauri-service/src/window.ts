@@ -196,20 +196,37 @@ export async function getCurrentDevtoolsPort(browser: WebdriverIO.Browser): Prom
   return undefined;
 }
 
-// Returns the handle it switched to, or undefined when no window has the title
+async function sessionWindowHandle(browser: WebdriverIO.Browser): Promise<string | undefined> {
+  try {
+    return await browser.getWindowHandle();
+  } catch {
+    return undefined;
+  }
+}
+
+// On the embedded provider a closed window keeps its handle but drops out of the open ones; the external drivers throw
+async function sessionWindowClosed(browser: WebdriverIO.Browser): Promise<boolean> {
+  const handle = await sessionWindowHandle(browser);
+  return handle === undefined || !(await browser.getWindowHandles()).includes(handle);
+}
+
+// Returns the handle the session ends up in, or undefined when it's back in the window it started in
 async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<string | undefined> {
   log.debug(`Switching to window with title containing "${targetTitle}"`);
 
   try {
+    const originalHandle = await sessionWindowHandle(browser);
     const handles = await browser.getWindowHandles();
     log.debug(`Available handles: ${JSON.stringify(handles)}`);
 
     // Build a mapping from title to handle by checking each window once
     const titleToHandle = new Map<string, string>();
+    let lastHandle: string | undefined;
 
     for (const handle of handles) {
       try {
         await browser.switchToWindow(handle);
+        lastHandle = handle;
         const title = await browser.getTitle();
         log.debug(`Handle ${handle.substring(0, 8)}... has title: "${title}"`);
         titleToHandle.set(title, handle);
@@ -228,7 +245,12 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
     }
 
     log.warn(`Could not find window with title containing "${targetTitle}"`);
-    return undefined;
+    // Back to the window the session was in, or, when it has closed, stay in the last one read
+    if (originalHandle !== undefined && handles.includes(originalHandle)) {
+      await browser.switchToWindow(originalHandle);
+      return undefined;
+    }
+    return lastHandle;
   } catch (error) {
     log.error('Failed to switch window by title:', error);
     return undefined;
@@ -345,9 +367,17 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
       `Active window: ${activeWindow.label} (title: "${activeWindow.title}", visible: ${activeWindow.is_visible}, focused: ${activeWindow.is_focused})`,
     );
 
-    // Get current browser title to see if we're already on the right window. It fails when the session's window
-    // has closed, and then the session isn't on the active window.
-    const currentTitle = await browser.getTitle().catch(() => undefined);
+    // Get current browser title to see if we're already on the right window
+    let currentTitle: string | undefined;
+    try {
+      currentTitle = await browser.getTitle();
+    } catch (error) {
+      // A closed window has no title, and the session isn't on the active window. Give up on any other error, such
+      // as an open alert.
+      if (!(await sessionWindowClosed(browser))) {
+        throw error;
+      }
+    }
     log.debug(`Current browser title: "${currentTitle}"`);
 
     // If we're already on the active window, no need to switch
@@ -368,7 +398,7 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
     if (switchedHandle) {
       // Windows can share a title, so the label comes from the window switched to, not from activeWindow
       await followSessionWindow(browser, switchedHandle);
-      log.debug(`[SERVICE] Successfully switched to active window`);
+      log.debug(`[SERVICE] Switched to window ${switchedHandle}`);
       // Verify the switch worked
       const newTitle = await browser.getTitle();
       log.debug(`[SERVICE] Title after switch: "${newTitle}"`);
