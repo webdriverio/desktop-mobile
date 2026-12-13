@@ -64,7 +64,8 @@ function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
 /** Point the service's window label at the window the session moved to. */
 export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
   // The embedded driver's handles are window labels
-  const label = getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser);
+  const label =
+    getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser).catch(() => null);
   if (!label) {
     // On the external providers the default label runs scripts in the session's own window
     log.warn(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
@@ -210,7 +211,7 @@ async function sessionWindowClosed(browser: WebdriverIO.Browser): Promise<boolea
   return handle === undefined || !(await browser.getWindowHandles()).includes(handle);
 }
 
-// Returns the handle it switched to, or undefined when no window has the title
+// Returns the handle the session ends up in, or undefined when it's back in the window it started in
 async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: string): Promise<string | undefined> {
   log.debug(`Switching to window with title containing "${targetTitle}"`);
 
@@ -221,10 +222,12 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
 
     // Build a mapping from title to handle by checking each window once
     const titleToHandle = new Map<string, string>();
+    let lastHandle: string | undefined;
 
     for (const handle of handles) {
       try {
         await browser.switchToWindow(handle);
+        lastHandle = handle;
         const title = await browser.getTitle();
         log.debug(`Handle ${handle.substring(0, 8)}... has title: "${title}"`);
         titleToHandle.set(title, handle);
@@ -243,11 +246,13 @@ async function switchToWindowByTitle(browser: WebdriverIO.Browser, targetTitle: 
     }
 
     log.warn(`Could not find window with title containing "${targetTitle}"`);
-    // Go back to the session's window, if it's still open
+    // Common, as a window's native title can differ from its document.title. Go back to the session's window, or
+    // stay in the last one read if it has closed.
     if (originalHandle !== undefined && handles.includes(originalHandle)) {
       await browser.switchToWindow(originalHandle);
+      return undefined;
     }
-    return undefined;
+    return lastHandle;
   } catch (error) {
     log.error('Failed to switch window by title:', error);
     return undefined;

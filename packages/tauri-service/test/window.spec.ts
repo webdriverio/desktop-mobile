@@ -635,6 +635,27 @@ describe('window management', () => {
       expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
     });
 
+    it('should follow the window it ends up in when no window has the active title and its own has closed', async () => {
+      const mockBrowser = {
+        sessionId: 'focus-no-match-closed',
+        tauri: {
+          execute: vi
+            .fn()
+            .mockResolvedValueOnce([{ label: 'settings', title: 'Settings', is_visible: true, is_focused: true }]),
+        },
+        getTitle: vi.fn().mockRejectedValueOnce(new Error('no such window')).mockResolvedValue('Main Window'),
+        getWindowHandle: vi.fn().mockResolvedValue('splash'),
+        getWindowHandles: vi.fn().mockResolvedValue(['main']),
+        switchToWindow: vi.fn().mockResolvedValue(undefined),
+      } as unknown as WebdriverIO.Browser;
+      setCurrentWindowLabel(mockBrowser, 'splash');
+
+      await ensureActiveWindowFocus(mockBrowser, 'findElement');
+
+      expect(mockBrowser.switchToWindow).toHaveBeenLastCalledWith('main');
+      expect(getCurrentWindowLabel(mockBrowser)).toBe('main');
+    });
+
     it('should not switch windows when getTitle fails in a window that is still open', async () => {
       const mockBrowser = {
         sessionId: 'focus-alert',
@@ -826,6 +847,19 @@ describe('window management', () => {
       setCurrentWindowLabel(mockBrowser, 'settings');
 
       await followSessionWindow(mockBrowser, 'uuid-ccc');
+
+      expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
+    });
+
+    it("should fall back to the session's own window when the label read fails", async () => {
+      const mockBrowser = {
+        sessionId: 'follow-read-fails',
+        executeAsyncScript: vi.fn().mockRejectedValue(new Error('script timeout')),
+      } as unknown as WebdriverIO.Browser;
+      setSessionProvider(mockBrowser, 'external');
+      setCurrentWindowLabel(mockBrowser, 'settings');
+
+      await followSessionWindow(mockBrowser, 'uuid-ddd');
 
       expect(getCurrentWindowLabel(mockBrowser)).toBe(getDefaultWindowLabel());
     });
