@@ -115,7 +115,7 @@ export default class ReactNativeWorkerService {
       // doesn't leave every other mock broken or mask the connection-error path above.
       for (const [target] of store.getMocks()) {
         try {
-          await createMock(target, bridge.bridge, store);
+          await createMock(target, bridge.bridge, store, { resetExisting: false });
         } catch (error) {
           log.warn(
             `ensureHermes: failed to rewire mock '${target}' after reconnect — it will throw on next use: ${(error as Error).message}`,
