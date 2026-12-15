@@ -11,6 +11,7 @@ import { runInterceptorScript } from './execute.js';
 const log = createLogger('dioxus-service', 'mock');
 const interceptor = createIpcInterceptor('dioxus');
 const SPY_CHECK_SCRIPT = `() => typeof window.__wdio_spy__?.fn === 'function'`;
+const pendingRegistrations = new WeakMap<WebdriverIO.Browser, Map<string, Promise<void>>>();
 
 async function registerIfMissing(browser: WebdriverIO.Browser, command: string, browserMode: boolean): Promise<void> {
   if (await runInterceptorScript<boolean>(browser, interceptor.buildRegistrationCheckScript(command))) {
@@ -23,6 +24,27 @@ async function registerIfMissing(browser: WebdriverIO.Browser, command: string, 
     );
   }
   await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
+}
+
+async function registerAgainAndReset(
+  owner: WebdriverIO.Browser,
+  existing: DioxusMock,
+  command: string,
+  browserMode: boolean,
+): Promise<void> {
+  try {
+    // A navigation empties the page's mocks, so put a missing one back
+    await registerIfMissing(owner, command, browserMode);
+  } catch (error) {
+    // The script may have registered before failing, so reset the outer mock to match
+    try {
+      await existing.mockReset();
+    } catch (resetError) {
+      log.debug(`[${command}] Reset after a failed registration also failed:`, resetError);
+    }
+    throw error;
+  }
+  await existing.mockReset();
 }
 
 export async function mock(
@@ -42,18 +64,21 @@ export async function mock(
   if (!existing) {
     return createMock(command, browserContext);
   }
-  try {
-    // A navigation empties the page's mocks, so put a missing one back
-    await registerIfMissing(owner, command, browserMode);
-  } catch (error) {
-    // The script may have registered before failing, so reset the outer mock to match
-    try {
-      await existing.mockReset();
-    } catch (resetError) {
-      log.debug(`[${command}] Reset after a failed registration also failed:`, resetError);
-    }
-    throw error;
+  let inflight = pendingRegistrations.get(owner);
+  if (!inflight) {
+    inflight = new Map();
+    pendingRegistrations.set(owner, inflight);
   }
-  await existing.mockReset();
+  let registration = inflight.get(command);
+  if (!registration) {
+    const run = registerAgainAndReset(owner, existing, command, browserMode);
+    registration = run.finally(() => {
+      if (inflight.get(command) === registration) {
+        inflight.delete(command);
+      }
+    });
+    inflight.set(command, registration);
+  }
+  await registration;
   return existing;
 }
