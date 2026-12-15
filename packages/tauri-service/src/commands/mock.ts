@@ -15,6 +15,7 @@ import mockStore from '../mockStore.js';
 const log = createLogger('tauri-service', 'mock');
 const interceptor = createIpcInterceptor('tauri');
 const SPY_CHECK_SCRIPT = `return typeof window.__wdio_spy__?.fn === 'function'`;
+const pendingRegistrations = new WeakMap<WebdriverIO.Browser, Map<string, Promise<TauriMock>>>();
 
 interface TauriServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
@@ -107,15 +108,37 @@ export async function mock(this: TauriServiceContext | undefined, command: strin
     throw new Error('mock requires a valid browser context');
   }
 
+  const pending = pendingRegistrations.get(browserContext)?.get(command);
+  if (pending) {
+    return pending;
+  }
+
   const mockId = `tauri.${command}`;
   const findMock = () => mockStore.getMocks(browserContext).find(([id]) => id === mockId)?.[1];
   const existing = findMock();
   if (existing) {
-    await registerAgainAndReset(browserContext, existing, command);
-    // A mock whose window has closed drops itself from the store, so make a fresh one
-    if (findMock() === existing) {
-      return existing;
+    let inflight = pendingRegistrations.get(browserContext);
+    if (!inflight) {
+      inflight = new Map();
+      pendingRegistrations.set(browserContext, inflight);
     }
+    const run = (async (): Promise<TauriMock> => {
+      await registerAgainAndReset(browserContext, existing, command);
+      // A mock whose window has closed drops itself from the store, so make a fresh one
+      if (findMock() === existing) {
+        return existing;
+      }
+      const freshMock = await createMock(command, browserContext);
+      mockStore.setMock(browserContext, freshMock);
+      return freshMock;
+    })();
+    const registration: Promise<TauriMock> = run.finally(() => {
+      if (inflight.get(command) === registration) {
+        inflight.delete(command);
+      }
+    });
+    inflight.set(command, registration);
+    return registration;
   }
 
   const newMock = await createMock(command, browserContext);
