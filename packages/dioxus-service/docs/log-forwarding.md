@@ -6,7 +6,7 @@ Capture your Dioxus app's backend and frontend logs during a test run.
 
 The service starts your app, so it reads everything the app writes to stdout and stderr. Frontend logs reach it the same way: the bridge that `wdio_dioxus::install(config)` adds wraps the webview's `console.*` methods and has the app print each call to stdout with a `[WDIO-FRONTEND]` marker. The service sorts each line into backend or frontend, filters it by level, and writes it to a log file.
 
-Captured lines go to a `wdio-<timestamp>.log` file in WebdriverIO's `outputDir`, or in `logs/` in the working directory when `outputDir` isn't set.
+Captured lines go to a `wdio-<timestamp>.log` file in WebdriverIO's `outputDir` (or [`logDir`](./configuration.md#logdir-string-optional) in standalone mode), or in `logs/` in the working directory when neither is set.
 
 ## Enabling Log Forwarding
 

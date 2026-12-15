@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { getLogWriter } from '@wdio/native-core';
 import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -83,17 +85,32 @@ export async function init(
   log.debug('Initializing Dioxus service in standalone mode…');
 
   const capabilities = copyCapabilities(callerCapabilities);
-  const serviceOptions = standaloneServiceOptions<DioxusServiceOptions & DioxusServiceGlobalOptions>({
+  const serviceOptions = standaloneServiceOptions<DioxusServiceGlobalOptions>({
     capabilities,
     capabilityKey: 'wdio:dioxusServiceOptions',
     globalOptions,
     apiName: 'dioxus',
     log,
   });
+  if (serviceOptions.captureBackendLogs || serviceOptions.captureFrontendLogs) {
+    if (serviceOptions.mode === 'browser') {
+      log.warn('Log capture is unavailable in browser mode: there is no Dioxus app process to capture logs from');
+    } else if (serviceOptions.logDir) {
+      const writer = getLogWriter('dioxus-service');
+      writer.initialize(serviceOptions.logDir);
+      log.debug(`Log writer initialized at ${writer.getLogDir()}`);
+    } else {
+      log.info(`Standalone logging enabled without logDir - logs will be written to ${join(process.cwd(), 'logs')}`);
+    }
+  }
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
   const launcher = new DioxusLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
-  await launcher.onPrepare(testRunnerOpts, [capabilities]);
+  try {
+    await launcher.onPrepare(testRunnerOpts, [capabilities]);
+  } catch (error) {
+    return failStartup(launcher, error, 'onPrepare cleanup');
+  }
 
   let remoteOptions: Parameters<typeof remote>[0];
   try {

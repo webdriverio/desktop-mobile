@@ -178,25 +178,17 @@ export interface DioxusServiceOptions extends BaseServiceOptions, DriverProvider
   frontendLogLevel?: LogLevel;
   /** Overall app startup budget in ms for the embedded WebDriver server (default 60000). */
   startTimeout?: number;
+  /** Directory where captured logs are written in standalone mode (defaults to `logs/` in cwd). */
+  logDir?: string;
   /** Embedded server status-poll timeout in ms (default 2000). */
   statusPollTimeout?: number;
 }
 
-export interface DioxusServiceGlobalOptions extends BaseServiceGlobalOptions, DriverProviderConfig {
-  mode?: 'native' | 'browser';
-  devServerUrl?: string;
-  driverProvider?: DioxusDriverProvider;
-  dioxusDriverPort?: number;
-  dioxusDriverPath?: string;
-  embeddedPort?: number;
-  autoInstallDioxusDriver?: boolean;
-  autoDownloadEdgeDriver?: boolean;
-  windowLabel?: string;
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  /** Timeout for app startup in ms. A capability-level value takes precedence. */
-  startTimeout?: number;
-}
+/**
+ * Dioxus service global options: every per-capability option, which a capability's
+ * `wdio:dioxusServiceOptions` overrides, plus the options only the service level takes.
+ */
+export interface DioxusServiceGlobalOptions extends DioxusServiceOptions, BaseServiceGlobalOptions {}
 
 /**
  * Capability shape for Dioxus apps. Mirrors `'tauri:options'` /
