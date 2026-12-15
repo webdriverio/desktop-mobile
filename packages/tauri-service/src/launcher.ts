@@ -221,7 +221,12 @@ export default class TauriLaunchService {
     }
 
     if (process.platform === 'darwin' && isCrabNebula) {
-      await this.validateCrabNebulaPrerequisites(mergedOptions);
+      const checksPerCapability = instances.some(({ name }) => name !== undefined) || (_config.maxInstances || 100) > 1;
+      const manageBackend =
+        checksPerCapability && capOptionsList.length > 0
+          ? capOptionsList.some((capOptions) => capOptions.crabnebulaManageBackend ?? true)
+          : (mergedOptions.crabnebulaManageBackend ?? true);
+      await this.validateCrabNebulaPrerequisites(mergedOptions, manageBackend);
     }
 
     // Browser mode: skip all driver/binary setup — worker navigates to a Vite dev server
@@ -440,21 +445,25 @@ export default class TauriLaunchService {
         }
       } else if (isCrabNebula) {
         // CrabNebula provider: spawn tauri-driver per multiremote instance
-        // On macOS: also spawn test-runner-backend per instance (tauri-driver proxies via REMOTE_WEBDRIVER_URL)
+        // On macOS: also spawn test-runner-backend per instance when managed (tauri-driver proxies via REMOTE_WEBDRIVER_URL)
         // On other platforms: tauri-driver works directly without the backend (same as the external provider)
 
         const hostname = '127.0.0.1';
         const isMacOS = process.platform === 'darwin';
 
-        // On macOS, spawn test-runner-backends
-        const backendPorts: number[] = [];
+        const backendPorts: Array<number | undefined> = [];
         if (isMacOS) {
-          log.info(`Starting ${instances.length} CrabNebula test-runner-backend(s) for multiremote`);
-          const basePort = mergedOptions.crabnebulaBackendPort ?? 3000;
-          for (let i = 0; i < instances.length; i++) {
-            const port = basePort + i * 2;
-            await this.backendPortManager.allocatePortPair(port, port + 1);
-            backendPorts.push(port);
+          const managedCount = apps.filter((app) => app.options.crabnebulaManageBackend ?? true).length;
+          if (managedCount > 0) {
+            log.info(`Starting ${managedCount} CrabNebula test-runner-backend(s) for multiremote`);
+            const basePort = mergedOptions.crabnebulaBackendPort ?? 3000;
+            for (let i = 0; i < instances.length; i++) {
+              if (apps[i].options.crabnebulaManageBackend ?? true) {
+                const port = basePort + i * 2;
+                await this.backendPortManager.allocatePortPair(port, port + 1);
+                backendPorts[i] = port;
+              }
+            }
           }
         }
 
@@ -472,10 +481,9 @@ export default class TauriLaunchService {
           const instanceEnv = dataDirEnv(this.allocateDataDirectory(instanceId));
           let env = instanceEnv;
           const { port: driverPort, nativePort: driverNativePort } = driverPortPairs[i];
+          const backendPort = backendPorts[i];
 
-          // On macOS, start backend and set REMOTE_WEBDRIVER_URL for tauri-driver
-          if (isMacOS) {
-            const backendPort = backendPorts[i];
+          if (backendPort !== undefined) {
             log.debug(`Starting CrabNebula test-runner-backend for ${instanceId} on port ${backendPort}`);
 
             const { proc } = await startTestRunnerBackend({
@@ -501,7 +509,7 @@ export default class TauriLaunchService {
 
           log.debug(
             `Starting tauri-driver for ${instanceId} on ${hostname}:${driverPort} ` +
-              `(native port: ${driverNativePort}${isMacOS ? `, backend: ${hostname}:${backendPorts[i]}` : ''})`,
+              `(native port: ${driverNativePort}${backendPort !== undefined ? `, backend: ${hostname}:${backendPort}` : ''})`,
           );
 
           await this.driverPool.startDriver({
@@ -520,7 +528,7 @@ export default class TauriLaunchService {
           log.debug(`Set CrabNebula connection for ${instanceId}: ${hostname}:${driverPort}`);
         }
 
-        if (isMacOS) {
+        if (cycleConfigs.length > 0) {
           this.cnCycleConfigs = cycleConfigs;
         }
       } else {
@@ -1210,7 +1218,10 @@ export default class TauriLaunchService {
    * Validate CrabNebula prerequisites for macOS testing
    * Checks for CN_API_KEY and test-runner-backend availability
    */
-  private async validateCrabNebulaPrerequisites(options: TauriServiceOptions): Promise<void> {
+  private async validateCrabNebulaPrerequisites(
+    options: TauriServiceOptions,
+    manageBackend: boolean = options.crabnebulaManageBackend ?? true,
+  ): Promise<void> {
     log.info('Validating CrabNebula prerequisites for macOS...');
 
     // Checked in the env the backend gets, which a CN_API_KEY in the app's env would override
@@ -1222,7 +1233,6 @@ export default class TauriLaunchService {
       );
     }
 
-    const manageBackend = options.crabnebulaManageBackend ?? true;
     if (manageBackend) {
       const backendPath = findTestRunnerBackend();
       if (!backendPath) {

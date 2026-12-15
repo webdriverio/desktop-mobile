@@ -10,7 +10,7 @@ import type { TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'launcher');
 
-async function pollWebDriverStatus(port: number, signal: AbortSignal): Promise<void> {
+async function pollWebDriverStatus(port: number, signal: AbortSignal, requestTimeoutMs: number = 5000): Promise<void> {
   const statusUrl = `http://127.0.0.1:${port}/status`;
   log.debug(`Polling WebDriver status at ${statusUrl}...`);
 
@@ -20,7 +20,7 @@ async function pollWebDriverStatus(port: number, signal: AbortSignal): Promise<v
     const request = new AbortController();
     const onAbort = () => request.abort(signal.reason);
     signal.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => request.abort(), 5000);
+    const timer = setTimeout(() => request.abort(), requestTimeoutMs);
     try {
       const response = await fetch(statusUrl, { signal: request.signal });
       if (response.ok) {
@@ -131,7 +131,7 @@ export async function startEmbeddedDriver(
         logHandlers.push(handler);
       }
     }
-    await pollWebDriverStatus(port, startup.signal);
+    await pollWebDriverStatus(port, startup.signal, options.statusPollTimeout);
     if (process.platform === 'win32') {
       await sleep(500, undefined, { signal: startup.signal });
     }
