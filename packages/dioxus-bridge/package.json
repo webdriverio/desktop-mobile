@@ -44,7 +44,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },

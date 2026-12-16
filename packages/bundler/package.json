@@ -38,12 +38,12 @@
     "test": "pnpm test:unit && pnpm test:integration"
   },
   "dependencies": {
-    "@rollup/plugin-node-resolve": "^16.0.2",
-    "@rollup/plugin-typescript": "^12.3.1",
+    "@rollup/plugin-node-resolve": "^16.1.0",
+    "@rollup/plugin-typescript": "^12.4.0",
     "commander": "^15.1.0",
     "debug": "^4.4.3",
     "find-up-simple": "^1.0.1",
-    "rollup": "^4.69.3",
+    "rollup": "^4.71.0",
     "rollup-plugin-node-externals": "^9.0.3",
     "typescript": "^6.0.3"
   },
@@ -53,7 +53,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "shx": "^0.4.0",
     "terser": "^5.51.4",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "vitest": "^5.1.2"
   },
   "files": [
