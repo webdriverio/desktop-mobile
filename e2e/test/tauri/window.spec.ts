@@ -32,6 +32,16 @@ function expectWithinTolerance(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(WINDOW_RECT_TOLERANCE);
 }
 
+// First in the file, so nothing has moved the session yet. With the splash window, the embedded driver starts the
+// session in either window, depending on the launch.
+describe('at session start', () => {
+  it('should run scripts in the window element commands use', async () => {
+    const title = await browser.getTitle();
+
+    expect(await browser.tauri.execute(() => document.title)).toBe(title);
+  });
+});
+
 describe('Multi-Window Support', () => {
   beforeEach(async () => {
     // Ensure we're on the main window before each test

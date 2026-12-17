@@ -75,6 +75,29 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
   setSessionWindow(browser, label);
 }
 
+/**
+ * Put a new session in the window its label names, or point the label at the session's window when no window has
+ * that label. The embedded driver starts a session in whichever window Tauri lists first, which varies by launch.
+ */
+export async function startSessionInLabelWindow(browser: WebdriverIO.Browser): Promise<void> {
+  // The embedded driver's handles are window labels
+  if (getSessionProvider(browser) !== 'embedded') {
+    return;
+  }
+  const label = getCurrentWindowLabel(browser);
+  const handle = await browser.getWindowHandle();
+  if (handle === label) {
+    return;
+  }
+  if ((await browser.getWindowHandles()).includes(label)) {
+    log.debug(`Session started in window ${handle}; moving it to window ${label}`);
+    await withInternalWindowSwitch(browser, () => browser.switchToWindow(label));
+    return;
+  }
+  log.debug(`No window has the label ${label}; browser.tauri.execute() runs in window ${handle}`);
+  setSessionWindow(browser, handle);
+}
+
 /** Make a user's `switchToWindow(handle)` on this session point the window label at the window it moves to. */
 export function followSwitchToWindow(browser: WebdriverIO.Browser): void {
   const originalSwitchToWindow = browser.switchToWindow.bind(browser);
