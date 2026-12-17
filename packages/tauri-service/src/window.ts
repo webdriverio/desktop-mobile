@@ -68,7 +68,7 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
     getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser).catch(() => null);
   if (!label) {
     // On the external providers the default label runs scripts in the session's own window
-    log.warn(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
+    log.debug(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
     setSessionWindow(browser, getDefaultWindowLabel());
     return;
   }
