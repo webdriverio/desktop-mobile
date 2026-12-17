@@ -224,8 +224,8 @@ importers:
         specifier: ^22.0.1
         version: 22.0.1
       '@releasekit/release':
-        specifier: ^0.48.0
-        version: 0.48.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))
+        specifier: ^0.49.0
+        version: 0.49.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1792,8 +1792,8 @@ packages:
     resolution: {integrity: sha512-cUD0PT0YX+rImRhfn7BfMRduP/tX/Zqt/N0dHlAyn2RlcJssCb5KsCJkhln61eh9vuJDkH8wKn3L8zJzzWXPFg==}
     engines: {node: '>=18'}
 
-  '@anthropic-ai/sdk@1.16.0':
-    resolution: {integrity: sha512-cznGnPGLEixzaTsH7h06/k2Bq3ZwE8KqP5j/bZrQ4fYv13SQUqu/dAEuGaK233sW1JPIzmWLr7zE51U0WNhIHQ==}
+  '@anthropic-ai/sdk@1.21.0':
+    resolution: {integrity: sha512-9hYt+VatxGY+JGHesj7HWZ8UIi42o0uXMrJdVISjrmye/XnquLUIm2wowj33yeMN6X8DDxeAFCeRNz0J+MStbw==}
     hasBin: true
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -3007,23 +3007,23 @@ packages:
       yauzl:
         optional: true
 
-  '@releasekit/notes@0.48.0':
-    resolution: {integrity: sha512-HwjYj4Jgi0ne9gJ26xuUxyGX/erx0dUts+V2tMhd3OAguO3ik6Hjil68OWJAiGqIbjYfov96/me2ypHP21PvaQ==}
+  '@releasekit/notes@0.49.0':
+    resolution: {integrity: sha512-V/YFzM4ZaglRyPp5G25ha+4u6MluhJX8hETtIvGKuGff8Wq+v/H1eNY8Dc1RdZw1I2WI4WAPe3lvhDI7mTLpYQ==}
     engines: {node: '>=22.12'}
     hasBin: true
 
-  '@releasekit/publish@0.48.0':
-    resolution: {integrity: sha512-TL9PbYK/R6LB8km1IuERZAopaPyWZVa/nB3fI6znTf6jLtBousFz8wG4gqwdFaSpiiHkXGrucNb6G0m1zrESNw==}
+  '@releasekit/publish@0.49.0':
+    resolution: {integrity: sha512-IyOcSbE05AiQqGnrCJ5SOBpbxwLjzkfyz+9+4akJN4ZKtCP3NB/CPDd6cCcMpPXjzJu7jR/+Zxyl0e8qM/6SxA==}
     engines: {node: '>=22.12'}
     hasBin: true
 
-  '@releasekit/release@0.48.0':
-    resolution: {integrity: sha512-kdyIxiKO5yHDNDNfdQWeEBrXZyHDdLTz+lTi9hXYJHS33yT9T7tMaz5vMfNpis6OCCX5qDymYMp+61JjiSz3jA==}
+  '@releasekit/release@0.49.0':
+    resolution: {integrity: sha512-bPznqDTTz5CEYnPkEQumS3+i+NZnL6wwyxQgwSaddJZKxWJvl4b7YLyy+hYyG9/eXQx8/zQdbeU3z9dDp8/z3g==}
     engines: {node: '>=22.12'}
     hasBin: true
 
-  '@releasekit/version@0.48.0':
-    resolution: {integrity: sha512-VCJKX8vNz54hc7ERw2aIGgQP1L/2jk3aiNgmqDBUoThXG7EPJAc8Tl8IOFIglzviCQg+X2lhurq8RmxC7Ek+Vw==}
+  '@releasekit/version@0.49.0':
+    resolution: {integrity: sha512-4Q07fy3yntH58jq97BK1piTjjHIPltuVDAlN4342WPwfXfsG5737L1/s1VhEjRcv70uL0uBasPes49lrAL66Pw==}
     engines: {node: '>=22.12'}
     hasBin: true
 
@@ -4589,20 +4589,16 @@ packages:
     resolution: {integrity: sha512-GW4qUsfFo59d0HbUibDlWv5wPz+vAAcaTWbKIuKCf0JkC7wWkSyf8f13IpXn5JkeMlB2P8iTSSIjwXljorg2vA==}
     engines: {node: '>=22'}
 
-  conventional-changelog-angular@9.4.0:
-    resolution: {integrity: sha512-HdxRxuS8bBXVIuo4V82gvSwAXT0vYQUizrjs/izmPg5JdDstr8v8I5hduGL3iQbG+o310dUDxC4+LetuS5hu9w==}
+  conventional-changelog-angular@9.4.1:
+    resolution: {integrity: sha512-sV9p9DTo6dC5dnzNaJfdGr+bn6FhIh2DDQJo5gEV8kgSnPNcKERrQj3hmx5lru37bANn3twXT+6qlAF9mUQ49Q==}
     engines: {node: '>=22'}
 
   conventional-changelog-conventionalcommits@10.4.1:
     resolution: {integrity: sha512-jS1LRFSbRoAr6JbhhRy1JYfNNUj5LM3+v49hRE03CgccsiYqgdVj/RTmrw4J1rylrqijHwdOlJWiJa61JHOgHg==}
     engines: {node: '>=22'}
 
-  conventional-commits-filter@6.0.1:
-    resolution: {integrity: sha512-cs+LadpH7Kpw0M3k8wurk+sOVVDAENA0iK4OBOrkL94j5lEVYRJ4j3zd2bhY9qgzyrPqthdcYT3axzRN7AliMg==}
-    engines: {node: '>=22'}
-
-  conventional-commits-parser@7.1.4:
-    resolution: {integrity: sha512-TW3PZHi6hwF4cyu7KKc4kNqD1cgg8AkkK5ge9+zsEfpjaSXOeeIQyNWBr7kx5hR2wFuKVmr0be37RzcpmACQIA==}
+  conventional-commits-parser@7.1.5:
+    resolution: {integrity: sha512-k+KGBaz5+kLad1LGWR2QbmOnFAX66AmKYfsmm4fXUjpVSFI6c6WgL9Vr8P71OXZyXpWPXS0yxKvrSPGNDCFchw==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -6123,8 +6119,8 @@ packages:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
     engines: {node: 18 || 20 || >=22}
 
-  minimatch@11.0.10:
-    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
+  minimatch@11.0.13:
+    resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
     engines: {node: 20 || >=22}
 
   minimatch@11.0.5:
@@ -6327,8 +6323,8 @@ packages:
     resolution: {integrity: sha512-VXJjc87FScF88uafS3JllDgvAm+c/Slfz06lorj2uAY34rlUu0Nt+v8wreiImcrgAjjIHp1rXpTDlLOGw29WwQ==}
     engines: {node: '>=18'}
 
-  openai@7.68.0:
-    resolution: {integrity: sha512-39mz1phfi3O0VplxCnHXHnW7BE+yhcveF7RsLEn9s5zEXdhoknrxd56xErTNVj7NbBsuzPIM1YYCUY6zj+a8OQ==}
+  openai@7.76.0:
+    resolution: {integrity: sha512-eZdNlBzrTE0z0Hc98HmSSxd2a+Tlwgwul+IRBgxK6EOXAGwe6FuIPaWyHWo5CVvD3n11Djdl2EOXbrxofqVyqA==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
@@ -7739,7 +7735,7 @@ snapshots:
       ansi-styles: 6.2.3
       is-fullwidth-code-point: 5.1.0
 
-  '@anthropic-ai/sdk@1.16.0(zod@4.6.7)':
+  '@anthropic-ai/sdk@1.21.0(zod@4.6.7)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
@@ -9028,9 +9024,9 @@ snapshots:
     optionalDependencies:
       yauzl: 3.4.0
 
-  '@releasekit/notes@0.48.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))':
+  '@releasekit/notes@0.49.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))':
     dependencies:
-      '@anthropic-ai/sdk': 1.16.0(zod@4.6.7)
+      '@anthropic-ai/sdk': 1.21.0(zod@4.6.7)
       '@octokit/rest': 22.0.1
       chalk: 6.0.1
       commander: 15.1.0
@@ -9038,8 +9034,9 @@ snapshots:
       handlebars: 4.7.10
       jsonc-parser: 3.3.1
       liquidjs: 10.31.0
-      minimatch: 11.0.10
-      openai: 7.68.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.6.7)
+      minimatch: 11.0.13
+      openai: 7.76.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.6.7)
+      semver: 7.8.6
       smol-toml: 1.9.1
       yaml: 2.9.1
       zod: 4.6.7
@@ -9051,30 +9048,30 @@ snapshots:
       - undici
       - ws
 
-  '@releasekit/publish@0.48.0':
+  '@releasekit/publish@0.49.0':
     dependencies:
       chalk: 6.0.1
       commander: 15.1.0
       jsonc-parser: 3.3.1
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       semver: 7.8.6
       smol-toml: 1.9.1
       yaml: 2.9.1
       zod: 4.6.7
 
-  '@releasekit/release@0.48.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))':
+  '@releasekit/release@0.49.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))':
     dependencies:
       '@manypkg/get-packages': 3.1.0
       '@octokit/rest': 22.0.1
-      '@releasekit/notes': 0.48.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))
-      '@releasekit/publish': 0.48.0
-      '@releasekit/version': 0.48.0
+      '@releasekit/notes': 0.49.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))
+      '@releasekit/publish': 0.49.0
+      '@releasekit/version': 0.49.0
       chalk: 6.0.1
       commander: 15.1.0
-      conventional-changelog-angular: 9.4.0
+      conventional-changelog-angular: 9.4.1
       conventional-changelog-conventionalcommits: 10.4.1
       jsonc-parser: 3.3.1
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       semver: 7.8.6
       smol-toml: 1.9.1
       yaml: 2.9.1
@@ -9087,17 +9084,16 @@ snapshots:
       - undici
       - ws
 
-  '@releasekit/version@0.48.0':
+  '@releasekit/version@0.49.0':
     dependencies:
       '@manypkg/get-packages': 3.1.0
       chalk: 6.0.1
       commander: 15.1.0
-      conventional-changelog-angular: 9.4.0
+      conventional-changelog-angular: 9.4.1
       conventional-changelog-conventionalcommits: 10.4.1
-      conventional-commits-filter: 6.0.1
-      conventional-commits-parser: 7.1.4
+      conventional-commits-parser: 7.1.5
       jsonc-parser: 3.3.1
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       semver: 7.8.6
       smol-toml: 1.9.1
       yaml: 2.9.1
@@ -10846,7 +10842,7 @@ snapshots:
 
   content-type@3.1.1: {}
 
-  conventional-changelog-angular@9.4.0:
+  conventional-changelog-angular@9.4.1:
     dependencies:
       '@conventional-changelog/template': 1.4.1
 
@@ -10854,9 +10850,7 @@ snapshots:
     dependencies:
       '@conventional-changelog/template': 1.4.1
 
-  conventional-commits-filter@6.0.1: {}
-
-  conventional-commits-parser@7.1.4:
+  conventional-commits-parser@7.1.5:
     dependencies:
       '@simple-libs/stream-utils': 2.0.0
       argue-cli: 3.2.0
@@ -12524,7 +12518,7 @@ snapshots:
     dependencies:
       brace-expansion: 5.0.12
 
-  minimatch@11.0.10:
+  minimatch@11.0.13:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.12
@@ -12740,7 +12734,7 @@ snapshots:
     dependencies:
       mimic-function: 5.0.1
 
-  openai@7.68.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.6.7):
+  openai@7.76.0(undici@8.12.4)(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.6.7):
     optionalDependencies:
       undici: 8.12.4
       ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
