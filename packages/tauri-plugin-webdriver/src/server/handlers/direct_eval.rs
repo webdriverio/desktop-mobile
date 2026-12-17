@@ -18,12 +18,20 @@ pub struct DirectEvalRequest {
   pub script: String,
   pub window_label: Option<String>,
   pub timeout_ms: Option<u64>,
-  /// The session to register the result's element references in. Without one, DOM nodes in the
+  /// The session whose window the script runs in when `window_label` is missing, and that the
+  /// result's element references go in. Without one, the script runs in `main` and DOM nodes in the
   /// result are left as they are.
   pub session_id: Option<String>,
+  /// Whether DOM nodes in the result come back as references in the session.
+  #[serde(default = "element_refs_by_default")]
+  pub element_refs: bool,
   /// Passed to the script before the done callback. A reference comes in as its node.
   #[serde(default)]
   pub args: Vec<Value>,
+}
+
+fn element_refs_by_default() -> bool {
+  true
 }
 
 #[derive(Serialize)]
@@ -58,23 +66,20 @@ struct ScriptRefs {
   ref_prefix: String,
 }
 
-// The script runs in the window the service names, not the session's, so it reaches the same window
-// as the service's mocks.
 fn resolve_target(
   sessions: &SessionManager,
   req: &DirectEvalRequest,
 ) -> Result<Target, WebDriverErrorResponse> {
-  let refs = match req.session_id.as_deref() {
-    Some(session_id) => {
-      sessions.get(session_id)?;
-      Some(ScriptRefs {
-        session_id: session_id.to_string(),
-        ref_prefix: Uuid::new_v4().to_string(),
-      })
-    }
-    None => None,
+  let session = req.session_id.as_deref().map(|id| sessions.get(id)).transpose()?;
+  let window_label = match (&req.window_label, session) {
+    (Some(label), _) => label.clone(),
+    (None, Some(session)) => session.current_window.clone(),
+    (None, None) => "main".to_string(),
   };
-  let window_label = req.window_label.clone().unwrap_or_else(|| "main".to_string());
+  let refs = session.filter(|_| req.element_refs).map(|session| ScriptRefs {
+    session_id: session.id.clone(),
+    ref_prefix: Uuid::new_v4().to_string(),
+  });
   Ok(Target { window_label, refs })
 }
 
@@ -85,9 +90,10 @@ fn resolve_target(
 /// `arguments[arguments.length - 1]` is the done callback.
 /// The TypeScript `wrapScriptForDirectEval` helper produces scripts in this format.
 ///
-/// With a `session_id`, a DOM node in the result comes back as a reference in that session, as from
-/// Execute Script. Like one from Find Element, it only works while the session is in the window and
-/// document it came from.
+/// With a `session_id`, the script runs in that session's window unless `window_label` names another,
+/// and a DOM node in the result comes back as a reference in that session, as from Execute Script,
+/// unless `element_refs` is false. Like one from Find Element, a reference only works while the
+/// session is in the window and document it came from.
 pub async fn eval<R: Runtime + 'static>(
   State(state): State<Arc<AppState<R>>>,
   Json(req): Json<DirectEvalRequest>,
@@ -171,12 +177,13 @@ mod tests {
 
     assert_eq!(full.session_id.as_deref(), Some("abc"));
     assert_eq!(full.args, vec![serde_json::json!(1), serde_json::json!({ "a": 2 })]);
+    assert!(full.element_refs);
     assert!(bare.session_id.is_none());
     assert!(bare.args.is_empty());
   }
 
   #[test]
-  fn runs_in_main_not_the_sessions_window_and_registers_refs_in_the_session() {
+  fn runs_in_the_sessions_window_and_registers_refs_in_the_session() {
     let (sessions, session_id) = sessions_with_one_in("second");
 
     let target = resolve_target(
@@ -185,10 +192,23 @@ mod tests {
     )
     .unwrap();
 
-    assert_eq!(target.window_label, "main");
+    assert_eq!(target.window_label, "second");
     let refs = target.refs.expect("a session should get references");
     assert_eq!(refs.session_id, session_id);
     assert!(!refs.ref_prefix.is_empty());
+  }
+
+  #[test]
+  fn runs_in_the_sessions_window_without_refs_when_they_are_off() {
+    let (sessions, session_id) = sessions_with_one_in("second");
+
+    let target = resolve_target(
+      &sessions,
+      &request(&format!(r#"{{"script":"s","session_id":"{session_id}","element_refs":false}}"#)),
+    )
+    .unwrap();
+
+    assert_eq!(target, Target { window_label: "second".to_string(), refs: None });
   }
 
   #[test]
