@@ -71,7 +71,7 @@ describe('Execute Async Script (embedded)', () => {
 
       // Workaround for #665: the frame wrapper's eval breaks under the fixture's CSP. Once it's fixed, assert that the
       // script reads the frame's document, returns its elements as references and takes elements found there.
-      it('should run in the frame', async () => {
+      it("should fail under the fixture's CSP", async () => {
         await expect(
           browser.executeAsyncScript("arguments[0](document.querySelector('#frame-only') !== null);", []),
         ).rejects.toMatchObject({ message: expect.stringContaining('unsafe-eval') });
