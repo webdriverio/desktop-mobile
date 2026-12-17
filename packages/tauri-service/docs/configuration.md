@@ -207,7 +207,7 @@ logLevel: 'debug'; // More verbose
 
 ### `windowLabel` (string, optional)
 
-The default window label to target for Tauri operations. This controls which webview window `browser.tauri.execute()` and other Tauri-specific operations target by default.
+The window that `browser.tauri.execute()` and new mocks target until the WebDriver session moves to another window. From then on, they follow the session.
 
 **Example:**
 
@@ -220,8 +220,8 @@ windowLabel: 'settings'; // Target the settings window by default
 **Note:**
 
 - Each capability or multiremote instance can set its own `windowLabel` in `wdio:tauriServiceOptions`. An instance that doesn't set one uses the service-level value.
-- Override at runtime with `browser.tauri.switchWindow(label)`
-- Per-call override with `browser.tauri.execute(fn, withExecuteOptions({ windowLabel: 'x' }))` is supported
+- The session moves when you call `browser.tauri.switchWindow(label)` or `browser.switchToWindow(handle)`, and when the service moves it to the focused window before an element command.
+- To target a window for one call, use `browser.tauri.execute(fn, withExecuteOptions({ windowLabel: 'x' }))`.
 
 ---
 

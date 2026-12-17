@@ -35,6 +35,7 @@ import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, Taur
 import {
   clearWindowState,
   ensureActiveWindowFocus,
+  followSwitchToWindow,
   isInternalWindowSwitch,
   listWindowLabels,
   suppressActiveWindowFocus,
@@ -138,6 +139,7 @@ export default class TauriWorkerService {
           }
           this.addTauriApi(instance);
           this.patchBrowserExecute(instance);
+          followSwitchToWindow(instance);
           const instanceOptions = (caps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions'];
           const app = (caps as TauriCapabilities | undefined)?.['tauri:options']?.application;
           if (name !== undefined && app) {
