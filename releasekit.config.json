@@ -42,7 +42,6 @@
     "commitMessage": "chore: release ${packageName}@${version} [skip ci]",
     "prereleaseIdentifier": "next",
     "packageSpecificTags": true,
-    "mismatchStrategy": "prefer-package",
     "cargo": {
       "enabled": true
     },
@@ -84,6 +83,7 @@
       "file": "CHANGELOG.md"
     },
     "releaseNotes": {
+      "contributors": {},
       "llm": {
         "provider": "ollama",
         "model": "{env:OLLAMA_MODEL}",

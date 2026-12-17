@@ -39,7 +39,7 @@ jobs:
 
       - name: Release Preview
         id: preview
-        uses: goosewobbler/releasekit@4dd525628b538d81863c2b50ed53131cda6ad509 # v0.48.0
+        uses: goosewobbler/releasekit@4159ca786791b44d8ab52a93641393115af65d14 # v0.49.0
         with:
           node-version: "24"
           mode: preview
