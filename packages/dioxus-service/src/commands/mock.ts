@@ -12,6 +12,7 @@ import { runInterceptorScript } from './execute.js';
 const log = createLogger('dioxus-service', 'mock');
 const interceptor = createIpcInterceptor('dioxus');
 const SPY_CHECK_SCRIPT = `() => typeof window.__wdio_spy__?.fn === 'function'`;
+const pendingRegistrations = new WeakMap<WebdriverIO.Browser, Map<string, Promise<void>>>();
 
 async function registerIfMissing(browser: WebdriverIO.Browser, command: string, browserMode: boolean): Promise<void> {
   if (await runInterceptorScript<boolean>(browser, interceptor.buildRegistrationCheckScript(command))) {
@@ -45,16 +46,12 @@ async function ensureMockRegistered(
   }
 }
 
-export async function mock(
+async function registerAgainAndReset(
+  owner: WebdriverIO.Browser,
+  existing: DioxusMock,
   command: string,
-  browserContext?: WebdriverIO.Browser,
-  browserMode = false,
-): Promise<DioxusMock> {
-  const owner = (browserContext ?? browser) as WebdriverIO.Browser;
-  const existing = mockStore.getMocks(owner).find(([id]) => id === `dioxus.${command}`)?.[1];
-  if (!existing) {
-    return createMock(command, browserContext);
-  }
+  browserMode: boolean,
+): Promise<void> {
   try {
     await ensureMockRegistered(owner, command, browserMode);
   } catch (error) {
@@ -67,5 +64,33 @@ export async function mock(
     throw error;
   }
   await existing.mockReset();
+}
+
+export async function mock(
+  command: string,
+  browserContext?: WebdriverIO.Browser,
+  browserMode = false,
+): Promise<DioxusMock> {
+  const owner = (browserContext ?? browser) as WebdriverIO.Browser;
+  const existing = mockStore.getMocks(owner).find(([id]) => id === `dioxus.${command}`)?.[1];
+  if (!existing) {
+    return createMock(command, browserContext);
+  }
+  let inflight = pendingRegistrations.get(owner);
+  if (!inflight) {
+    inflight = new Map();
+    pendingRegistrations.set(owner, inflight);
+  }
+  let registration = inflight.get(command);
+  if (!registration) {
+    const run = registerAgainAndReset(owner, existing, command, browserMode);
+    registration = run.finally(() => {
+      if (inflight.get(command) === registration) {
+        inflight.delete(command);
+      }
+    });
+    inflight.set(command, registration);
+  }
+  await registration;
   return existing;
 }

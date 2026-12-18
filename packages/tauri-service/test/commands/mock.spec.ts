@@ -1,3 +1,4 @@
+import type { TauriMock } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { mock } from '../../src/commands/mock.js';
@@ -343,6 +344,131 @@ describe('mock Command', () => {
 
       expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
       expect(createMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('concurrent re-registration', () => {
+    it('should share one re-registration and reset across concurrent native calls', async () => {
+      let release!: () => void;
+      (registerNativeMockAgain as Mock).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      mockStore.setMock(browserWithTauri, mockedCommand);
+
+      const pending = Promise.all([
+        mock.call({ browser: browserWithTauri }, 'get_platform_info'),
+        mock.call({ browser: browserWithTauri }, 'get_platform_info'),
+      ]);
+      release();
+      const [first, second] = await pending;
+
+      expect(first).toBe(mockedCommand);
+      expect(second).toBe(mockedCommand);
+      expect(registerNativeMockAgain).toHaveBeenCalledOnce();
+      expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
+    });
+
+    it('should share one re-registration and reset across concurrent browser-mode calls', async () => {
+      let release!: (v: boolean) => void;
+      const execute = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<boolean>((resolve) => {
+              release = resolve;
+            }),
+        )
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(undefined);
+      const browserModeBrowser = {
+        isMultiremote: false,
+        __wdioBrowserMode__: true,
+        execute,
+        tauri: { execute: vi.fn() },
+      } as unknown as WebdriverIO.Browser;
+      mockStore.setMock(browserModeBrowser, mockedCommand);
+
+      const pending = Promise.all([
+        mock.call({ browser: browserModeBrowser }, 'get_platform_info'),
+        mock.call({ browser: browserModeBrowser }, 'get_platform_info'),
+      ]);
+      release(false);
+      const [first, second] = await pending;
+
+      expect(first).toBe(mockedCommand);
+      expect(second).toBe(mockedCommand);
+      expect(execute).toHaveBeenCalledTimes(3);
+      expect(mockedCommand.mockReset).toHaveBeenCalledOnce();
+    });
+
+    it('should clear the in-flight entry after a failure so a later call can retry', async () => {
+      (registerNativeMockAgain as Mock).mockRejectedValueOnce(new Error('transient'));
+      mockStore.setMock(browserWithTauri, mockedCommand);
+
+      const results = await Promise.allSettled([
+        mock.call({ browser: browserWithTauri }, 'get_platform_info'),
+        mock.call({ browser: browserWithTauri }, 'get_platform_info'),
+      ]);
+      expect(results.every((r) => r.status === 'rejected')).toBe(true);
+      expect(registerNativeMockAgain).toHaveBeenCalledOnce();
+
+      const retried = await mock.call({ browser: browserWithTauri }, 'get_platform_info');
+      expect(retried).toBe(mockedCommand);
+      expect(registerNativeMockAgain).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not serialise concurrent calls for different commands', async () => {
+      let releaseA!: () => void;
+      const mockA = { getMockName: () => 'tauri.cmd_a', mockReset: vi.fn() };
+      const mockB = { getMockName: () => 'tauri.cmd_b', mockReset: vi.fn() };
+      mockStore.setMock(browserWithTauri, mockA as unknown as TauriMock);
+      mockStore.setMock(browserWithTauri, mockB as unknown as TauriMock);
+      (registerNativeMockAgain as Mock).mockImplementation((m: unknown) => {
+        if (m === mockA) {
+          return new Promise<void>((resolve) => {
+            releaseA = resolve;
+          });
+        }
+        return Promise.resolve();
+      });
+
+      const pendingA = mock.call({ browser: browserWithTauri }, 'cmd_a');
+      const resultB = await mock.call({ browser: browserWithTauri }, 'cmd_b');
+      expect(resultB).toBe(mockB);
+
+      releaseA();
+      expect(await pendingA).toBe(mockA);
+    });
+
+    it('should create one fresh mock when a concurrent call arrives during closed-window replacement', async () => {
+      let markCreateStarted!: () => void;
+      const createStarted = new Promise<void>((resolve) => {
+        markCreateStarted = resolve;
+      });
+      let releaseCreate!: (m: TauriMock) => void;
+      mockedCommand.mockReset = vi.fn(async () => mockStore.deleteMock(browserWithTauri, 'tauri.get_platform_info'));
+      mockStore.setMock(browserWithTauri, mockedCommand);
+      const freshMock = createMockedCommand();
+      (createMock as Mock).mockImplementationOnce(
+        () =>
+          new Promise<TauriMock>((resolve) => {
+            releaseCreate = resolve;
+            markCreateStarted();
+          }),
+      );
+
+      const firstPromise = mock.call({ browser: browserWithTauri }, 'get_platform_info');
+      await createStarted;
+      const secondPromise = mock.call({ browser: browserWithTauri }, 'get_platform_info');
+      releaseCreate(freshMock);
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+
+      expect(first).toBe(freshMock);
+      expect(second).toBe(freshMock);
+      expect(createMock).toHaveBeenCalledOnce();
     });
   });
 });
