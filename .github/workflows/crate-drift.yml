@@ -144,6 +144,9 @@ jobs:
 
   floor-deps:
     name: Tauri floor [${{ matrix.label }}]
+    # Not on releasekit's standing PR (ci.standingPr.branch), which only bumps versions and changelogs. Scheduled and manual runs have no head_ref, so they still run.
+    # The repo check keeps a fork's branch of the same name checked.
+    if: ${{ github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
