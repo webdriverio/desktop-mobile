@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [@wdio/dioxus-service@2.0.0-next.5] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0-next.4...wdio-dioxus-service@v2.0.0-next.5)
+
+### Changed
+
+- reword how a repeated mock() call resets the existing mock (PR [#1269](https://github.com/webdriverio/desktop-mobile/pull/1269))
+
+## [@wdio/tauri-service@2.0.0-next.5] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-tauri-service@v2.0.0-next.4...wdio-tauri-service@v2.0.0-next.5)
+
+### Changed
+
+- reword how a repeated mock() call resets the existing mock (PR [#1269](https://github.com/webdriverio/desktop-mobile/pull/1269))
+
+## [@wdio/electrobun-service@0.4.0-next.3] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electrobun-service@v0.4.0-next.2...wdio-electrobun-service@v0.4.0-next.3)
+
+### Changed
+
+- reword how a repeated mock() call resets the existing mock (PR [#1269](https://github.com/webdriverio/desktop-mobile/pull/1269))
+
+## Project-wide changes - 2026-12-18
+
+### Changed
+
+- disable release notes contributors
+- skip the Tauri floor check on the standing release PR (PR [#1273](https://github.com/webdriverio/desktop-mobile/pull/1273))
+- bump releasekit to v0.49.0 (PR [#1260](https://github.com/webdriverio/desktop-mobile/pull/1260))
+
 ## [@wdio/dioxus-service@2.0.0-next.4] - 2026-12-18
 
 [Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0-next.3...wdio-dioxus-service@v2.0.0-next.4)
