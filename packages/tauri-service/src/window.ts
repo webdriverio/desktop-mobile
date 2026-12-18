@@ -75,9 +75,29 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
   setSessionWindow(browser, label);
 }
 
+const LABEL_WINDOW_TIMEOUT = 10_000;
+
+async function waitForWindow(browser: WebdriverIO.Browser, label: string): Promise<boolean> {
+  try {
+    await browser.waitUntil(
+      async () => {
+        try {
+          return (await browser.getWindowHandles()).includes(label);
+        } catch {
+          return false;
+        }
+      },
+      { timeout: LABEL_WINDOW_TIMEOUT, interval: 250 },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Put a new session in the window its label names, or point the label at the session's window when no window has
- * that label. The embedded driver starts a session in whichever window Tauri lists first, which varies by launch.
+ * Move a new session to its label's window. The embedded driver starts it in whichever window Tauri lists first, which
+ * varies by launch, and the label's window may open late, such as after a splash screen.
  */
 export async function startSessionInLabelWindow(browser: WebdriverIO.Browser): Promise<void> {
   // The embedded driver's handles are window labels
@@ -89,12 +109,14 @@ export async function startSessionInLabelWindow(browser: WebdriverIO.Browser): P
   if (handle === label) {
     return;
   }
-  if ((await browser.getWindowHandles()).includes(label)) {
+  if (await waitForWindow(browser, label)) {
     log.debug(`Session started in window ${handle}; moving it to window ${label}`);
     await withInternalWindowSwitch(browser, () => browser.switchToWindow(label));
     return;
   }
-  log.debug(`No window has the label ${label}; browser.tauri.execute() runs in window ${handle}`);
+  log.warn(
+    `No window labelled ${label} opened; scripts and new mocks run in window ${handle}. Set windowLabel to pick another.`,
+  );
   setSessionWindow(browser, handle);
 }
 

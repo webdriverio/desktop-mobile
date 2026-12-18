@@ -812,12 +812,26 @@ describe('window management', () => {
   });
 
   describe('startSessionInLabelWindow', () => {
-    function createSessionIn(handle: string, handles: string[]) {
+    // Each poll of waitUntil reads the next list of handles; the last one repeats
+    function createSessionIn(handle: string, ...handlesPerPoll: string[][]) {
       const internalSwitches: boolean[] = [];
+      const getWindowHandles = vi.fn();
+      for (const handles of handlesPerPoll) {
+        getWindowHandles.mockResolvedValueOnce(handles);
+      }
+      getWindowHandles.mockResolvedValue(handlesPerPoll.at(-1));
       const browser = {
         sessionId: `start-in-${handle}`,
         getWindowHandle: vi.fn().mockResolvedValue(handle),
-        getWindowHandles: vi.fn().mockResolvedValue(handles),
+        getWindowHandles,
+        waitUntil: vi.fn(async (condition: () => Promise<boolean>) => {
+          for (let poll = 0; poll < handlesPerPoll.length; poll++) {
+            if (await condition()) {
+              return true;
+            }
+          }
+          throw new Error('waitUntil timed out');
+        }),
         switchToWindow: vi.fn(async () => {
           internalSwitches.push(isInternalWindowSwitch(browser));
         }),
@@ -835,11 +849,24 @@ describe('window management', () => {
       expect(getCurrentWindowLabel(browser)).toBe('main');
     });
 
-    it("should point the label at the session's window when no window has the label", async () => {
+    it("should wait for the label's window when it opens after the session starts", async () => {
+      const { browser } = createSessionIn('splash', ['splash'], ['splash'], ['splash', 'main']);
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.switchToWindow).toHaveBeenCalledWith('main');
+      expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it("should point the label at the session's window when no window gets the label", async () => {
       const { browser } = createSessionIn('app', ['app', 'settings']);
 
       await startSessionInLabelWindow(browser);
 
+      expect(browser.waitUntil).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({ timeout: 10_000 }),
+      );
       expect(browser.switchToWindow).not.toHaveBeenCalled();
       expect(getCurrentWindowLabel(browser)).toBe('app');
     });
