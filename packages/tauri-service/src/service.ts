@@ -155,7 +155,7 @@ export default class TauriWorkerService {
           try {
             await startSessionInLabelWindow(instance);
           } catch (error) {
-            log.warn("Failed to start the session in the window label's window:", error);
+            log.warn("Failed to move the session to its label's window:", error);
           }
 
           // A single session waits for the plugin once, below.

@@ -32,8 +32,7 @@ function expectWithinTolerance(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(WINDOW_RECT_TOLERANCE);
 }
 
-// First in the file, so nothing has moved the session yet. With the splash window, the embedded driver starts the
-// session in either window, depending on the launch.
+// Runs first, before any test moves the session. With the splash window, the session can start in either window.
 describe('at session start', () => {
   it('should run scripts in the window element commands use', async () => {
     const title = await browser.getTitle();
