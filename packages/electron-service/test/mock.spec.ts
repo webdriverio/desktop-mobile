@@ -839,6 +839,50 @@ describe('createElectronBrowserModeMock()', () => {
       expect(mock.mock.invocationCallOrder).toStrictEqual([3, 4]);
     });
 
+    it('should apply incremental, unchanged, reset, and stale batch slices cleanly', async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      const applyCalls = getMockSyncHooks(mock)?.applyCalls;
+      expect(applyCalls).toBeDefined();
+
+      applyCalls?.({ unchanged: true, calls: [], results: [], invocationCallOrder: [] });
+      expect(mock.mock.calls).toStrictEqual([]);
+
+      applyCalls?.({
+        start: 0,
+        calls: [['a']],
+        results: [{ type: 'return', value: 1 }],
+        invocationCallOrder: [10],
+      });
+      applyCalls?.({
+        start: 1,
+        calls: [['b']],
+        results: [{ type: 'return', value: 2 }],
+        invocationCallOrder: [11],
+      });
+      expect(mock.mock.calls).toStrictEqual([['a'], ['b']]);
+      expect(mock.mock.invocationCallOrder).toStrictEqual([10, 11]);
+
+      applyCalls?.({
+        reset: true,
+        start: 0,
+        calls: [['fresh']],
+        results: [{ type: 'return', value: 3 }],
+        invocationCallOrder: [20],
+      });
+      expect(mock.mock.calls).toStrictEqual([['fresh']]);
+      expect(mock.mock.invocationCallOrder).toStrictEqual([20]);
+
+      mockBrowser.execute.mockResolvedValueOnce(undefined);
+      await mock.mockClear();
+      applyCalls?.({
+        start: 1,
+        calls: [['stale']],
+        results: [{ type: 'return', value: 4 }],
+        invocationCallOrder: [21],
+      });
+      expect(mock.mock.calls).toStrictEqual([]);
+    });
+
     it('should clear outer mock when browser reports zero calls', async () => {
       const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
 

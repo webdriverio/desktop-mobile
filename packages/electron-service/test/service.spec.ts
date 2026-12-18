@@ -503,8 +503,8 @@ describe('Electron Worker Service', () => {
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
       browserExecute.mockResolvedValue({
-        [keyA]: { calls: [['x']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [1] },
-        [keyB]: { calls: [], results: [], invocationCallOrder: [], __error: 'reader threw' },
+        'ipc-a': { calls: [['x']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [1] },
+        'ipc-b': { calls: [], results: [], invocationCallOrder: [], __error: 'reader threw' },
       });
 
       const storeModule = (await import('../src/mockStore.js')) as any;
@@ -590,8 +590,8 @@ describe('Electron Worker Service', () => {
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
       browserExecute.mockResolvedValue({
-        [keyA]: { calls: [['x']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [1] },
-        [keyB]: { calls: [['y']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [2] },
+        'ipc-a': { calls: [['x']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [1] },
+        'ipc-b': { calls: [['y']], results: [{ type: 'return', value: undefined }], invocationCallOrder: [2] },
       });
       storeModule.default.getMocks.mockReturnValueOnce([
         [keyA, mockA],
@@ -616,6 +616,36 @@ describe('Electron Worker Service', () => {
       expect(mockB.applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['y']] });
     });
 
+    it('should pass each browser-mode mock cursor to the batch read script', async () => {
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+
+      const storeModule = (await import('../src/mockStore.js')) as any;
+      const mockA = Object.assign(syncedMock({ kind: 'browser', channel: 'ipc-a' }), {
+        mock: { calls: [['a1'], ['a2']], results: [], invocationCallOrder: [1, 5] },
+      });
+      const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
+      browserExecute.mockReset();
+      browserExecute.mockResolvedValue({ 'ipc-a': { unchanged: true } });
+      storeModule.default.getMocks.mockReturnValueOnce([['electron.ipc-a', mockA]]);
+
+      const oc = vi.mocked((browser as any).overwriteCommand);
+      const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
+        this: WebdriverIO.Element,
+        original: (...args: unknown[]) => Promise<unknown>,
+        ...args: unknown[]
+      ) => Promise<unknown>;
+
+      await overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok'));
+
+      expect(browserExecute).toHaveBeenCalledTimes(1);
+      const script = browserExecute.mock.calls[0][0] as string;
+      expect(script).toContain('"n":"ipc-a"');
+      expect(script).toContain('"s":2');
+      expect(script).toContain('"o":5');
+      expect(mockA.applyCalls).toHaveBeenCalledWith(expect.objectContaining({ unchanged: true }));
+    });
+
     it('should split native and browser-mode mocks across exactly two round-trips', async () => {
       instance = new ElectronWorkerService({}, {});
       await instance.before({}, [], browser);
@@ -626,7 +656,7 @@ describe('Electron Worker Service', () => {
 
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
-      browserExecute.mockResolvedValue(emptyReads('electron.ipc-x'));
+      browserExecute.mockResolvedValue(emptyReads('ipc-x'));
 
       const storeModule = (await import('../src/mockStore.js')) as any;
       const nativeMock = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });

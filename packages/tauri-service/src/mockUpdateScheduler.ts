@@ -3,9 +3,9 @@ import type { TauriExecuteOptions, TauriMock } from '@wdio/native-types';
 import { createLogger, isMultiremote } from '@wdio/native-utils';
 import { execute } from './commands/execute.js';
 import {
-  getMockBatchHooks,
+  getMockSyncHooks,
   isWindowNotFoundError,
-  type MockBatchHooks,
+  type MockSyncHooks,
   markMockWindowClosed,
   runInterceptorScript,
 } from './mock.js';
@@ -93,8 +93,8 @@ class MockUpdateScheduler {
 interface BatchMockEntry {
   mockId: string;
   mock: TauriMock;
-  accessor: MockBatchHooks['accessor'];
-  applyCalls: MockBatchHooks['applyCalls'];
+  accessor: MockSyncHooks['accessor'];
+  applyCalls: MockSyncHooks['applyCalls'];
 }
 
 interface WindowBatchLane {
@@ -112,7 +112,7 @@ interface UpdateLane {
 }
 
 // A window's read succeeded but some of its mocks' data didn't serialize; the others were applied.
-class MockSliceErrors extends Error {
+class MockReadErrors extends Error {
   constructor(readonly failures: Array<{ mockId: string; error: Error }>) {
     super(failures.map(({ error }) => error.message).join('; '));
   }
@@ -124,7 +124,7 @@ async function runLanesInTurn(lanes: UpdateLane[]): Promise<Array<{ label: strin
     try {
       await tryUpdateLane(lane);
     } catch (error) {
-      if (error instanceof MockSliceErrors) {
+      if (error instanceof MockReadErrors) {
         errors.push(...error.failures.map(({ mockId, error: sliceError }) => ({ label: mockId, error: sliceError })));
       } else {
         errors.push({ label: lane.label, error });
@@ -196,7 +196,7 @@ async function runBatchLane(lane: WindowBatchLane): Promise<void> {
     applyCalls(slice);
   }
   if (failures.length > 0) {
-    throw new MockSliceErrors(failures);
+    throw new MockReadErrors(failures);
   }
 }
 
@@ -205,7 +205,7 @@ function buildUpdateLanes(mocks: Array<[string, TauriMock]>): UpdateLane[] {
   const lanes: UpdateLane[] = [];
 
   for (const [mockId, mockInstance] of mocks) {
-    const hooks = getMockBatchHooks(mockInstance);
+    const hooks = getMockSyncHooks(mockInstance);
     if (hooks) {
       const { accessor, applyCalls, browser: targetBrowser } = hooks;
       const windowLabel = accessor.kind === 'native' ? accessor.windowLabel : undefined;

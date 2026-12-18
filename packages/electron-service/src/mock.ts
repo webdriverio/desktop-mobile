@@ -105,7 +105,7 @@ export async function createMock(
   setMockSyncHooks(mock, { accessor, applyCalls });
 
   mock.update = async () => {
-    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
+    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls, outerMock);
     return mock;
   };
 
@@ -169,14 +169,11 @@ export async function createElectronBrowserModeMock(
 
   await runInterceptorScript<void>(browser, browserInterceptor.buildRegistrationScript(channel));
 
-  const applyCalls = (data: MockApplyData) => {
+  const appendCallEntries = (data: MockApplyData, fromIndex: number) => {
     const calls = data.calls ?? [];
     const results = data.results ?? [];
     const invocationCallOrder = data.invocationCallOrder ?? [];
-    (originalMock.calls as unknown[][]).length = 0;
-    (originalMock.results as { type: string; value: unknown }[]).length = 0;
-    (originalMock.invocationCallOrder as number[]).length = 0;
-    for (let i = 0; i < calls.length; i++) {
+    for (let i = fromIndex; i < calls.length; i++) {
       (originalMock.calls as unknown[][]).push(calls[i]);
       (originalMock.results as { type: string; value: unknown }[]).push(
         results[i] ?? { type: 'return', value: undefined },
@@ -184,6 +181,32 @@ export async function createElectronBrowserModeMock(
       (originalMock.invocationCallOrder as number[]).push(
         invocationCallOrder[i] ?? originalMock.invocationCallOrder.length,
       );
+    }
+  };
+
+  const applyCalls = (data: MockApplyData) => {
+    if (data.unchanged) {
+      return;
+    }
+    const existingCount = originalMock.calls.length;
+    if (data.start !== undefined && data.start > 0) {
+      // The outer mock was emptied after this read was built, so the slice no longer lines up with it
+      if (data.start > existingCount) {
+        return;
+      }
+      const offset = existingCount - data.start;
+      if (offset < data.calls.length) {
+        appendCallEntries(data, offset);
+      }
+      return;
+    }
+    if (data.reset || data.start === undefined || data.calls.length < existingCount) {
+      (originalMock.calls as unknown[][]).length = 0;
+      (originalMock.results as { type: string; value: unknown }[]).length = 0;
+      (originalMock.invocationCallOrder as number[]).length = 0;
+      appendCallEntries(data, 0);
+    } else if (existingCount < data.calls.length) {
+      appendCallEntries(data, existingCount);
     }
   };
 

@@ -1,6 +1,6 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
 import { forEachInstance, runOnEachInstance } from '@wdio/native-core';
-import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
+import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type {
   AbstractFn,
   ElectronFunctionMock,
@@ -38,7 +38,7 @@ import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
 import { createElectronBrowserModeMock } from './mock.js';
 import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
-import { readNativeMocks } from './nativeMockSync.js';
+import { getNativeReadCursor, readNativeMocks } from './nativeMockSync.js';
 import { ServiceConfig } from './serviceConfig.js';
 import { isInternalCommand } from './utils.js';
 import { clearPuppeteerSessions, ensureActiveWindowFocus, getActiveWindowHandle, getPuppeteer } from './window.js';
@@ -200,11 +200,11 @@ async function batchUpdateNativeMocks(
 ): Promise<void> {
   const hooked = entries.flatMap(([id, m]) => {
     const hooks = getMockSyncHooks(m);
-    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, accessor: hooks.accessor, hooks }] : [];
+    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, mock: m, accessor: hooks.accessor, hooks }] : [];
   });
   const records = await readNativeMocks(
     browser,
-    hooked.map(({ id, accessor }) => [id, accessor]),
+    hooked.map(({ id, mock: m, accessor }) => ({ id, accessor, ...getNativeReadCursor(m) })),
   );
   const failures: Error[] = [];
   for (const { id, hooks } of hooked) {
@@ -220,7 +220,6 @@ async function batchUpdateNativeMocks(
   }
 }
 
-// Ids and scripts go in as WebDriver args, never spliced into the script source
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -228,46 +227,39 @@ async function batchUpdateBrowserModeMocks(
   if (entries.length === 0) {
     return;
   }
-  const ids = entries.map(([id]) => id);
-  const channels = entries.map(([, m]) => {
-    const accessor = getMockSyncHooks(m)?.accessor;
-    return accessor?.kind === 'browser' ? accessor.channel : '';
+  const hooked = entries.flatMap(([id, m]) => {
+    const hooks = getMockSyncHooks(m);
+    return hooks && hooks.accessor.kind === 'browser' ? [{ id, mock: m, accessor: hooks.accessor, hooks }] : [];
   });
-  // The script each mock's own update() runs, so both paths serialise errors alike
-  const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
-
-  const raw = (await browser.execute(
-    (innerIds: string[], innerScripts: string[]) => {
-      const out: Record<string, unknown> = {};
-      for (let i = 0; i < innerScripts.length; i++) {
-        try {
-          const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
-          out[innerIds[i]] = reader();
-        } catch (e) {
-          // Report one channel's failure without losing the others' reads
-          out[innerIds[i]] = {
-            calls: [],
-            results: [],
-            invocationCallOrder: [],
-            __error: e instanceof Error ? e.message : String(e),
-          };
-        }
-      }
-      return out;
-    },
-    ids,
-    perChannelScripts,
-  )) as Record<string, unknown> | null;
+  if (hooked.length === 0) {
+    return;
+  }
+  const targets: BatchCallDataTarget[] = hooked.map(({ mock: m, accessor }) => {
+    const calls = m.mock?.calls;
+    if (!Array.isArray(calls)) {
+      return { name: accessor.channel };
+    }
+    const since = calls.length;
+    const order = m.mock.invocationCallOrder;
+    const lastCallOrder = since > 0 && Array.isArray(order) && order.length >= since ? order[since - 1] : undefined;
+    return {
+      name: accessor.channel,
+      since,
+      ...(lastCallOrder !== undefined ? { lastCallOrder } : {}),
+    };
+  });
+  const script = browserInterceptor.buildBatchCallDataReadScript(targets);
+  const raw = await browser.execute(`return (${script})()`);
+  const parsed = browserInterceptor.parseBatchCallData(raw);
   const failures: Error[] = [];
-  for (const [id, m] of entries) {
-    const slice = raw?.[id] as { __error?: string } | undefined;
+  for (const { id, accessor, hooks } of hooked) {
+    const slice = Object.hasOwn(parsed, accessor.channel) ? parsed[accessor.channel] : undefined;
     if (!slice || slice.__error) {
       const reason = slice?.__error ?? 'the page sent no call data for it';
       failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
       continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice);
-    getMockSyncHooks(m)?.applyCalls(parsed);
+    hooks.applyCalls(slice);
   }
   if (failures.length > 0) {
     throw new MockReadErrors(failures);
