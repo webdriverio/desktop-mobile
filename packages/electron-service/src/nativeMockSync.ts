@@ -1,22 +1,67 @@
 import type { Mock } from '@wdio/native-spy';
-import { parseCallData } from '@wdio/native-spy/interceptor';
+import { type MockCallData, parseCallData } from '@wdio/native-spy/interceptor';
 import type { ExecuteOpts, Result } from '@wdio/native-types';
 import { createLogger, errorMessage } from '@wdio/native-utils';
 import { innerMockPath, type MockAccessor, type MockApplyData } from './mockFactory.js';
 
 const log = createLogger('electron-service', 'mock');
 
-type RawResult = { type: string; value: unknown };
+type RawResult = MockCallData['results'][number];
 type Settled = 'fulfilled' | 'rejected' | 'pending';
 type CallRecord = {
   calls: unknown[][];
   results: RawResult[];
+  invocationCallOrder?: number[];
   settled?: Array<Settled | undefined>;
+  start?: number;
+  unchanged?: boolean;
+  reset?: boolean;
   __error?: string;
 };
 
+export interface NativeMockReadTarget {
+  id: string;
+  accessor: MockAccessor;
+  since?: number;
+  existingCount?: number;
+  lastCallOrder?: number;
+}
+
 // The settle function of each placeholder for a result still pending in the app, for a later read to call.
 const pendingResults = new WeakMap<Promise<unknown>, (settled: unknown) => void>();
+
+// Last inner-mock invocationCallOrder seen for an outer mock's metadata, to detect in-app resets.
+const lastInnerCallOrder = new WeakMap<object, number>();
+
+type MockWithMeta = { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } };
+
+/** Returns the read cursor for an outer mock: starts at the first still-pending result, or after all synced calls. */
+export function getNativeReadCursor(mock: unknown): {
+  since?: number;
+  existingCount?: number;
+  lastCallOrder?: number;
+} {
+  const meta = (mock as MockWithMeta | undefined)?.mock;
+  const calls = meta?.calls;
+  if (!meta || !Array.isArray(calls)) {
+    return {};
+  }
+  const existingCount = calls.length;
+  const results = meta.results ?? [];
+  let since = existingCount;
+  for (let i = 0; i < Math.min(existingCount, results.length); i++) {
+    if (pendingResults.has(results[i]?.value as Promise<unknown>)) {
+      since = i;
+      break;
+    }
+  }
+  const lastCallOrder = existingCount > 0 ? lastInnerCallOrder.get(meta) : undefined;
+  return {
+    since,
+    existingCount,
+    ...(lastCallOrder !== undefined ? { lastCallOrder } : {}),
+  };
+}
 
 // Rebuilds the promise the app returned, so a result reads as it would from a mock in the test process.
 function restorePromise(result: RawResult, settled: Settled | undefined): RawResult {
@@ -42,21 +87,27 @@ function restorePromise(result: RawResult, settled: Settled | undefined): RawRes
 }
 
 /**
- * Reads each inner mock's calls and results from the app in one round trip, keyed by the id paired
- * with its accessor. A mock whose calls couldn't be read gets an error instead.
+ * Reads each inner mock's new calls and results from the app in one round trip, keyed by target id.
+ * A mock whose calls couldn't be read gets an error instead.
  */
 export async function readNativeMocks(
   browser: WebdriverIO.Browser,
-  accessors: Array<[string, MockAccessor]>,
+  targets: NativeMockReadTarget[],
 ): Promise<Record<string, Result<MockApplyData, Error>>> {
-  if (accessors.length === 0) {
+  if (targets.length === 0) {
     return {};
   }
-  const items = accessors.map(([id, accessor]): [string, string[]] => [id, innerMockPath(accessor)]);
+  const items = targets.map(({ id, accessor, since, existingCount, lastCallOrder }) => ({
+    id,
+    path: innerMockPath(accessor),
+    ...(since !== undefined ? { since } : {}),
+    ...(existingCount !== undefined ? { existingCount } : {}),
+    ...(lastCallOrder !== undefined ? { lastCallOrder } : {}),
+  }));
 
   const records = await browser.electron.execute<
     Promise<Record<string, CallRecord> | undefined>,
-    [Array<[string, string[]]>, ExecuteOpts]
+    [Array<{ id: string; path: string[]; since?: number; existingCount?: number; lastCallOrder?: number }>, ExecuteOpts]
   >(
     async (electron, items) => {
       // JSON has no undefined or Error, so mark them for parseCallData to restore.
@@ -81,18 +132,69 @@ export async function readNativeMocks(
       const pending = {};
       const out: Record<string, CallRecord> = {};
       for (const item of items) {
-        const id = item[0];
+        const id = item.id;
+        const reqSince = item.since;
+        const reqExisting = item.existingCount;
+        const reqLastOrder = item.lastCallOrder;
         try {
-          const target = item[1].reduce<unknown>(
+          const target = item.path.reduce<unknown>(
             (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
             electron,
-          ) as { mock?: { calls?: unknown[][]; results?: Array<{ type: string; value: unknown }> } } | undefined;
+          ) as
+            | {
+                mock?: {
+                  calls?: unknown[][];
+                  results?: Array<{ type: 'return' | 'throw'; value: unknown }>;
+                  invocationCallOrder?: number[];
+                };
+              }
+            | undefined;
+          const allCalls = target?.mock?.calls ?? [];
+          const allResults = target?.mock?.results ?? [];
+          const allOrder = target?.mock?.invocationCallOrder ?? [];
+          const total = allCalls.length;
+          const hasOrder = allOrder.length === total;
+
+          let start = 0;
+          let reset = false;
+          if (typeof reqSince === 'number' && typeof reqExisting === 'number') {
+            if (total < reqExisting) {
+              reset = true;
+            } else if (total === reqExisting && reqSince === reqExisting) {
+              if (
+                total === 0 ||
+                typeof reqLastOrder !== 'number' ||
+                !hasOrder ||
+                allOrder[total - 1] === reqLastOrder
+              ) {
+                out[id] = { calls: [], results: [], unchanged: true };
+                continue;
+              }
+              reset = true;
+            } else {
+              const samePrefix =
+                reqExisting === 0 ||
+                typeof reqLastOrder !== 'number' ||
+                !hasOrder ||
+                allOrder[reqExisting - 1] === reqLastOrder;
+              if (samePrefix) {
+                start = reqSince;
+              } else {
+                reset = true;
+              }
+            }
+          }
+
           const record: CallRecord = {
-            calls: (target?.mock?.calls ?? []).map((args) => args.map((arg) => copy(arg))),
+            calls: allCalls.slice(start).map((args) => args.map((arg) => copy(arg))),
             results: [],
+            invocationCallOrder: hasOrder ? allOrder.slice(start) : [],
             settled: [],
+            start,
+            ...(reset ? { reset: true } : {}),
           };
-          for (const result of target?.mock?.results ?? []) {
+          for (let i = start; i < allResults.length; i++) {
+            const result = allResults[i];
             let value = result.value;
             let settled: Settled | undefined;
             if (typeof (value as PromiseLike<unknown> | undefined)?.then === 'function') {
@@ -121,17 +223,35 @@ export async function readNativeMocks(
     { internal: true },
   );
   return Object.fromEntries(
-    accessors.map(([id]) => {
+    targets.map(({ id }) => {
       const record = records?.[id];
       if (!record || record.__error) {
         const reason = record?.__error ?? 'the app sent no call data for it';
         return [id, { ok: false, error: new Error(`Native read failed for mock "${id}": ${reason}`) }];
       }
+      if (record.unchanged) {
+        return [id, { ok: true, value: { calls: [], results: [], invocationCallOrder: [], unchanged: true } }];
+      }
       const data = parseCallData(record);
       const results = data.results.map((result, i) => restorePromise(result, record.settled?.[i]));
-      return [id, { ok: true, value: { ...data, results } }];
+      const slice: MockApplyData = {
+        ...data,
+        results,
+        ...(typeof record.start === 'number' ? { start: record.start } : {}),
+        ...(record.reset ? { reset: true } : {}),
+      };
+      return [id, { ok: true, value: slice }];
     }),
   );
+}
+
+function clearOuterState(outerMock: Mock): void {
+  outerMock.mock.calls.length = 0;
+  outerMock.mock.contexts.length = 0;
+  outerMock.mock.results.length = 0;
+  outerMock.mock.invocationCallOrder.length = 0;
+  outerMock.mock.instances.length = 0;
+  lastInnerCallOrder.delete(outerMock.mock);
 }
 
 /**
@@ -143,38 +263,61 @@ export function applyAppCalls(
   outerWithImplementation: Mock['withImplementation'],
   data: MockApplyData,
 ): void {
+  if (data.unchanged) {
+    return;
+  }
   const calls = data.calls ?? [];
   const results = data.results ?? [];
+  const invocationCallOrder = data.invocationCallOrder ?? [];
+  const start = data.start ?? 0;
+  let existingCount = outerMock.mock.calls.length;
+
+  if (start > 0 && start > existingCount) {
+    // The outer mock was emptied after this read was built, so the slice no longer lines up with it.
+    return;
+  }
+
+  if (data.reset || (start === 0 && calls.length < existingCount)) {
+    clearOuterState(outerMock);
+    existingCount = 0;
+  }
+
   const outerResults = outerMock.mock.results as Array<{ type: string; value: unknown }>;
-  const existingCount = outerMock.mock.calls.length;
-  for (let i = 0; i < Math.min(existingCount, results.length); i++) {
+  const settleEnd = Math.min(existingCount, start + results.length);
+  for (let i = start; i < settleEnd; i++) {
     const settle = pendingResults.get(outerResults[i]?.value as Promise<unknown>);
-    const latest = results[i].value;
+    const latest = results[i - start].value;
     if (settle && !pendingResults.has(latest as Promise<unknown>)) {
       // Resolving with a promise adopts its outcome, so this also rejects.
       settle(latest);
       pendingResults.delete(outerResults[i].value as Promise<unknown>);
     }
   }
-  if (existingCount >= calls.length) {
-    return;
+
+  const total = start + calls.length;
+  if (existingCount < total) {
+    // Load-bearing for diagnosing mock-sync races
+    log.debug(
+      `[${outerMock.getMockName()}] applying ${total - existingCount} new calls (inner=${total}, outer=${existingCount})`,
+    );
+    outerWithImplementation(
+      () => undefined,
+      () => {
+        for (let i = existingCount; i < total; i++) {
+          const sliceIndex = i - start;
+          (outerMock as unknown as (...args: unknown[]) => unknown)(...(calls[sliceIndex] as unknown[]));
+          (outerMock.mock.results as Array<{ type: string; value: unknown }>)[i] = results[sliceIndex] ?? {
+            type: 'return',
+            value: undefined,
+          };
+        }
+      },
+    );
   }
-  // Load-bearing for diagnosing mock-sync races
-  log.debug(
-    `[${outerMock.getMockName()}] applying ${calls.length - existingCount} new calls (inner=${calls.length}, outer=${existingCount})`,
-  );
-  outerWithImplementation(
-    () => undefined,
-    () => {
-      for (let i = existingCount; i < calls.length; i++) {
-        (outerMock as unknown as (...args: unknown[]) => unknown)(...(calls[i] as unknown[]));
-        (outerMock.mock.results as Array<{ type: string; value: unknown }>)[i] = results[i] ?? {
-          type: 'return',
-          value: undefined,
-        };
-      }
-    },
-  );
+
+  if (invocationCallOrder.length > 0 && total >= existingCount) {
+    lastInnerCallOrder.set(outerMock.mock, invocationCallOrder[invocationCallOrder.length - 1]);
+  }
 }
 
 /** Reads one mock's record from the app and applies its new calls. */
@@ -183,10 +326,11 @@ export async function updateNativeMock(
   mockName: string,
   accessor: MockAccessor,
   applyCalls: (data: MockApplyData) => void,
+  outerMock?: Mock,
 ): Promise<void> {
   let reads: Record<string, Result<MockApplyData, Error>>;
   try {
-    reads = await readNativeMocks(browser, [[mockName, accessor]]);
+    reads = await readNativeMocks(browser, [{ id: mockName, accessor, ...getNativeReadCursor(outerMock) }]);
   } catch (error) {
     throw new Error(`Native read failed for mock "${mockName}": ${errorMessage(error)}`, { cause: error });
   }
