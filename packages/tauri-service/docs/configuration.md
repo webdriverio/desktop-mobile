@@ -429,7 +429,7 @@ beforeEach(async () => {
 });
 ```
 
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value.
 
 ---
 

@@ -45,10 +45,7 @@ function getMockBrowser(context: TauriServiceContext | undefined): WebdriverIO.B
   return globalThis.browser as WebdriverIO.Browser | undefined;
 }
 
-async function ensureBrowserModeMockRegistered(
-  browserContext: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
-  command: string,
-): Promise<void> {
+async function ensureBrowserModeMockRegistered(browserContext: WebdriverIO.Browser, command: string): Promise<void> {
   const checkScript = `return (${interceptor.buildRegistrationCheckScript(command)})()`;
   const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
   const registerIfMissing = async (browser: WebdriverIO.Browser) => {
@@ -64,18 +61,7 @@ async function ensureBrowserModeMockRegistered(
     await browser.execute(registerScript);
   };
 
-  if (isMultiremote(browserContext)) {
-    const { failures } = await settleOnEach(
-      browserContext.instances.map((name) => ({ name })),
-      ({ name }) => registerIfMissing(requireInstance(browserContext, name)),
-    );
-    if (failures.length > 0) {
-      throw instanceFailuresError('mock', failures);
-    }
-    return;
-  }
-
-  await registerIfMissing(browserContext as WebdriverIO.Browser);
+  await registerIfMissing(browserContext);
 }
 
 async function registerAgainAndReset(
@@ -90,7 +76,7 @@ async function registerAgainAndReset(
       await registerNativeMockAgain(existing);
     }
   } catch (error) {
-    // Instances that did register hold a fresh in-page mock, so reset the test side to match
+    // The page may hold a fresh in-page mock, so reset the test side to match
     try {
       await existing.mockReset();
     } catch (resetError) {
@@ -102,6 +88,13 @@ async function registerAgainAndReset(
 }
 
 export async function mock(this: TauriServiceContext | undefined, command: string): Promise<TauriMock> {
+  // One mock can't hold the calls of several apps, so mocks are created per instance
+  if (this?.browser && isMultiremote(this.browser)) {
+    throw new Error(
+      "browser.tauri.mock() can't be called on the multiremote root. " +
+        `Call it on each instance instead: browser.getInstance('<name>').tauri.mock('${command}')`,
+    );
+  }
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
     throw new Error('mock requires a valid browser context');
@@ -131,30 +124,23 @@ export interface MockTarget {
   name?: string;
   caps?: WebdriverIO.Capabilities;
   // Resolved when the op runs, so an instance that can't be found fails on its own
-  resolve: () => { owner: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser; app?: WebdriverIO.Browser };
+  resolve: () => WebdriverIO.Browser;
 }
 
-// A multiremote root covers every instance's mocks, then the mocks created on the root itself.
-// The root has no app of its own, so its mocks skip the in-app bulk call.
+// A multiremote root covers every instance's mocks
 export function getMockTargets(
   browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
   capabilities?: unknown,
 ): MockTarget[] {
   if (!isMultiremote(browser)) {
-    return [{ resolve: () => ({ owner: browser, app: browser }) }];
+    return [{ resolve: () => browser }];
   }
   const entries = capabilities as Record<string, { capabilities?: WebdriverIO.Capabilities } | undefined> | undefined;
-  return [
-    ...browser.instances.map((name) => ({
-      name,
-      caps: entries?.[name]?.capabilities,
-      resolve: () => {
-        const instance = requireInstance(browser, name);
-        return { owner: instance, app: instance };
-      },
-    })),
-    { name: 'the multiremote root', resolve: () => ({ owner: browser }) },
-  ];
+  return browser.instances.map((name) => ({
+    name,
+    caps: entries?.[name]?.capabilities,
+    resolve: () => requireInstance(browser, name),
+  }));
 }
 
 export async function runOnMockTargets(
@@ -163,12 +149,12 @@ export async function runOnMockTargets(
 ): Promise<void> {
   const { op, bulkAppCall } = BULK_COMMANDS[commandName];
   const runOn = async ({ resolve, target }: MockTarget & { target?: string }) => {
-    const { owner, app } = resolve();
-    const mocks = mockStore.getMocks(owner);
+    const app = resolve();
+    const mocks = mockStore.getMocks(app);
     const pattern = target ? targetPattern(target).source : '';
     const count = await runBulkMockOp(mocks, op, {
       matches: targetMatcher(target, 'tauri'),
-      bulkAppCall: app && bulkAppCall ? () => bulkAppCall(app, pattern) : undefined,
+      bulkAppCall: bulkAppCall ? () => bulkAppCall(app, pattern) : undefined,
     });
     log.debug(`${commandName}: ${op} ran on ${count} of ${mocks.length} mocks${target ? ` (target: ${target})` : ''}`);
   };

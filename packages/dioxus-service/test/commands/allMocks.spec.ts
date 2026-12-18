@@ -129,16 +129,13 @@ describe('all-mocks helpers', () => {
     let fakes: ReturnType<typeof createFakeMultiremote>;
     let mockA: ReturnType<typeof fakeMock>;
     let mockB: ReturnType<typeof fakeMock>;
-    let rootMock: ReturnType<typeof fakeMock>;
 
     beforeEach(() => {
       fakes = createFakeMultiremote();
       mockA = fakeMock('dioxus.greet');
       mockB = fakeMock('dioxus.greet');
-      rootMock = fakeMock('dioxus.greet');
       mockStore.setMock(fakes.browserA, mockA);
       mockStore.setMock(fakes.browserB, mockB);
-      mockStore.setMock(fakes.root, rootMock);
     });
 
     describe.each([
@@ -151,13 +148,12 @@ describe('all-mocks helpers', () => {
 
         expect(mockA[method]).toHaveBeenCalledOnce();
         expect(mockB[method]).not.toHaveBeenCalled();
-        expect(rootMock[method]).not.toHaveBeenCalled();
       });
 
-      it("should cover every instance's mocks, and the root's own, on the root", async () => {
+      it("should cover every instance's mocks on the root", async () => {
         await op(fakes.root);
 
-        for (const mock of [mockA, mockB, rootMock]) {
+        for (const mock of [mockA, mockB]) {
           expect(mock[method]).toHaveBeenCalledOnce();
         }
       });
@@ -184,20 +180,18 @@ describe('all-mocks helpers', () => {
       });
 
       expect(mockB.mockRestore).toHaveBeenCalledOnce();
-      expect(rootMock.mockRestore).toHaveBeenCalledOnce();
     });
 
     it('should report every instance that failed', async () => {
       mockA.mockReset.mockRejectedValueOnce(new Error('a failed'));
-      rootMock.mockReset.mockRejectedValueOnce(new Error('root failed'));
+      mockB.mockReset.mockRejectedValueOnce(new Error('b failed'));
 
       await expect(resetAllMocks(fakes.root)).rejects.toMatchObject({
         message:
           'resetAllMocks failed on browserA: mockReset failed: dioxus.greet: a failed; ' +
-          'the multiremote root: mockReset failed: dioxus.greet: root failed',
-        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('root failed') }],
+          'browserB: mockReset failed: dioxus.greet: b failed',
+        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('b failed') }],
       });
-      expect(mockB.mockReset).toHaveBeenCalledOnce();
     });
   });
 

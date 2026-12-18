@@ -130,7 +130,7 @@ describe('restoreAllMocks Command', () => {
 
   describe('in multiremote', () => {
     let fakes: ReturnType<typeof createFakeMultiremote>;
-    let mockA: any, mockB: any, rootMock: any;
+    let mockA: any, mockB: any;
 
     beforeEach(() => {
       mockStore.clear();
@@ -138,10 +138,8 @@ describe('restoreAllMocks Command', () => {
       globalThis.browser = fakes.root as any;
       mockA = { getMockName: () => 'tauri.read_clipboard', mockRestore: vi.fn() };
       mockB = { getMockName: () => 'tauri.read_clipboard', mockRestore: vi.fn() };
-      rootMock = { getMockName: () => 'tauri.read_clipboard', mockRestore: vi.fn() };
       mockStore.setMock(fakes.browserA, mockA);
       mockStore.setMock(fakes.browserB, mockB);
-      mockStore.setMock(fakes.root, rootMock);
     });
 
     it("should restore only the calling instance's mocks, in its own app", async () => {
@@ -151,13 +149,12 @@ describe('restoreAllMocks Command', () => {
       expect(fakes.browserA.execute).toHaveBeenCalledWith(expect.any(Function), '');
       expect(mockB.mockRestore).not.toHaveBeenCalled();
       expect(fakes.browserB.execute).not.toHaveBeenCalled();
-      expect(rootMock.mockRestore).not.toHaveBeenCalled();
     });
 
-    it("should restore every instance's mocks, and the root's own, on the root", async () => {
+    it("should restore every instance's mocks on the root, in each instance's app", async () => {
       await restoreAllMocks.call({ browser: fakes.root }, 'read_*');
 
-      for (const mock of [mockA, mockB, rootMock]) {
+      for (const mock of [mockA, mockB]) {
         expect(mock.mockRestore).toHaveBeenCalledOnce();
       }
       expect(fakes.browserA.execute).toHaveBeenCalledWith(expect.any(Function), pattern('read_*'));
@@ -174,7 +171,7 @@ describe('restoreAllMocks Command', () => {
         cause: { errors: [failure] },
       });
 
-      for (const mock of [mockA, mockB, rootMock]) {
+      for (const mock of [mockA, mockB]) {
         expect(mock.mockRestore).toHaveBeenCalledOnce();
       }
       expect(fakes.browserB.execute).toHaveBeenCalled();
@@ -190,25 +187,23 @@ describe('restoreAllMocks Command', () => {
           return fakes.browserB;
         },
       } as unknown as WebdriverIO.MultiRemoteBrowser;
-      mockStore.setMock(root, rootMock);
 
       await expect(restoreAllMocks.call({ browser: root })).rejects.toMatchObject({
         message: 'restoreAllMocks failed on browserA: Multi-remote object has no instance named "browserA"',
       });
 
       expect(mockB.mockRestore).toHaveBeenCalledOnce();
-      expect(rootMock.mockRestore).toHaveBeenCalledOnce();
     });
 
     it('should report every instance that failed', async () => {
       vi.mocked(fakes.browserA.execute).mockRejectedValueOnce(new Error('a failed'));
-      rootMock.mockRestore.mockRejectedValueOnce(new Error('root failed'));
+      vi.mocked(fakes.browserB.execute).mockRejectedValueOnce(new Error('b failed'));
 
       await expect(restoreAllMocks.call({ browser: fakes.root })).rejects.toMatchObject({
         message:
           'restoreAllMocks failed on browserA: mockRestore failed: all mocks (in-app): a failed; ' +
-          'the multiremote root: mockRestore failed: tauri.read_clipboard: root failed',
-        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('root failed') }],
+          'browserB: mockRestore failed: all mocks (in-app): b failed',
+        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('b failed') }],
       });
     });
   });

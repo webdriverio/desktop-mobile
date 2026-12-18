@@ -382,10 +382,8 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
       );
     }
     // Internal commands swallow errors, so each script returns its error as a string instead.
-    // On the multiremote root, there's one result per instance.
-    const error = [result].flat().find((r) => typeof r === 'string' && r.startsWith('ERROR: '));
-    if (error) {
-      throw new Error(`Failed to restore ${storeKey}: ${error.slice('ERROR: '.length)}`);
+    if (result?.startsWith('ERROR: ')) {
+      throw new Error(`Failed to restore ${storeKey}: ${result.slice('ERROR: '.length)}`);
     }
     outerMockClear();
     mockStore.deleteMock(browserToUse, storeKey);

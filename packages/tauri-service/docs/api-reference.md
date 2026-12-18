@@ -102,7 +102,7 @@ await browser.tauri.emitEvent('focus-window', undefined, 'main');
 
 ### `browser.tauri.mock(command)`
 
-Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked returns the same mock, reset, and puts it back in the page if a reload or navigation removed it. A native-mode mock made on the multiremote root isn't put back: call `mockRestore()`, then `mock()`.
+Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked returns the same mock, reset, and puts it back in the page if a reload or navigation removed it.
 
 **Parameters:**
 
@@ -142,7 +142,7 @@ expect(mockReadFile).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance.
+**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `mock()` throws on the multiremote root, as one mock can't hold the calls of several apps. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance.
 
 **See Also:**
 

@@ -115,9 +115,9 @@ describe('clearAllMocks Command', () => {
       expect(mockB.mockClear).not.toHaveBeenCalled();
     });
 
-    it("should clear every instance's mocks, and the root's own, on the root", async () => {
+    it("should clear every instance's mocks on the root", async () => {
       const { root, browserA, browserB } = createFakeMultiremote();
-      const mocks = [browserA, browserB, root].map((owner) => {
+      const mocks = [browserA, browserB].map((owner) => {
         const mock = { getMockName: () => 'tauri.read_clipboard', mockClear: vi.fn() };
         mockStore.setMock(owner, mock as any);
         return mock;

@@ -1,6 +1,5 @@
 // browser.dioxus.mock(command) — public entry point.
 
-import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { DioxusMock } from '@wdio/native-types';
 import { createLogger, isMultiremote } from '@wdio/native-utils';
@@ -26,39 +25,28 @@ async function registerIfMissing(browser: WebdriverIO.Browser, command: string, 
   await runInterceptorScript<void>(browser, interceptor.buildRegistrationScript(command));
 }
 
-// A navigation empties the page's mocks, so put a missing one back
-async function ensureMockRegistered(
-  browser: WebdriverIO.Browser,
-  command: string,
-  browserMode: boolean,
-): Promise<void> {
-  if (!isMultiremote(browser)) {
-    return registerIfMissing(browser, command, browserMode);
-  }
-  const root = browser as unknown as WebdriverIO.MultiRemoteBrowser;
-  const { failures } = await settleOnEach(
-    root.instances.map((name) => ({ name })),
-    ({ name }) => registerIfMissing(requireInstance(root, name), command, browserMode),
-  );
-  if (failures.length > 0) {
-    throw instanceFailuresError('mock', failures);
-  }
-}
-
 export async function mock(
   command: string,
   browserContext?: WebdriverIO.Browser,
   browserMode = false,
 ): Promise<DioxusMock> {
   const owner = (browserContext ?? browser) as WebdriverIO.Browser;
+  // One mock can't hold the calls of several apps, so mocks are created per instance
+  if (isMultiremote(owner)) {
+    throw new Error(
+      "browser.dioxus.mock() can't be called on the multiremote root. " +
+        `Call it on each instance instead: browser.getInstance('<name>').dioxus.mock('${command}')`,
+    );
+  }
   const existing = mockStore.getMocks(owner).find(([id]) => id === `dioxus.${command}`)?.[1];
   if (!existing) {
     return createMock(command, browserContext);
   }
   try {
-    await ensureMockRegistered(owner, command, browserMode);
+    // A navigation empties the page's mocks, so put a missing one back
+    await registerIfMissing(owner, command, browserMode);
   } catch (error) {
-    // Instances that did register hold a fresh in-page mock, so reset the test side to match
+    // The page may hold a fresh in-page mock, so reset the test side to match
     try {
       await existing.mockReset();
     } catch (resetError) {

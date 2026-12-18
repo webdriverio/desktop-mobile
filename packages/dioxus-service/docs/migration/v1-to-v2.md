@@ -135,6 +135,16 @@ See [Targets](../api-reference.md#targets).
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction(command)` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
 
+#### Mocks can't be created on the multiremote root
+
+`browser.dioxus.mock()` now throws on the multiremote root. A root mock didn't record the calls each app made, so `expect(mock).not.toHaveBeenCalled()` passed when it shouldn't. Create the mock on each instance instead:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).dioxus.mock('read_file');
+}
+```
+
 #### `clearMocks`, `resetMocks` and `restoreMocks` take effect
 
 `clearMocks`, `resetMocks` and `restoreMocks` did nothing in v1. They now run before each test, on every mock. Remove them if your tests rely on mocks carrying over between tests.

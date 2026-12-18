@@ -27,7 +27,7 @@ import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
 import { isMockFunction } from './commands/isMockFunction.js';
-import { mock } from './commands/mock.js';
+import { mock, multiremoteRootError } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
 import { resetAllMocks } from './commands/resetAllMocks.js';
 import { restoreAllMocks } from './commands/restoreAllMocks.js';
@@ -607,10 +607,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     return {
       mock: async (channel: string, funcName?: string): Promise<ElectronFunctionMock> => {
         if (isRootMultiremote) {
-          throw new Error(
-            'browser.electron.mock() on the root multiremote browser is not supported in browser mode. ' +
-              `Call it on a specific instance instead: mrBrowser.getInstance('name').electron.mock('${channel}')`,
-          );
+          throw multiremoteRootError('mock', `'${channel}'`);
         }
         if (funcName !== undefined) {
           throw new Error(
@@ -906,6 +903,7 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
 
   // Bound to this browser, not the service, so each multiremote instance has its own mocks
   const mockContext = { browser };
+  const isRoot = isMultiremote(browser);
 
   return {
     clearAllMocks: getMethod((target?: string) => clearAllMocks.call(mockContext, target)),
@@ -913,8 +911,9 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
       execute.apply(this, [browser, cdpBridge as ElectronCdpBridge, script, ...args]),
     ),
     isMockFunction: getMethod(isMockFunction.bind(this)),
-    mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName)),
-    mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName)),
+    // On the root these only throw, so they don't need CDP
+    mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName), !isRoot),
+    mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName), !isRoot),
     resetAllMocks: getMethod((target?: string) => resetAllMocks.call(mockContext, target)),
     restoreAllMocks: getMethod((target?: string) => restoreAllMocks.call(mockContext, target)),
     triggerDeeplink: getMethod(deeplink, false), // doesn't require CDP

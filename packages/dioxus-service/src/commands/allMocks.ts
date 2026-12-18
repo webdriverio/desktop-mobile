@@ -9,7 +9,7 @@ export interface MockOwnerTarget {
   caps?: WebdriverIO.Capabilities;
 }
 
-// A multiremote root covers every instance's mocks, then the mocks created on the root itself.
+// A multiremote root covers every instance's mocks
 export async function getMockOwners(browser: MockOwner, capabilities?: unknown): Promise<MockOwnerTarget[]> {
   if (!isMultiremote(browser)) {
     return [{ owner: browser }];
@@ -22,7 +22,7 @@ export async function getMockOwners(browser: MockOwner, capabilities?: unknown):
     },
     capabilities,
   );
-  return [...targets, { name: 'the multiremote root', owner: browser }];
+  return targets;
 }
 
 export async function runOnMockOwners(

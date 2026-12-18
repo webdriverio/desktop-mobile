@@ -36,7 +36,10 @@ vi.mock('../src/window.js', () => {
 });
 
 vi.mock('../src/commands/isMockFunction.js', () => ({ isMockFunction: vi.fn() }));
-vi.mock('../src/commands/mock.js', () => ({ mock: vi.fn() }));
+vi.mock('../src/commands/mock.js', async (importOriginal) => {
+  const { multiremoteRootError } = await importOriginal<typeof import('../src/commands/mock.js')>();
+  return { mock: vi.fn(), multiremoteRootError };
+});
 vi.mock('../src/commands/mockAll.js', () => ({ mockAll: vi.fn() }));
 vi.mock('../src/commands/clearAllMocks.js', () => ({ clearAllMocks: vi.fn() }));
 vi.mock('../src/commands/resetAllMocks.js', () => ({ resetAllMocks: vi.fn() }));
@@ -958,6 +961,26 @@ describe('Electron Worker Service', () => {
         expect(() => serviceApi.resetAllMocks()).toThrow('CDP bridge is not available, API is disabled');
         expect(() => serviceApi.restoreAllMocks()).toThrow('CDP bridge is not available, API is disabled');
       });
+
+      it("should call the root's mock() and mockAll() without CDP, so they can throw the root error", async () => {
+        const { checkInspectFuse } = await import('../src/fuses.js');
+        vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: false });
+        instance = new ElectronWorkerService({}, {});
+        const rootBrowser = {
+          instances: ['electron'],
+          getInstance: () => browser,
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn(),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+        await rootBrowser.electron.mock('app', 'getName');
+        await rootBrowser.electron.mockAll('app');
+
+        expect(vi.mocked(mock).mock.contexts).toEqual([{ browser: rootBrowser }]);
+        expect(vi.mocked(mockAll).mock.contexts).toEqual([{ browser: rootBrowser }]);
+      });
     });
   });
 
@@ -1055,7 +1078,6 @@ describe('Electron Worker Service', () => {
         mocks = new Map<unknown, ReturnType<typeof createLifecycleMock>>([
           [browserA, createLifecycleMock()],
           [browserB, createLifecycleMock()],
-          [rootBrowser, createLifecycleMock()],
         ]);
         storeMocks(mocks);
         instance = new ElectronWorkerService(serviceOptions, {
@@ -1076,19 +1098,15 @@ describe('Electron Worker Service', () => {
         expect(mockOf(browserA).mockClear).not.toHaveBeenCalled();
         expect(mockOf(browserB).mockClear).toHaveBeenCalledOnce();
         expect(mockOf(browserB).mockRestore).not.toHaveBeenCalled();
-        for (const op of ['mockClear', 'mockReset', 'mockRestore'] as const) {
-          expect(mockOf(rootBrowser)[op]).not.toHaveBeenCalled();
-        }
       });
 
-      it("should apply the service options to every instance that doesn't override them, and to the root's mocks", async () => {
+      it("should apply the service options to every instance that doesn't override them", async () => {
         setUp({ resetMocks: true }, { browserA: { resetMocks: false }, browserB: {} });
 
         await instance?.beforeTest();
 
         expect(mockOf(browserA).mockReset).not.toHaveBeenCalled();
         expect(mockOf(browserB).mockReset).toHaveBeenCalledOnce();
-        expect(mockOf(rootBrowser).mockReset).toHaveBeenCalledOnce();
       });
 
       it('should finish the other instances before naming the one that failed', async () => {
@@ -1100,7 +1118,6 @@ describe('Electron Worker Service', () => {
         });
 
         expect(mockOf(browserA).mockRestore).toHaveBeenCalledOnce();
-        expect(mockOf(rootBrowser).mockRestore).toHaveBeenCalledOnce();
       });
     });
   });
@@ -1821,8 +1838,10 @@ describe('Electron Worker Service', () => {
 
         await instance.before({}, [], rootBrowser);
 
-        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('my_channel')).rejects.toThrow(
-          'browser.electron.mock() on the root multiremote browser is not supported in browser mode',
+        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('my_channel')).rejects.toMatchObject(
+          {
+            message: expect.stringContaining("browser.electron.mock() can't be called on the multiremote root"),
+          },
         );
       });
 
@@ -1871,9 +1890,9 @@ describe('Electron Worker Service', () => {
 
         await instance.before({}, [], rootBrowser);
 
-        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('read_file')).rejects.toThrow(
-          "getInstance('name').electron.mock('read_file')",
-        );
+        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('read_file')).rejects.toMatchObject({
+          message: expect.stringContaining("browser.getInstance('<name>').electron.mock('read_file')"),
+        });
       });
 
       it('should allow mock() on a per-instance browser in multiremote browser mode', async () => {

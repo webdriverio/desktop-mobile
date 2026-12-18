@@ -33,6 +33,13 @@ describe('Dioxus multiremote API', () => {
       await instance('browserB').dioxus.restoreAllMocks();
     });
 
+    it('should throw when a mock is created on the root', async () => {
+      const multi = multiRemoteBrowser as unknown as WebdriverIO.MultiRemoteBrowser;
+
+      await expect(multi.dioxus.mock('get_platform_info')).rejects.toThrow(/multiremote root/);
+      expect(multi.dioxus.isMockFunction('get_platform_info')).toBe(false);
+    });
+
     it("should restore one instance's mock without touching the other's", async () => {
       const browserA = instance('browserA');
       const browserB = instance('browserB');

@@ -110,7 +110,7 @@ export async function runInterceptorScript<T>(browser: WebdriverIO.Browser, scri
 }
 
 // A navigation empties the page's mocks, so put a missing one back in the mock's window. A mock with no window
-// label (one made on a multiremote root) is left alone: it would be registered in whichever window is current.
+// label is left alone: it would be registered in whichever window is current.
 export async function registerNativeMockAgain(mock: TauriMock): Promise<void> {
   await nativeRegistrations.get(mock)?.();
 }
