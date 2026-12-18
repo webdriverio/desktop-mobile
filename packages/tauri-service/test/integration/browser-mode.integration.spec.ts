@@ -113,6 +113,45 @@ describe('browser mode — MockUpdateScheduler', () => {
     // After all settle, click 3's batch ran exactly once.
     expect(fake.update).toHaveBeenCalledTimes(3);
   });
+
+  it('should batch multiple browser-mode mocks into one eval per click and skip unchanged', async () => {
+    const appMocks: Record<string, unknown> = {};
+    const appWindow: Record<string, unknown> = { __wdio_mocks__: appMocks };
+    const ctx = { window: appWindow, Promise };
+    const runEval = (scriptStr: string) =>
+      new Function('window', 'Promise', `return (${scriptStr.replace(/^return /, '')})`)(ctx.window, ctx.Promise);
+
+    new Function('window', 'Promise', createIpcInterceptor('tauri').buildBrowserIpcInjectionScript())(
+      ctx.window,
+      ctx.Promise,
+    );
+    browser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+        return runEval(script);
+      }
+      return undefined;
+    });
+    (browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
+
+    const mockA = await (browser.tauri as unknown as TauriServiceAPI).mock('cmd_a');
+    const mockB = await (browser.tauri as unknown as TauriServiceAPI).mock('cmd_b');
+
+    (appMocks.cmd_a as (...a: unknown[]) => unknown)('hello');
+    (appMocks.cmd_b as (...a: unknown[]) => unknown)('world');
+
+    browser.execute.mockClear();
+    await browser.triggerCommand('click');
+
+    expect(browser.execute).toHaveBeenCalledTimes(1);
+    expect(mockA.mock.calls).toEqual([['hello']]);
+    expect(mockB.mock.calls).toEqual([['world']]);
+
+    browser.execute.mockClear();
+    await browser.triggerCommand('click');
+    expect(browser.execute).toHaveBeenCalledTimes(1);
+    expect(mockA.mock.calls).toEqual([['hello']]);
+    expect(mockB.mock.calls).toEqual([['world']]);
+  });
 });
 
 describe('browser mode — scheduler error handling', () => {
@@ -664,5 +703,44 @@ describe('browser mode — BiDi preload mock syncing (#1172)', () => {
     await expect(page2Internals.invoke('get_config', { page: 2 })).resolves.toBe('default-val');
     await mockGetConfig.update();
     expect(mockGetConfig.mock.calls).toEqual([[{ page: 2 }]]);
+  });
+
+  it('prunes consumed *Once responses during batched click sync before an in-page navigation', async () => {
+    const browser = createFakeBrowser({ isBidi: true });
+    const active = attachPreloadRegistry(browser);
+    let currentWindow: Record<string, unknown> = {};
+    browser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+        return new Function('window', script)(currentWindow);
+      }
+      return undefined;
+    });
+    browser.url.mockImplementation(async () => {
+      currentWindow = runPreloadsInFreshWindow(active);
+    });
+
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], browser as unknown as WebdriverIO.Browser);
+
+    const tauriApi = (browser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const mockGetConfig = await tauriApi.mock('get_config');
+    await mockGetConfig.mockResolvedValue('default-val');
+    await mockGetConfig.mockResolvedValueOnce('once-val');
+
+    const page1Internals = currentWindow.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(page1Internals.invoke('get_config')).resolves.toBe('once-val');
+
+    // Batched click sync reads pendingOnceCount and prunes the preload without browser.url().
+    await browser.triggerCommand('click');
+    expect(mockGetConfig.mock.calls).toHaveLength(1);
+
+    // A fresh window (simulating an in-page link navigation without sessionStorage) gets the default.
+    const nextWindow = runPreloadsInFreshWindow(active);
+    const nextInternals = nextWindow.__TAURI_INTERNALS__ as {
+      invoke: (cmd: string, args?: unknown) => Promise<unknown>;
+    };
+    await expect(nextInternals.invoke('get_config')).resolves.toBe('default-val');
   });
 });

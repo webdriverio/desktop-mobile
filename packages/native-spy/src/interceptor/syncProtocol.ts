@@ -6,6 +6,19 @@ export interface MockCallData {
   pendingOnceCount?: number;
 }
 
+export interface BatchCallDataTarget {
+  name: string;
+  since?: number;
+  lastCallOrder?: number;
+}
+
+export interface BatchCallDataSlice extends MockCallData {
+  start?: number;
+  unchanged?: boolean;
+  reset?: boolean;
+  __error?: string;
+}
+
 function reviveMarkers(value: unknown): unknown {
   if (value === null || typeof value !== 'object') {
     return value;
@@ -34,6 +47,14 @@ function reviveMarkers(value: unknown): unknown {
   return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, reviveMarkers(v)]));
 }
 
+function parsePendingOnceCount(record: Record<string, unknown>): number | undefined {
+  return typeof record.pendingOnceCount === 'number' &&
+    Number.isFinite(record.pendingOnceCount) &&
+    record.pendingOnceCount >= 0
+    ? Math.floor(record.pendingOnceCount)
+    : undefined;
+}
+
 /** Restore the markers that a call-data read writes for `undefined`, `Error` and values it couldn't copy. */
 export function parseCallData(raw: unknown): MockCallData {
   if (!raw || typeof raw !== 'object') {
@@ -49,14 +70,44 @@ export function parseCallData(raw: unknown): MockCallData {
         value: reviveMarkers(res.value),
       }))
     : [];
-  const pendingOnceCount =
-    typeof r.pendingOnceCount === 'number' && Number.isFinite(r.pendingOnceCount) && r.pendingOnceCount >= 0
-      ? Math.floor(r.pendingOnceCount)
-      : undefined;
+  const pendingOnceCount = parsePendingOnceCount(r);
   return {
     calls,
     results,
     invocationCallOrder: Array.isArray(r.invocationCallOrder) ? (r.invocationCallOrder as number[]) : [],
     ...(pendingOnceCount !== undefined && { pendingOnceCount }),
   };
+}
+
+/** Restore the `undefined` and `Error` markers in each mock's slice of a batch read. */
+export function parseBatchCallData(raw: unknown): Record<string, BatchCallDataSlice> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).map(([key, entry]) => {
+      if (entry && typeof entry === 'object' && (entry as Record<string, unknown>).unchanged === true) {
+        const pendingOnceCount = parsePendingOnceCount(entry as Record<string, unknown>);
+        return [
+          key,
+          {
+            calls: [],
+            results: [],
+            invocationCallOrder: [],
+            unchanged: true,
+            ...(pendingOnceCount !== undefined && { pendingOnceCount }),
+          } satisfies BatchCallDataSlice,
+        ];
+      }
+      const parsed = parseCallData(entry);
+      const e = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : undefined;
+      const slice: BatchCallDataSlice = {
+        ...parsed,
+        ...(typeof e?.start === 'number' ? { start: e.start } : {}),
+        ...(e?.reset === true ? { reset: true } : {}),
+        ...(typeof e?.__error === 'string' ? { __error: e.__error } : {}),
+      };
+      return [key, slice];
+    }),
+  );
 }

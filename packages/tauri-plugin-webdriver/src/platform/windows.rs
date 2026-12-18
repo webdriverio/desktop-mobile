@@ -142,10 +142,14 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
   /// Core WebView2 script execution — no per-webview lock.
   /// Callers that need serialization must acquire the lock from
   /// `ScriptExecutionLocks` before calling this method.
-  async fn evaluate_js_inner(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
+  async fn evaluate_js_inner(
+    &self,
+    script: &str,
+    frame_context: &[FrameId],
+  ) -> Result<Value, WebDriverErrorResponse> {
     let (tx, rx) = oneshot::channel();
     let script_preview: String = script.chars().take(100).collect();
-    let script_owned = wrap_script_for_frame_context(script, &self.frame_context);
+    let script_owned = wrap_script_for_frame_context(script, frame_context);
 
     let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
@@ -317,7 +321,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let locks = self.window.state::<ScriptExecutionLocks>();
     let lock = locks.get(self.window.label());
     let _guard = lock.lock().await;
-    self.evaluate_js_inner(script).await
+    self.evaluate_js_inner(script, &self.frame_context).await
   }
 
   // =========================================================================
@@ -586,7 +590,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     args: &[Value],
     ref_prefix: &str,
   ) -> Result<Value, WebDriverErrorResponse> {
-    self.run_async_script(script, args, Some(ref_prefix)).await
+    self.run_async_script(script, args, Some(ref_prefix), &self.frame_context).await
   }
 
   async fn execute_direct_eval(
@@ -595,7 +599,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     args: &[Value],
     ref_prefix: Option<&str>,
   ) -> Result<Value, WebDriverErrorResponse> {
-    self.run_async_script(script, args, ref_prefix).await
+    // The app's IPC lives in the top document, so `browser.tauri.execute()` ignores the frame
+    self.run_async_script(script, args, ref_prefix, &[]).await
   }
 }
 
@@ -605,6 +610,7 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     script: &str,
     args: &[Value],
     ref_prefix: Option<&str>,
+    frame_context: &[FrameId],
   ) -> Result<Value, WebDriverErrorResponse> {
     let args_json = serde_json::to_string(args)
       .map_err(|e| WebDriverErrorResponse::invalid_argument(&e.to_string()))?;
@@ -675,7 +681,7 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     let _guard = lock.lock().await;
 
     // Execute the wrapper using the unlocked inner method (we already hold the lock).
-    if let Err(error) = self.evaluate_js_inner(&wrapper).await {
+    if let Err(error) = self.evaluate_js_inner(&wrapper, frame_context).await {
       async_state.cancel(&async_id);
       return Err(error);
     }

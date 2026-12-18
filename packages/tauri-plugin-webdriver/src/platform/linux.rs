@@ -94,9 +94,8 @@ impl<R: Runtime> LinuxExecutor<R> {
     Self { window, timeouts, frame_context }
   }
 
-  /// Lets the page collect a timed-out async script's promise. Runs in the top window, where
-  /// async scripts run until #1025 makes them follow the selected frame, so it can't use
-  /// `evaluate_js_raw`.
+  /// Lets the page collect a timed-out async script's promise, which `async_script_wrapper` keeps
+  /// on the top window, so it can't use `evaluate_js_raw`, which runs in the selected frame.
   fn release_async_script(&self, pending_key: &str) {
     let release = format!("delete window['{pending_key}'];");
     let _ = self.window.with_webview(move |webview| {
@@ -444,7 +443,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
     args: &[Value],
     ref_prefix: &str,
   ) -> Result<Value, WebDriverErrorResponse> {
-    self.run_async_script(script, args, Some(ref_prefix)).await
+    self.run_async_script(script, args, Some(ref_prefix), &self.frame_context).await
   }
 
   async fn execute_direct_eval(
@@ -453,7 +452,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
     args: &[Value],
     ref_prefix: Option<&str>,
   ) -> Result<Value, WebDriverErrorResponse> {
-    self.run_async_script(script, args, ref_prefix).await
+    // The app's IPC lives in the top document, so `browser.tauri.execute()` ignores the frame
+    self.run_async_script(script, args, ref_prefix, &[]).await
   }
 }
 
@@ -463,6 +463,7 @@ impl<R: Runtime + 'static> LinuxExecutor<R> {
     script: &str,
     args: &[Value],
     ref_prefix: Option<&str>,
+    frame_context: &[FrameId],
   ) -> Result<Value, WebDriverErrorResponse> {
     let args_json = serde_json::to_string(args)
       .map_err(|e| WebDriverErrorResponse::invalid_argument(&e.to_string()))?;
@@ -478,6 +479,7 @@ impl<R: Runtime + 'static> LinuxExecutor<R> {
       &refs_js,
       &deserialize_arg_js(),
       result_js,
+      frame_context,
     );
 
     let (tx, rx) = oneshot::channel();
@@ -533,7 +535,8 @@ impl<R: Runtime + 'static> LinuxExecutor<R> {
 }
 
 /// `call_async_javascript_function_future` runs this as a function body, so it must `return` the
-/// promise. `WebKitGTK` fails the call once the promise is garbage-collected, as it is when only an
+/// promise. The script runs in the selected frame, and the top window adopts the promise it makes.
+/// `WebKitGTK` fails the call once the returned promise is garbage-collected, as it is when only an
 /// uncalled `done` refers to it, so `window[pending_key]` holds it until it settles or times out.
 fn async_script_wrapper(
   script: &str,
@@ -542,9 +545,11 @@ fn async_script_wrapper(
   refs_js: &str,
   deserialize_arg_js: &str,
   result_js: &str,
+  frame_context: &[FrameId],
 ) -> String {
-  format!(
-    r"var __promise = new Promise((resolve, reject) => {{
+  let in_frame = wrap_script_for_frame_context(
+    &format!(
+      r"(function() {{ return new Promise((resolve, reject) => {{
                 {refs_js}
                 {deserialize_arg_js}
                 var __done = function(result, error) {{
@@ -561,7 +566,12 @@ fn async_script_wrapper(
                 }} catch (e) {{
                     reject(e);
                 }}
-            }});
+            }}); }})()"
+    ),
+    frame_context,
+  );
+  format!(
+    r"var __promise = Promise.resolve({in_frame});
             window['{pending_key}'] = __promise;
             return __promise.finally(function() {{ delete window['{pending_key}']; }});"
   )
