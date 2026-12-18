@@ -161,6 +161,8 @@ await track.mockReturnValue(undefined);
 expect(track.mock.calls).toHaveLength(1);
 ```
 
+Calling `mock(path)` again returns the same mock, reset: its calls and its implementation are cleared. Set the implementation in `beforeEach`, after `mock()`, rather than in `beforeAll`.
+
 Write each path the same way, without a `globalThis.` prefix. The `*AllMocks` helpers match the path as you wrote it, so a mock created as `'globalThis.Analytics.track'` isn't covered by the target `'Analytics'`.
 
 Only JavaScript functions can be mocked. Code inside a native module, in Java, Kotlin, Objective-C or Swift, can't.

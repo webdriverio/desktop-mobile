@@ -181,6 +181,8 @@ await track.update();
 expect(track.mock.calls).toHaveLength(1);
 ```
 
+Calling `mock(target)` again returns the same mock, reset: its calls and its stubbed value are cleared. Set the return value in `beforeEach`, after `mock()`, rather than in `beforeAll`.
+
 - You can mock only the functions the app routes through the registry, not any function in the app.
 - There's no `mockImplementation`, because a JavaScript function can't run in Dart. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.

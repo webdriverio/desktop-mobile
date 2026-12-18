@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { CdpBridge } from '@wdio/native-cdp-bridge';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MetroBridge } from '../src/metroBridge.js';
 import { ReactNativeMockStore } from '../src/mockStore.js';
 import ReactNativeWorkerService from '../src/service.js';
 import type { ReactNativeCapabilities, ReactNativeServiceGlobalOptions } from '../src/types.js';
@@ -46,5 +48,25 @@ describe('ReactNativeWorkerService.beforeTest', () => {
     expect(mock.mockClear).not.toHaveBeenCalled();
     expect(mock.mockReset).not.toHaveBeenCalled();
     expect(mock.mockRestore).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReactNativeWorkerService reconnect rewiring', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('should rewire existing mocks without resetting them on reconnect', async () => {
+    const send = vi.fn(async () => ({ result: { value: undefined } }));
+    vi.spyOn(MetroBridge.prototype, 'connect').mockResolvedValue(undefined);
+    vi.spyOn(MetroBridge.prototype, 'connected', 'get').mockReturnValueOnce(true).mockReturnValue(false);
+    vi.spyOn(MetroBridge.prototype, 'bridge', 'get').mockReturnValue({ send } as unknown as CdpBridge);
+    const caps = {} as ReactNativeCapabilities;
+    const browser = {} as WebdriverIO.Browser;
+    await new ReactNativeWorkerService({}, caps).before(caps, [], browser);
+    const mock = await browser.reactNative.mock('greet');
+    (mock as unknown as { _vitestFn: ReturnType<typeof vi.fn> })._vitestFn('arg');
+    send.mockClear();
+    await browser.reactNative.execute('1');
+    expect(mock.mock.calls).toEqual([['arg']]);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 });
