@@ -219,7 +219,7 @@ Default: `false`
 
 To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
-**Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks. Mocks created on the multiremote root use the service-level setting.
+**Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks.
 
 ### `cdpBridgeTimeout`:
 

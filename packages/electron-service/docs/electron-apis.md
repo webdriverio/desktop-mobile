@@ -217,6 +217,14 @@ expect(await app1.electron.execute((electron) => electron.app.getName())).toBe('
 expect(await app2.electron.execute((electron) => electron.app.getName())).not.toBe('mocked app name');
 ```
 
+`mock()` and `mockAll()` throw on the multiremote root. To mock a function in every app, create a mock on each instance:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).electron.mock('app', 'getName');
+}
+```
+
 `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance. Set `clearMocks`, `resetMocks` or `restoreMocks` in an instance's `wdio:electronServiceOptions` to apply it to that instance's mocks only.
 
 ---

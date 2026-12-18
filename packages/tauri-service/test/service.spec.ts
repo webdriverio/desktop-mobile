@@ -1272,51 +1272,6 @@ describe('TauriWorkerService', () => {
       }
     });
 
-    it("should sync a mock made on the root after the instances' mocks, as its reads reach every app", async () => {
-      const instanceA = createMockBrowser({ sessionId: 'session-a' });
-      const instanceB = createMockBrowser({ sessionId: 'session-b' });
-      const mrBrowser = createMockBrowser({
-        isMultiremote: true,
-        instances: ['browserA', 'browserB'],
-        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
-      });
-      const service = new TauriWorkerService({}, {
-        browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
-        browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
-      } as unknown as TauriCapabilities);
-      await service.before({} as never, [], mrBrowser);
-
-      const mocks: Array<[string, Awaited<ReturnType<typeof createTauriMock>>]> = [];
-      for (const [command, owner] of [
-        ['on_root', mrBrowser],
-        ['on_a', instanceA],
-        ['on_b', instanceB],
-      ] as const) {
-        vi.mocked(executeCommand).mockResolvedValueOnce('main');
-        mocks.push([`tauri.${command}`, await createTauriMock(command, owner as WebdriverIO.Browser)]);
-      }
-      const names = new Map<unknown, string>([
-        [mrBrowser, 'root'],
-        [instanceA, 'A'],
-        [instanceB, 'B'],
-      ]);
-      const events: string[] = [];
-      vi.mocked(executeCommand).mockReset();
-      vi.mocked(executeCommand).mockImplementation(async (target) => {
-        events.push(`start:${names.get(target)}`);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        events.push(`end:${names.get(target)}`);
-        return {};
-      });
-      vi.mocked(mockStore.getAllMocks).mockReturnValueOnce(mocks);
-      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
-
-      await (mrBrowser as any).tauri.execute(() => undefined);
-
-      expect(events).toHaveLength(6);
-      expect(events.slice(-2)).toEqual(['start:root', 'end:root']);
-    });
-
     it("should sync only the instance's own mocks in multiremote, and every instance's on the root", async () => {
       const instanceA = createMockBrowser({ sessionId: 'session-a' });
       const instanceB = createMockBrowser({ sessionId: 'session-b' });
@@ -1927,10 +1882,7 @@ describe('TauriWorkerService', () => {
       await service.beforeTest({}, {});
 
       expect(ranOps()).toEqual([[commandName, [undefined]]]);
-      expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toEqual({
-        owner: mockBrowser,
-        app: mockBrowser,
-      });
+      expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(mockBrowser);
     });
 
     it('should not run any op when all options are false', async () => {
@@ -2003,12 +1955,12 @@ describe('TauriWorkerService', () => {
         return { service, fakes };
       }
 
-      it("should run the service's options on every instance and the root", async () => {
+      it("should run the service's options on every instance", async () => {
         const { service } = setUp({ restoreMocks: true });
 
         await service.beforeTest({}, {});
 
-        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA', 'browserB', 'the multiremote root']]]);
+        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA', 'browserB']]]);
       });
 
       it("should apply an instance's own option to that instance only", async () => {
@@ -2017,10 +1969,7 @@ describe('TauriWorkerService', () => {
         await service.beforeTest({}, {});
 
         expect(ranOps()).toEqual([['restoreAllMocks', ['browserA']]]);
-        expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toEqual({
-          owner: fakes.browserA,
-          app: fakes.browserA,
-        });
+        expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(fakes.browserA);
       });
 
       it("should let an instance's false override the service's true", async () => {
@@ -2028,7 +1977,7 @@ describe('TauriWorkerService', () => {
 
         await service.beforeTest({}, {});
 
-        expect(ranOps()).toEqual([['resetAllMocks', ['browserA', 'the multiremote root']]]);
+        expect(ranOps()).toEqual([['resetAllMocks', ['browserA']]]);
       });
     });
   });

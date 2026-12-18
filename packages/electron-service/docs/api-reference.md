@@ -503,7 +503,7 @@ expect(mockGetUser).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance.
+**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance, but `mock()` and `mockAll()` throw: create mocks on each instance instead.
 
 **See Also:**
 

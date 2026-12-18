@@ -457,6 +457,16 @@ See [Auto-managing the dev server](../browser-mode.md#auto-managing-the-dev-serv
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction()` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
 
+#### Mocks can't be created on the multiremote root
+
+`browser.tauri.mock()` now throws on the multiremote root. A root mock didn't record the calls each app made, so `expect(mock).not.toHaveBeenCalled()` passed when it shouldn't have. Create the mock on each instance instead:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).tauri.mock('read_file');
+}
+```
+
 #### Instance options take effect
 
 - `clearMocks`, `resetMocks` and `restoreMocks` set in an instance's `wdio:tauriServiceOptions` now apply to that instance's mocks. An instance that doesn't set one uses the service-level value.

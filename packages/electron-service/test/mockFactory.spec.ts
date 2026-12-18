@@ -147,25 +147,6 @@ describe('buildMockMethods() when the app call fails', () => {
 
     expect(deleteMock).not.toHaveBeenCalled();
   });
-
-  it('should report a failure from any instance of a multiremote root', async () => {
-    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
-    mockExecute.mockResolvedValue(['SUCCESS', 'ERROR: Error: app is gone']);
-
-    await expect(mock.mockRestore()).rejects.toMatchObject({
-      message: 'Failed to restore electron.app.getName: Error: app is gone',
-    });
-    expect(deleteMock).not.toHaveBeenCalled();
-  });
-
-  it('should remove the mock once every instance of a multiremote root has restored', async () => {
-    const deleteMock = vi.spyOn(mockStore, 'deleteMock');
-    mockExecute.mockResolvedValue(['SUCCESS', 'SUCCESS']);
-
-    await mock.mockRestore();
-
-    expect(deleteMock).toHaveBeenCalledWith(globalThis.browser, 'electron.app.getName');
-  });
 });
 
 describe('buildMockMethods() with prototype accessor', () => {

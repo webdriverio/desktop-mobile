@@ -1,8 +1,11 @@
 import type { ElectronMock, ExecuteOpts } from '@wdio/native-types';
 import type { ElectronServiceContext } from './forEachMock.js';
-import { getMockBrowser, mock } from './mock.js';
+import { getMockBrowser, isMultiremoteRootContext, mock, multiremoteRootError } from './mock.js';
 
 export async function mockAll(this: ElectronServiceContext | undefined, apiName: string) {
+  if (isMultiremoteRootContext(this)) {
+    throw multiremoteRootError('mockAll', `'${apiName}'`);
+  }
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
     throw new Error('mockAll requires a valid browser context');

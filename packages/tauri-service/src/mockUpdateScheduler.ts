@@ -73,13 +73,11 @@ class MockUpdateScheduler {
 
     const lanesByApp = new Map<WebdriverIO.Browser | undefined, UpdateLane[]>();
     for (const lane of buildUpdateLanes(mocks)) {
-      const app = lane.browser && !isMultiremote(lane.browser) ? lane.browser : undefined;
-      lanesByApp.set(app, [...(lanesByApp.get(app) ?? []), lane]);
+      lanesByApp.set(lane.browser, [...(lanesByApp.get(lane.browser) ?? []), lane]);
     }
     const appLanes = [...lanesByApp].filter(([app]) => app !== undefined).map(([, lanes]) => lanes);
     const errors = (await Promise.all(appLanes.map(runLanesInTurn))).flat();
-    // A multiremote root's mocks read from every instance's app, and a mock without batch hooks could be in any of
-    // them, so these run after the apps' lanes.
+    // A mock without batch hooks could be in any app, so these run after the apps' lanes.
     errors.push(...(await runLanesInTurn(lanesByApp.get(undefined) ?? [])));
     if (errors.length > 0) {
       throw new AggregateError(

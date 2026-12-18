@@ -267,7 +267,7 @@ describe('DioxusWorkerService', () => {
       });
       await service.before({}, [], fakes.root);
       const dioxusOf = (browser: unknown) => (browser as Installed).dioxus as InstanceApi;
-      const mocks = [fakes.browserA, fakes.browserB, fakes.root].map((owner) => {
+      const mocks = [fakes.browserA, fakes.browserB].map((owner) => {
         const mock = fakeMock('dioxus.greet');
         mockStore.setMock(owner, mock);
         return mock;
@@ -277,7 +277,7 @@ describe('DioxusWorkerService', () => {
 
     it("should bind each instance's bulk ops to that instance's mocks", async () => {
       const { fakes, dioxusOf, mocks } = await setUp();
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await dioxusOf(fakes.browserA).restoreAllMocks();
       await dioxusOf(fakes.browserB).clearAllMocks();
@@ -286,8 +286,6 @@ describe('DioxusWorkerService', () => {
       expect(mockB.mockRestore).not.toHaveBeenCalled();
       expect(mockB.mockClear).toHaveBeenCalledOnce();
       expect(mockA.mockClear).not.toHaveBeenCalled();
-      expect(rootMock.mockRestore).not.toHaveBeenCalled();
-      expect(rootMock.mockClear).not.toHaveBeenCalled();
     });
 
     it("should cover every instance's mocks from the root's bulk ops", async () => {
@@ -403,24 +401,22 @@ describe('DioxusWorkerService', () => {
 
     it("should apply an instance's own options to that instance's mocks only", async () => {
       const { service, mocks } = await setUp({}, { browserA: { restoreMocks: true } });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await service.beforeTest({}, {});
 
       expect(mockA.mockRestore).toHaveBeenCalledOnce();
       expect(mockB.mockRestore).not.toHaveBeenCalled();
-      expect(rootMock.mockRestore).not.toHaveBeenCalled();
     });
 
     it("should let an instance's false override the service's true", async () => {
       const { service, mocks } = await setUp({ resetMocks: true }, { browserB: { resetMocks: false } });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await service.beforeTest({}, {});
 
       expect(mockA.mockReset).toHaveBeenCalledOnce();
       expect(mockB.mockReset).not.toHaveBeenCalled();
-      expect(rootMock.mockReset).toHaveBeenCalledOnce();
     });
 
     it("should read an instance's options from the capabilities its session requested", async () => {
@@ -438,14 +434,13 @@ describe('DioxusWorkerService', () => {
 
     it('should name each instance whose mocks failed, after running the others', async () => {
       const { service, mocks } = await setUp({ restoreMocks: true });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
       mockA.mockRestore.mockRejectedValueOnce(new Error('restore failed'));
 
       await expect(service.beforeTest({}, {})).rejects.toMatchObject({
         message: 'restoreAllMocks failed on browserA: mockRestore failed: dioxus.greet: restore failed',
       });
       expect(mockB.mockRestore).toHaveBeenCalledOnce();
-      expect(rootMock.mockRestore).toHaveBeenCalledOnce();
     });
 
     describe('instancesShareApp', () => {
