@@ -169,6 +169,20 @@ frontendLogLevel: 'debug';
 
 ---
 
+### `logDir` (string, optional)
+
+Directory to write captured logs to in standalone mode, when `captureBackendLogs` or `captureFrontendLogs` is on. The test runner ignores it and writes to WebdriverIO's `outputDir`, or `logs/` in the working directory if that isn't set.
+
+**Example:**
+
+```typescript
+logDir: './test-logs';
+```
+
+**Default:** `undefined`
+
+---
+
 ### `env` (Record<string, string>, optional)
 
 Additional environment variables to pass to the Dioxus application process.

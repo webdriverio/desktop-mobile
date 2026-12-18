@@ -616,6 +616,31 @@ describe('DioxusWorkerService', () => {
       expect(triggerDeeplink).not.toHaveBeenCalled();
     });
 
+    it('should reject execute(), switchWindow() and listWindows() with browser-mode errors', async () => {
+      const browser = makeBrowserModeBrowser();
+      const service = new DioxusWorkerService(
+        { mode: 'browser', devServerUrl: 'http://localhost:3000' } as unknown,
+        {},
+      );
+      await service.before({}, [], browser);
+      vi.mocked(browser.execute).mockClear();
+
+      const dioxus = (browser as unknown as Installed).dioxus;
+      await expect(dioxus.execute('return 1')).rejects.toMatchObject({
+        message:
+          'browser.dioxus.execute() is not supported in browser mode. Use browser.execute() for frontend code or browser.dioxus.mock() to intercept Dioxus commands.',
+      });
+      await expect(dioxus.switchWindow('main')).rejects.toMatchObject({
+        message:
+          'browser.dioxus.switchWindow() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+      });
+      await expect(dioxus.listWindows()).rejects.toMatchObject({
+        message:
+          'browser.dioxus.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+      });
+      expect(browser.execute).not.toHaveBeenCalled();
+    });
+
     it('should still install browser.dioxus in browser mode', async () => {
       const browser = makeBrowserModeBrowser();
 

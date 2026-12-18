@@ -162,8 +162,17 @@ export default class DioxusWorkerService {
       markAsEmbedded(browser);
     }
     const dioxus: DioxusServiceAPI = {
-      execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[1], ...args: A): Promise<Awaited<R>> =>
-        execute<R, A>(browser, script, ...args),
+      execute: async <R, A extends unknown[]>(
+        script: Parameters<typeof execute<R, A>>[1],
+        ...args: A
+      ): Promise<Awaited<R>> => {
+        if (this.browserMode) {
+          throw new Error(
+            'browser.dioxus.execute() is not supported in browser mode. Use browser.execute() for frontend code or browser.dioxus.mock() to intercept Dioxus commands.',
+          );
+        }
+        return execute<R, A>(browser, script, ...args);
+      },
       mock: (command: string) => mock(command, browser, this.browserMode),
       clearAllMocks: (target?: string) => clearAllMocks(browser, target),
       resetAllMocks: (target?: string) => resetAllMocks(browser, target),
@@ -175,6 +184,11 @@ export default class DioxusWorkerService {
         return isMockFunction(commandOrFn);
       }) as DioxusServiceAPI['isMockFunction'],
       switchWindow: async (label: string) => {
+        if (this.browserMode) {
+          throw new Error(
+            'browser.dioxus.switchWindow() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+          );
+        }
         if (!isMultiremote(browser)) {
           return switchWindowByLabel(browser, label);
         }
@@ -183,6 +197,11 @@ export default class DioxusWorkerService {
         );
       },
       listWindows: async () => {
+        if (this.browserMode) {
+          throw new Error(
+            'browser.dioxus.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+          );
+        }
         if (!isMultiremote(browser)) {
           return listWindowLabels(browser);
         }

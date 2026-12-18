@@ -11,6 +11,16 @@ const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const launcherState = { isBrowserMode: false };
 const launcherConstructorMock = vi.fn();
 const serviceConstructorMock = vi.fn();
+const logWriterInitializeMock = vi.fn();
+const getLogWriterMock = vi.fn(() => ({
+  initialize: logWriterInitializeMock,
+  getLogDir: () => '/tmp/dioxus-logs',
+}));
+
+vi.mock('@wdio/native-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wdio/native-core')>();
+  return { ...actual, getLogWriter: (...args: unknown[]) => getLogWriterMock(...args) };
+});
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
@@ -209,6 +219,67 @@ describe('session', () => {
       };
       expect(launcherConstructorMock).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
       expect(serviceConstructorMock).toHaveBeenCalledWith(expected, expect.anything());
+    });
+
+    it('should accept per-capability options such as appBinaryPath, appArgs and env in globalOptions', async () => {
+      const caps = {
+        browserName: 'dioxus',
+        port: 9515,
+        hostname: '127.0.0.1',
+      } as unknown as DioxusCapabilities;
+
+      await init(caps, {
+        appBinaryPath: '/app/dioxus-app',
+        appArgs: ['--flag'],
+        env: { RUST_LOG: 'debug' },
+        backendLogLevel: 'debug',
+        frontendLogLevel: 'warn',
+        statusPollTimeout: 5000,
+      });
+
+      expect(launcherConstructorMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          appBinaryPath: '/app/dioxus-app',
+          appArgs: ['--flag'],
+          env: { RUST_LOG: 'debug' },
+          backendLogLevel: 'debug',
+          frontendLogLevel: 'warn',
+          statusPollTimeout: 5000,
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('should initialise the log writer with logDir when log capture is enabled', async () => {
+      await init(makeCaps(), { captureBackendLogs: true, logDir: '/tmp/dioxus-logs' });
+
+      expect(getLogWriterMock).toHaveBeenCalledWith('dioxus-service');
+      expect(logWriterInitializeMock).toHaveBeenCalledWith('/tmp/dioxus-logs');
+    });
+
+    it('should not initialise the log writer when log capture is off, in browser mode, or logDir is unset', async () => {
+      await init(makeCaps(), { logDir: '/tmp/dioxus-logs' });
+      await init(makeCaps(), { captureFrontendLogs: true });
+      launcherState.isBrowserMode = true;
+      await init(
+        {
+          browserName: 'chrome',
+          'wdio:dioxusServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:8080' },
+        },
+        { captureBackendLogs: true, logDir: '/tmp/dioxus-logs' },
+      );
+
+      expect(logWriterInitializeMock).not.toHaveBeenCalled();
+    });
+
+    it('should run launcher cleanup when onPrepare fails after log writer init', async () => {
+      onPrepareMock.mockRejectedValueOnce(new Error('driver failed to start'));
+
+      await expect(init(makeCaps(), { captureBackendLogs: true, logDir: '/tmp/dioxus-logs' })).rejects.toThrow(
+        /driver failed to start/,
+      );
+      expect(onCompleteMock).toHaveBeenCalledTimes(1);
     });
 
     it('should open a native session when the capability options hold a devServer function', async () => {
