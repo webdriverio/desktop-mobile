@@ -83,7 +83,9 @@
       "file": "CHANGELOG.md"
     },
     "releaseNotes": {
-      "contributors": {},
+      "contributors": {
+        "list": false
+      },
       "llm": {
         "provider": "ollama",
         "model": "{env:OLLAMA_MODEL}",
