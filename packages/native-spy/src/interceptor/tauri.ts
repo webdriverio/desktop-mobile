@@ -1,5 +1,6 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
+  buildBatchCallDataReadScript,
   buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
@@ -10,6 +11,7 @@ import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { safeJson } from './serialize.js';
+import type { BatchCallDataTarget } from './syncProtocol.js';
 
 export class TauriAdapter implements FrameworkAdapter {
   readonly framework = 'tauri' as const;
@@ -29,6 +31,10 @@ export class TauriAdapter implements FrameworkAdapter {
 
   buildCallDataReadScript(mockName: string): string {
     return buildCallDataReadScript('_tauri', mockName);
+  }
+
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return buildBatchCallDataReadScript('_tauri', mocks);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {

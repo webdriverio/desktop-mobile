@@ -1,5 +1,6 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 import {
+  buildBatchCallDataReadScript,
   buildCallDataReadScript,
   errorReconstructExpr,
   mockLookupExpr,
@@ -10,6 +11,7 @@ import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { safeJson } from './serialize.js';
+import type { BatchCallDataTarget } from './syncProtocol.js';
 
 export class ElectronAdapter implements FrameworkAdapter {
   readonly framework = 'electron' as const;
@@ -28,6 +30,10 @@ export class ElectronAdapter implements FrameworkAdapter {
 
   buildCallDataReadScript(mockName: string): string {
     return buildCallDataReadScript('_electron', mockName);
+  }
+
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return buildBatchCallDataReadScript('_electron', mocks);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {

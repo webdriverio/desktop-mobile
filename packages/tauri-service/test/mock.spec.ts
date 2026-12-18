@@ -26,7 +26,7 @@ vi.mock('../src/commands/execute.js', () => ({
 }));
 
 import { execute as tauriExecute } from '../src/commands/execute.js';
-import { createMock, registerNativeMockAgain } from '../src/mock.js';
+import { createMock, getMockBatchHooks, type MockApplyData, registerNativeMockAgain } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import { clearWindowState } from '../src/window.js';
 import { setCurrentWindowLabel } from '../src/windowState.js';
@@ -59,6 +59,96 @@ describe('createMock', () => {
     const browser = makeBrowser();
     const mock = await createMock('my_cmd', browser);
     expect(mock.__isTauriMock).toBe(true);
+  });
+
+  it('should give native and browser-mode mocks batch hooks', async () => {
+    const nativeBrowser = makeBrowser();
+    mockExecute.mockResolvedValueOnce('popup');
+    const nativeMock = await createMock('read_clipboard', nativeBrowser);
+    expect(getMockBatchHooks(nativeMock)?.accessor).toStrictEqual({
+      kind: 'native',
+      command: 'read_clipboard',
+      windowLabel: 'popup',
+    });
+    expect(typeof getMockBatchHooks(nativeMock)?.applyCalls).toBe('function');
+
+    mockExecute.mockResolvedValueOnce(undefined);
+    const unlabelledMock = await createMock('ping', nativeBrowser);
+    expect(getMockBatchHooks(unlabelledMock)?.accessor).toStrictEqual({
+      kind: 'native',
+      command: 'ping',
+      windowLabel: undefined,
+    });
+
+    const browserMode = {
+      isMultiremote: false,
+      __wdioBrowserMode__: true,
+      execute: vi.fn().mockResolvedValue(undefined),
+    } as unknown as WebdriverIO.Browser;
+    const browserMock = await createMock('greet', browserMode);
+    expect(getMockBatchHooks(browserMock)?.accessor).toStrictEqual({ kind: 'browser', command: 'greet' });
+    expect(typeof getMockBatchHooks(browserMock)?.applyCalls).toBe('function');
+  });
+
+  it('should apply incremental, unchanged, reset, and stale batch slices cleanly', async () => {
+    const browser = makeBrowser();
+    mockExecute.mockResolvedValueOnce('main');
+    const mock = await createMock('batch_cmd', browser);
+    const applyCalls = (data: MockApplyData) => getMockBatchHooks(mock)?.applyCalls(data);
+
+    applyCalls({ unchanged: true, calls: [], results: [], invocationCallOrder: [] });
+    expect(mock.mock.calls).toEqual([]);
+
+    applyCalls({
+      start: 0,
+      calls: [['a']],
+      results: [{ type: 'return', value: 1 }],
+      invocationCallOrder: [10],
+    });
+    expect(mock.mock.calls).toEqual([['a']]);
+
+    applyCalls({
+      start: 1,
+      calls: [['b'], ['c']],
+      results: [
+        { type: 'return', value: 2 },
+        { type: 'return', value: 3 },
+      ],
+      invocationCallOrder: [11, 12],
+    });
+    expect(mock.mock.calls).toEqual([['a'], ['b'], ['c']]);
+    expect(mock.mock.invocationCallOrder).toEqual([10, 11, 12]);
+
+    applyCalls({
+      start: 2,
+      calls: [['c'], ['d']],
+      results: [
+        { type: 'return', value: 3 },
+        { type: 'return', value: 4 },
+      ],
+      invocationCallOrder: [12, 13],
+    });
+    expect(mock.mock.calls).toEqual([['a'], ['b'], ['c'], ['d']]);
+
+    applyCalls({
+      reset: true,
+      start: 0,
+      calls: [['fresh']],
+      results: [{ type: 'return', value: 'ok' }],
+      invocationCallOrder: [20],
+    });
+    expect(mock.mock.calls).toEqual([['fresh']]);
+    expect(mock.mock.invocationCallOrder).toEqual([20]);
+
+    mockExecute.mockResolvedValueOnce(undefined);
+    await mock.mockClear();
+    applyCalls({
+      start: 1,
+      calls: [['stale']],
+      results: [{ type: 'return', value: 'stale' }],
+      invocationCallOrder: [21],
+    });
+    expect(mock.mock.calls).toEqual([]);
   });
 
   it('should set mock name to tauri.<command>', async () => {
