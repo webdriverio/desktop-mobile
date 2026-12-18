@@ -11,6 +11,7 @@ import {
   getLastCommand,
   isInternalWindowSwitch,
   listWindowLabels,
+  startSessionInLabelWindow,
   suppressActiveWindowFocus,
   switchWindowByLabel,
   updateLastCommand,
@@ -807,6 +808,87 @@ describe('window management', () => {
       followSwitchToWindow(mockBrowser);
 
       await expect(mockBrowser.switchToWindow('uuid-aaa')).resolves.toBeUndefined();
+    });
+  });
+
+  describe('startSessionInLabelWindow', () => {
+    // Each poll of waitUntil reads the next list of handles; the last one repeats
+    function createSessionIn(handle: string, ...handlesPerPoll: string[][]) {
+      const internalSwitches: boolean[] = [];
+      const getWindowHandles = vi.fn();
+      for (const handles of handlesPerPoll) {
+        getWindowHandles.mockResolvedValueOnce(handles);
+      }
+      getWindowHandles.mockResolvedValue(handlesPerPoll.at(-1));
+      const browser = {
+        sessionId: `start-in-${handle}`,
+        getWindowHandle: vi.fn().mockResolvedValue(handle),
+        getWindowHandles,
+        waitUntil: vi.fn(async (condition: () => Promise<boolean>) => {
+          for (let poll = 0; poll < handlesPerPoll.length; poll++) {
+            if (await condition()) {
+              return true;
+            }
+          }
+          throw new Error('waitUntil timed out');
+        }),
+        switchToWindow: vi.fn(async () => {
+          internalSwitches.push(isInternalWindowSwitch(browser));
+        }),
+      } as unknown as WebdriverIO.Browser;
+      return { browser, internalSwitches };
+    }
+
+    it("should move a session that starts in another window to the label's window", async () => {
+      const { browser, internalSwitches } = createSessionIn('splash', ['splash', 'main']);
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.switchToWindow).toHaveBeenCalledWith('main');
+      expect(internalSwitches).toEqual([true]);
+      expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it("should wait for the label's window when it opens after the session starts", async () => {
+      const { browser } = createSessionIn('splash', ['splash'], ['splash'], ['splash', 'main']);
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.switchToWindow).toHaveBeenCalledWith('main');
+      expect(getCurrentWindowLabel(browser)).toBe('main');
+    });
+
+    it("should point the label at the session's window when no window gets the label", async () => {
+      const { browser } = createSessionIn('app', ['app', 'settings']);
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.waitUntil).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({ timeout: 10_000 }),
+      );
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
+      expect(getCurrentWindowLabel(browser)).toBe('app');
+    });
+
+    it("should leave a session that starts in the label's window where it is", async () => {
+      const { browser } = createSessionIn('settings', ['main', 'settings']);
+      setCurrentWindowLabel(browser, 'settings');
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
+      expect(getCurrentWindowLabel(browser)).toBe('settings');
+    });
+
+    it('should leave the session where it is on the external providers', async () => {
+      const { browser } = createSessionIn('uuid-aaa', ['uuid-aaa', 'uuid-bbb']);
+      setSessionProvider(browser, 'external');
+
+      await startSessionInLabelWindow(browser);
+
+      expect(browser.getWindowHandle).not.toHaveBeenCalled();
+      expect(browser.switchToWindow).not.toHaveBeenCalled();
     });
   });
 

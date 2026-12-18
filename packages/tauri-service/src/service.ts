@@ -39,6 +39,7 @@ import {
   followSwitchToWindow,
   isInternalWindowSwitch,
   listWindowLabels,
+  startSessionInLabelWindow,
   suppressActiveWindowFocus,
   switchWindowByLabel,
 } from './window.js';
@@ -151,6 +152,12 @@ export default class TauriWorkerService {
           stage = `waitUntilWindowAvailable:${name ?? 'single'}`;
           await waitUntilWindowAvailable(instance);
           log.info(name === undefined ? 'Standard browser window available' : `Instance ${name} window available`);
+          stage = `startSessionInLabelWindow:${name ?? 'single'}`;
+          try {
+            await startSessionInLabelWindow(instance);
+          } catch (error) {
+            log.warn("Failed to move the session to its label's window:", error);
+          }
 
           // A single session waits for the plugin once, below.
           // Skip for CrabNebula - browser.execute() not supported

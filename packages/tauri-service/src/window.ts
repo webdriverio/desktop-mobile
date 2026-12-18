@@ -75,6 +75,51 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
   setSessionWindow(browser, label);
 }
 
+const LABEL_WINDOW_TIMEOUT = 10_000;
+
+async function waitForWindow(browser: WebdriverIO.Browser, label: string): Promise<boolean> {
+  try {
+    await browser.waitUntil(
+      async () => {
+        try {
+          return (await browser.getWindowHandles()).includes(label);
+        } catch {
+          return false;
+        }
+      },
+      { timeout: LABEL_WINDOW_TIMEOUT, interval: 250 },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Move a new session to its label's window. The embedded driver starts it in whichever window Tauri lists first, which
+ * varies by launch, and the label's window may open late, such as after a splash screen.
+ */
+export async function startSessionInLabelWindow(browser: WebdriverIO.Browser): Promise<void> {
+  // The embedded driver's handles are window labels
+  if (getSessionProvider(browser) !== 'embedded') {
+    return;
+  }
+  const label = getCurrentWindowLabel(browser);
+  const handle = await browser.getWindowHandle();
+  if (handle === label) {
+    return;
+  }
+  if (await waitForWindow(browser, label)) {
+    log.debug(`Session started in window ${handle}; moving it to window ${label}`);
+    await withInternalWindowSwitch(browser, () => browser.switchToWindow(label));
+    return;
+  }
+  log.warn(
+    `No window labelled ${label} opened; scripts and new mocks run in window ${handle}. Set windowLabel to pick another.`,
+  );
+  setSessionWindow(browser, handle);
+}
+
 /** Make a user's `switchToWindow(handle)` on this session point the window label at the window it moves to. */
 export function followSwitchToWindow(browser: WebdriverIO.Browser): void {
   const originalSwitchToWindow = browser.switchToWindow.bind(browser);

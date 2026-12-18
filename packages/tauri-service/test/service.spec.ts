@@ -55,6 +55,7 @@ vi.mock('../src/window.js', async (importOriginal) => {
     ensureActiveWindowFocus: vi.fn().mockResolvedValue(undefined),
     followSwitchToWindow: vi.fn(),
     listWindowLabels: vi.fn().mockResolvedValue(['main']),
+    startSessionInLabelWindow: vi.fn().mockResolvedValue(undefined),
     suppressActiveWindowFocus: vi.fn(),
     switchWindowByLabel: vi.fn().mockResolvedValue(undefined),
   };
@@ -83,6 +84,7 @@ import {
   ensureActiveWindowFocus,
   followSwitchToWindow,
   listWindowLabels,
+  startSessionInLabelWindow,
   suppressActiveWindowFocus,
   withInternalWindowSwitch,
 } from '../src/window.js';
@@ -499,6 +501,36 @@ describe('TauriWorkerService', () => {
       await service.before(capabilities, [], mrBrowser);
 
       expect(vi.mocked(followSwitchToWindow).mock.calls).toEqual([[instanceA], [instanceB]]);
+    });
+
+    it("should start each multiremote instance's session in its label's window", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const capabilities = {
+        browserA: { capabilities: {} },
+        browserB: { capabilities: {} },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+
+      await service.before(capabilities, [], mrBrowser);
+
+      expect(vi.mocked(startSessionInLabelWindow).mock.calls).toEqual([[instanceA], [instanceB]]);
+    });
+
+    it("should finish setting up when the session can't move to its label's window", async () => {
+      const mockBrowser = createMockBrowser();
+      vi.mocked(startSessionInLabelWindow).mockRejectedValueOnce(new Error('no such window'));
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+
+      await service.before({} as any, [], mockBrowser);
+
+      expect(startSessionInLabelWindow).toHaveBeenCalledWith(mockBrowser);
+      expect(followSwitchToWindow).toHaveBeenCalledWith(mockBrowser);
     });
 
     it('should call patchBrowserExecute for standard browser', async () => {

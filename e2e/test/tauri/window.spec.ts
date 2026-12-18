@@ -32,6 +32,15 @@ function expectWithinTolerance(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(WINDOW_RECT_TOLERANCE);
 }
 
+// Runs first, before any test moves the session. With the splash window, the session can start in either window.
+describe('at session start', () => {
+  it('should run scripts in the window element commands use', async () => {
+    const title = await browser.getTitle();
+
+    expect(await browser.tauri.execute(() => document.title)).toBe(title);
+  });
+});
+
 describe('Multi-Window Support', () => {
   beforeEach(async () => {
     // Ensure we're on the main window before each test
