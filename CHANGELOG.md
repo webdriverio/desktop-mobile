@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [@wdio/dioxus-service@2.0.0-next.4] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0-next.3...wdio-dioxus-service@v2.0.0-next.4)
+
+### Changed
+
+- **dioxus,tauri,electron**: add [#1251](https://github.com/webdriverio/desktop-mobile/issues/1251), [#1108](https://github.com/webdriverio/desktop-mobile/issues/1108), [#1234](https://github.com/webdriverio/desktop-mobile/issues/1234) and [#1236](https://github.com/webdriverio/desktop-mobile/issues/1236) to the release notes (PR [#1274](https://github.com/webdriverio/desktop-mobile/pull/1274))
+
+## [@wdio/tauri-service@2.0.0-next.4] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-tauri-service@v2.0.0-next.3...wdio-tauri-service@v2.0.0-next.4)
+
+### Changed
+
+- **dioxus,tauri,electron**: add [#1251](https://github.com/webdriverio/desktop-mobile/issues/1251), [#1108](https://github.com/webdriverio/desktop-mobile/issues/1108), [#1234](https://github.com/webdriverio/desktop-mobile/issues/1234) and [#1236](https://github.com/webdriverio/desktop-mobile/issues/1236) to the release notes (PR [#1274](https://github.com/webdriverio/desktop-mobile/pull/1274))
+
+## [@wdio/electron-service@11.0.0-next.4] - 2026-12-18
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electron-service@v11.0.0-next.3...wdio-electron-service@v11.0.0-next.4)
+
+### Changed
+
+- **dioxus,tauri,electron**: add [#1251](https://github.com/webdriverio/desktop-mobile/issues/1251), [#1108](https://github.com/webdriverio/desktop-mobile/issues/1108), [#1234](https://github.com/webdriverio/desktop-mobile/issues/1234) and [#1236](https://github.com/webdriverio/desktop-mobile/issues/1236) to the release notes (PR [#1274](https://github.com/webdriverio/desktop-mobile/pull/1274))
+
+## Project-wide changes - 2026-12-18
+
+### Changed
+
+- skip the Tauri floor check on the standing release PR (PR [#1273](https://github.com/webdriverio/desktop-mobile/pull/1273))
+
 ## [@wdio/dioxus-bridge@2.0.0-next.2] - 2026-12-18
 
 [Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-bridge@v2.0.0-next.1...wdio-dioxus-bridge@v2.0.0-next.2)
