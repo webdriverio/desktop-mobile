@@ -339,7 +339,7 @@ describe('mock', () => {
     expect(mockStore.getMock(browser, 'dioxus.greet')).toBe(m);
   });
 
-  it('should return the existing mock, reset, without registering it again', async () => {
+  it('should reset and return the existing mock without registering it again', async () => {
     const win = makeWebview();
     const browser = makeWebviewBrowser(win);
     const first = await mock('greet', browser);

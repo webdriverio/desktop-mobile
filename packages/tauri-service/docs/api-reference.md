@@ -102,7 +102,7 @@ await browser.tauri.emitEvent('focus-window', undefined, 'main');
 
 ### `browser.tauri.mock(command)`
 
-Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked returns the same mock, reset, and puts it back in the page if a reload or navigation removed it.
+Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked resets the existing mock and returns it, and puts it back in the page if a reload or navigation removed it.
 
 **Parameters:**
 

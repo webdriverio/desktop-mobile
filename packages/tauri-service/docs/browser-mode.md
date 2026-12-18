@@ -273,7 +273,7 @@ await browser.tauri.emitEvent('one-shot');
 
 ### Calling `mock()` Again Resets the Mock
 
-Calling `browser.tauri.mock(command)` again for a command returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. Set the implementation in `beforeEach`, not `beforeAll`.
+Calling `browser.tauri.mock(command)` again resets the existing mock for `command` with `mockReset()`, clearing its calls and its implementation, and returns it. Set the implementation in `beforeEach`, not `beforeAll`.
 
 ```ts
 describe('File panel', () => {
