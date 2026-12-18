@@ -18,9 +18,9 @@ pub struct DirectEvalRequest {
   pub script: String,
   pub window_label: Option<String>,
   pub timeout_ms: Option<u64>,
-  /// The session whose window the script runs in when `window_label` is missing, and that the
-  /// result's element references go in. Without one, the script runs in `main` and DOM nodes in the
-  /// result are left as they are.
+  /// The session to run the script in when there's no `window_label`, and to register the result's
+  /// element references in. Without one, the script runs in `main` and DOM nodes in the result are
+  /// left as they are.
   pub session_id: Option<String>,
   /// Whether DOM nodes in the result come back as references in the session.
   #[serde(default = "element_refs_by_default")]
@@ -90,10 +90,9 @@ fn resolve_target(
 /// `arguments[arguments.length - 1]` is the done callback.
 /// The TypeScript `wrapScriptForDirectEval` helper produces scripts in this format.
 ///
-/// With a `session_id`, the script runs in that session's window unless `window_label` names another,
-/// and a DOM node in the result comes back as a reference in that session, as from Execute Script,
-/// unless `element_refs` is false. Like one from Find Element, a reference only works while the
-/// session is in the window and document it came from.
+/// With a `session_id`, a DOM node in the result comes back as a reference in that session, as from
+/// Execute Script. Like one from Find Element, it only works while the session is in the window and
+/// document it came from.
 pub async fn eval<R: Runtime + 'static>(
   State(state): State<Arc<AppState<R>>>,
   Json(req): Json<DirectEvalRequest>,
