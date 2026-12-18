@@ -566,7 +566,7 @@ describe('session', () => {
       expect(TauriWorkerService).toHaveBeenCalledWith({}, { ...capabilities, port: 4444 });
     });
 
-    it('should pass the global options to TauriWorkerService', async () => {
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
       mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
         caps.port = 4444;
       });
@@ -574,11 +574,12 @@ describe('session', () => {
         'tauri:options': { application: '/app' },
         'wdio:tauriServiceOptions': { windowLabel: 'settings' },
       } as unknown as TauriCapabilities;
-      const globalOptions = { windowLabel: 'main', clearMocks: true };
 
-      await init(capabilities, globalOptions);
+      await init(capabilities, { windowLabel: 'main', tauriDriverPort: 5555 });
 
-      expect(TauriWorkerService).toHaveBeenCalledWith(globalOptions, { ...capabilities, port: 4444 });
+      const expected = { windowLabel: 'settings', tauriDriverPort: 5555 };
+      expect(TauriLaunchService).toHaveBeenCalledWith(expected, expect.anything(), expect.anything());
+      expect(TauriWorkerService).toHaveBeenCalledWith(expected, { ...capabilities, port: 4444 });
     });
 
     it('should keep a global driverProvider that createTauriCapabilities leaves undefined', async () => {

@@ -71,16 +71,15 @@ export async function createMock(
   target: string,
   bridge: CdpBridge,
   store: ReactNativeMockStore,
+  options: { resetExisting?: boolean } = {},
 ): Promise<ReactNativeMock> {
+  const { resetExisting = true } = options;
   log.debug(`[${target}] createMock — installing inner recorder`);
   const mockContext = `browser.reactNative.mock("${target}")`;
 
   // Reinstall the inner spy on the current bridge, then rewire all closures.
-  // Called at first creation AND when re-using an existing mock after the bridge re-attaches
-  // (ensureHermes re-runs createMock for each stored mock once connect() swaps in a fresh
-  // CdpBridge): the existing mock's closures pointed at the old (now-closed) CdpBridge and would throw
-  // on any subsequent call — rewiring them here keeps the outer mock's call history intact
-  // while routing all CDP operations to the new connection.
+  // Re-mocking resets the existing mock afterwards; ensureHermes reconnect passes
+  // resetExisting: false so re-attaching a fresh CdpBridge keeps the test's mocks intact.
   await evaluateInRealm<void>(bridge, buildInstallScript(target), mockContext);
 
   const existing = store.getMock(target);
@@ -230,6 +229,9 @@ export async function createMock(
   };
 
   store.setMock(target, mock);
+  if (existing && resetExisting) {
+    await mock.mockReset();
+  }
   log.debug(`[${target}] mock ready`);
   return mock;
 }

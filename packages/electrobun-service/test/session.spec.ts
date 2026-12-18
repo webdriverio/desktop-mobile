@@ -10,12 +10,16 @@ const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const serviceCtorArgs: unknown[][] = [];
+const launcherCtorArgs: unknown[][] = [];
 
 vi.mock('../src/launcher.js', () => ({
   default: class {
     onPrepare = onPrepareMock;
     onWorkerStart = onWorkerStartMock;
     onComplete = onCompleteMock;
+    constructor(...args: unknown[]) {
+      launcherCtorArgs.push(args);
+    }
   },
 }));
 
@@ -44,6 +48,7 @@ describe('session', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     serviceCtorArgs.length = 0;
+    launcherCtorArgs.length = 0;
     onPrepareMock.mockResolvedValue(undefined);
     onWorkerStartMock.mockResolvedValue(undefined);
     onCompleteMock.mockResolvedValue(undefined);
@@ -157,15 +162,17 @@ describe('session', () => {
   });
 
   describe('init option merging', () => {
-    it('should merge globalOptions into the worker service options (capability wins)', async () => {
-      const cap = createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' });
-
-      await init(cap, { cdpConnectionTimeout: 5000 });
-
-      expect(serviceCtorArgs[0]?.[0]).toMatchObject({
-        cdpConnectionTimeout: 5000,
+    it('should give the launcher and worker the global options with the capability options merged over them', async () => {
+      const capabilities = createElectrobunCapabilities({
         appBinaryPath: '/apps/Demo.app',
+        cdpConnectionTimeout: 5000,
       });
+
+      await init(capabilities, { cdpConnectionTimeout: 1000, remoteDebuggingPort: 9333 });
+
+      const expected = { cdpConnectionTimeout: 5000, remoteDebuggingPort: 9333, appBinaryPath: '/apps/Demo.app' };
+      expect(launcherCtorArgs[0]?.[0]).toEqual(expected);
+      expect(serviceCtorArgs[0]?.[0]).toEqual(expected);
       expect(remoteMock.mock.calls[0][0]).not.toHaveProperty('connectionRetryTimeout');
     });
 

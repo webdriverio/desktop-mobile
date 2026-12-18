@@ -141,12 +141,20 @@ describe('mock Command', () => {
       expect(createClassMock).toHaveBeenCalledExactlyOnceWith('Tray', fakes.browserB);
     });
 
-    it("should keep the root's mock apart from the instances'", async () => {
-      const mockA = await mock.call({ browser: fakes.browserA }, 'app', 'getName');
-      const rootMock = await mock.call({ browser: fakes.root }, 'app', 'getName');
+    it('should throw on the root, naming the per-instance call', async () => {
+      await expect(mock.call({ browser: fakes.root }, 'app', 'getName')).rejects.toMatchObject({
+        message:
+          "browser.electron.mock() can't be called on the multiremote root. " +
+          "Call it on each instance instead: browser.getInstance('<name>').electron.mock('app', 'getName')",
+      });
+      expect(createMock).not.toHaveBeenCalled();
+    });
 
-      expect(rootMock).not.toBe(mockA);
-      expect(createMock).toHaveBeenLastCalledWith('app', 'getName', fakes.root);
+    it('should throw for a class mock on the root', async () => {
+      await expect(mock.call({ browser: fakes.root }, 'Tray')).rejects.toMatchObject({
+        message: expect.stringContaining("browser.getInstance('<name>').electron.mock('Tray')"),
+      });
+      expect(createClassMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -113,7 +113,6 @@ describe.each([
     let fakes: ReturnType<typeof createFakeMultiremote>;
     let mockA: MockApiMethod;
     let mockB: MockApiMethod;
-    let rootMock: MockApiMethod;
 
     beforeEach(() => {
       mockStore.clear();
@@ -121,7 +120,6 @@ describe.each([
       globalThis.browser = fakes.root as unknown as WebdriverIO.Browser;
       mockA = store(fakes.browserA, createMockApiMethod('electron.app.getName', mockMethod));
       mockB = store(fakes.browserB, createMockApiMethod('electron.app.getName', mockMethod));
-      rootMock = store(fakes.root, createMockApiMethod('electron.app.getName', mockMethod));
     });
 
     it("should operate only on the calling instance's mocks", async () => {
@@ -129,13 +127,12 @@ describe.each([
 
       expect(mockA[mockMethod]).toHaveBeenCalledOnce();
       expect(mockB[mockMethod]).not.toHaveBeenCalled();
-      expect(rootMock[mockMethod]).not.toHaveBeenCalled();
     });
 
-    it("should operate on every instance's mocks, and the root's own, on the root", async () => {
+    it("should operate on every instance's mocks on the root", async () => {
       await fn.call({ browser: fakes.root }, 'app');
 
-      for (const mock of [mockA, mockB, rootMock]) {
+      for (const mock of [mockA, mockB]) {
         expect(mock[mockMethod]).toHaveBeenCalledOnce();
       }
     });
@@ -150,18 +147,17 @@ describe.each([
       });
 
       expect(mockB[mockMethod]).toHaveBeenCalledOnce();
-      expect(rootMock[mockMethod]).toHaveBeenCalledOnce();
     });
 
     it('should report every instance that failed', async () => {
       (mockA[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('a failed'));
-      (rootMock[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('root failed'));
+      (mockB[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('b failed'));
 
       await expect(fn.call({ browser: fakes.root })).rejects.toMatchObject({
         message:
           `${name} failed on browserA: ${mockMethod} failed: electron.app.getName: a failed; ` +
-          `the multiremote root: ${mockMethod} failed: electron.app.getName: root failed`,
-        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('root failed') }],
+          `browserB: ${mockMethod} failed: electron.app.getName: b failed`,
+        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('b failed') }],
       });
     });
   });

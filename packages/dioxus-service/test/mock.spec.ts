@@ -1,4 +1,3 @@
-import type { DioxusMock } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execute, markAsEmbedded } from '../src/commands/execute.js';
@@ -382,39 +381,21 @@ describe('mock', () => {
     });
   });
 
-  it('should register the multiremote root mock again only on the instance that lost it', async () => {
+  it.each([
+    ['native', false],
+    ['browser', true],
+  ])('should throw on the multiremote root in %s mode, naming the per-instance call', async (_mode, browserMode) => {
     const { root, browserA, browserB } = createFakeMultiremote();
-    const rootBrowser = root as unknown as WebdriverIO.Browser;
-    const existing = { getMockName: () => 'dioxus.greet', mockReset: vi.fn().mockResolvedValue(undefined) };
-    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
-    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
-    vi.mocked(browserB.execute).mockResolvedValueOnce({ __wdio_value__: false });
 
-    const result = await mock('greet', rootBrowser);
-
-    expect(result).toBe(existing);
-    expect(browserA.execute).toHaveBeenCalledOnce();
-    expect(browserB.execute).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(browserB.execute).mock.calls[1][0]).toContain('window.__wdio_mocks__["greet"]');
-    expect(existing.mockReset).toHaveBeenCalledOnce();
-  });
-
-  it('should name the multiremote instance whose mock could not be registered again, and still try the reset', async () => {
-    const { root, browserA, browserB } = createFakeMultiremote();
-    const rootBrowser = root as unknown as WebdriverIO.Browser;
-    const existing = {
-      getMockName: () => 'dioxus.greet',
-      mockReset: vi.fn().mockRejectedValue(new Error('reset failed')),
-    };
-    mockStore.setMock(rootBrowser, existing as unknown as DioxusMock);
-    vi.mocked(browserA.execute).mockResolvedValueOnce({ __wdio_value__: true });
-    vi.mocked(browserB.execute).mockRejectedValueOnce(new Error('page is loading'));
-
-    await expect(mock('greet', rootBrowser)).rejects.toMatchObject({
-      message: 'mock failed on browserB: page is loading',
+    await expect(mock('greet', root as unknown as WebdriverIO.Browser, browserMode)).rejects.toMatchObject({
+      message:
+        "browser.dioxus.mock() can't be called on the multiremote root. " +
+        "Call it on each instance instead: browser.getInstance('<name>').dioxus.mock('greet')",
     });
-
-    expect(existing.mockReset).toHaveBeenCalledOnce();
+    expect(mockStore.getAllMocks()).toEqual([]);
+    for (const instance of [root, browserA, browserB]) {
+      expect(instance.execute).not.toHaveBeenCalled();
+    }
   });
 
   it('should find an existing mock whose command contains script-breaking characters', async () => {

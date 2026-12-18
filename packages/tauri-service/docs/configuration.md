@@ -207,7 +207,7 @@ logLevel: 'debug'; // More verbose
 
 ### `windowLabel` (string, optional)
 
-The default window label to target for Tauri operations. This controls which webview window `browser.tauri.execute()` and other Tauri-specific operations target by default.
+The window that `browser.tauri.execute()` and new mocks target until the WebDriver session moves to another window. From then on, they follow the session.
 
 **Example:**
 
@@ -220,8 +220,9 @@ windowLabel: 'settings'; // Target the settings window by default
 **Note:**
 
 - Each capability or multiremote instance can set its own `windowLabel` in `wdio:tauriServiceOptions`. An instance that doesn't set one uses the service-level value.
-- Override at runtime with `browser.tauri.switchWindow(label)`
-- Per-call override with `browser.tauri.execute(fn, withExecuteOptions({ windowLabel: 'x' }))` is supported
+- With the `embedded` provider, the session starts in this window. If the window opens late, such as after a splash screen, the service waits up to 10 seconds for it, then leaves `browser.tauri.execute()` and new mocks in the window the session started in.
+- The session moves when you call `browser.tauri.switchWindow(label)` or `browser.switchToWindow(handle)`, and when the service moves it to the focused window before an element command.
+- To target a window for one call, use `browser.tauri.execute(fn, withExecuteOptions({ windowLabel: 'x' }))`.
 
 ---
 
@@ -394,21 +395,6 @@ clearMocks: true;
 
 ---
 
-### `clearMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are cleared. Only used when `clearMocks: true`.
-
-**Example:**
-
-```typescript
-clearMocks: true,
-clearMocksPrefix: 'clipboard'  // Only clears clipboard.* mocks
-```
-
-**Default:** `undefined`
-
----
-
 ### `resetMocks` (boolean, optional)
 
 If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.tauri.resetAllMocks()` in a `beforeEach`.
@@ -420,14 +406,6 @@ resetMocks: true;
 ```
 
 **Default:** `false`
-
----
-
-### `resetMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are reset. Only used when `resetMocks: true`.
-
-**Default:** `undefined`
 
 ---
 
@@ -443,15 +421,15 @@ restoreMocks: true;
 
 **Default:** `false`
 
----
+To limit one of these to some commands, call `browser.tauri.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
-### `restoreMocksPrefix` (string, optional)
+```typescript
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
+```
 
-If set, only mocks whose command name starts with this prefix are restored. Only used when `restoreMocks: true`.
-
-**Default:** `undefined`
-
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options, and their prefixes, from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:tauriServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value.
 
 ---
 

@@ -1,6 +1,6 @@
 import * as babelParser from '@babel/parser';
 import { runOnEachInstance } from '@wdio/native-core';
-import { createLogger, isMultiremote } from '@wdio/native-utils';
+import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
@@ -76,11 +76,15 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     executionError = new Error(message);
   }
 
-  await syncMockStatus(browser, args);
-
   if (executionError) {
+    // Throw the script's error; a failed read only warns.
+    await syncMockStatus(browser, args).catch((error) =>
+      log.warn(`Mock update failed after the script threw: ${errorMessage(error)}`),
+    );
     throw executionError;
   }
+
+  await syncMockStatus(browser, args);
 
   return result.result.value as ReturnValue;
 }
@@ -110,7 +114,12 @@ function wrapStringScriptForCdp(script: string): string {
 async function syncMockStatus(browser: WebdriverIO.Browser, args: unknown[]) {
   const mocks = mockStore.getMocks(browser);
   if (mocks.length > 0 && !isInternalCommand(args)) {
-    await Promise.all(mocks.map(async ([_mockId, mock]) => mock.update()));
+    // Settle every update before throwing, so no read lands after the command has rejected
+    const results = await Promise.allSettled(mocks.map(([, mock]) => mock.update()));
+    const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `Mock updates failed: ${failures.map(errorMessage).join('; ')}`);
+    }
   }
 }
 

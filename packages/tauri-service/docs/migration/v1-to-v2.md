@@ -157,7 +157,7 @@ With the `external` and `crabnebula` providers, [`appArgs`](../configuration.md#
 
 #### Driver options are service-level only
 
-`tauriDriverPort`, `autoDownloadEdgeDriver` and `edgeDriverVersion` no longer type-check in `wdio:tauriServiceOptions`, where they had no effect. Delete them there, or move them to the service options if you want them applied. A standalone session takes them on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability).
+`tauriDriverPort`, `autoDownloadEdgeDriver` and `edgeDriverVersion` no longer type-check in `wdio:tauriServiceOptions`, where they had no effect. Delete them there, or move them to the service options if you want them applied. A standalone session still takes them in `startWdioSession()`'s second argument.
 
 **Before (v1):**
 
@@ -196,6 +196,30 @@ TAURI_WEBDRIVER_PORT=4445 cargo tauri dev
 A launcher failure, such as an app binary that isn't found or a driver that doesn't start, now stops the run, where WebdriverIO used to log it and carry on.
 
 ### Mocking
+
+#### The bulk mock methods take a target
+
+The optional argument of `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` is renamed from `commandPrefix` to `target`. In v1 it matched the start of each command name. Now it matches whole names, so add a `*` to match part of one: `'read'` no longer covers `read_file`, but `'read_*'` does.
+
+See [Targets](../api-reference.md#targets).
+
+#### The `*MocksPrefix` options are removed
+
+`clearMocks`, `resetMocks` and `restoreMocks` now cover every mock. To clean up only some commands' mocks, call the bulk method with a [target](#the-bulk-mock-methods-take-a-target) in a `beforeEach` hook:
+
+**Before (v1):**
+
+```ts
+services: [['@wdio/tauri-service', { restoreMocks: true, restoreMocksPrefix: 'read' }]],
+```
+
+**After (v2):**
+
+```ts
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
+```
 
 #### Mocks see the commands the app invokes
 
@@ -265,6 +289,20 @@ This applies to `browser.execute()` with the `embedded` provider, and to `browse
 - With the `external` and `crabnebula` providers, a script for another window, chosen with `windowLabel`, still returns `{}` for elements.
 
 With the `external` and `crabnebula` providers, `browser.tauri.execute()` now runs in the session's current window, or the frame chosen with `switchToFrame()`. A script's error comes through without the `Promise error: Failed to execute script:` prefix, so update tests that match it.
+
+#### `browser.tauri.execute()` follows the session's window
+
+`browser.tauri.execute()` and `browser.tauri.mock()` target the window the WebDriver session is in. `browser.switchToWindow()` moves them, as `browser.tauri.switchWindow()` does, and so does the service when it moves the session to the window with focus before an element command. In v1 they stayed in the `windowLabel` window, or the last one `switchWindow()` chose, so a script could run in one window while `browser.$()` searched another.
+
+When the app closes or hides the window the session is in, such as a splash screen, switch to another window before your next command.
+
+Mocks stay in the window they were registered in. To run a script in another window without moving the session, pass the window to the call:
+
+```ts
+import { withExecuteOptions } from '@wdio/tauri-service';
+
+await browser.tauri.execute(({ core }) => core.invoke('get_settings'), withExecuteOptions({ windowLabel: 'settings' }));
+```
 
 ### Embedded driver behaviour
 
@@ -357,25 +395,9 @@ const capabilities = createTauriCapabilities('./path/to/app', { appArgs: ['--deb
 const capabilities = createTauriCapabilities({ appBinaryPath: './path/to/app', appArgs: ['--debug'] });
 ```
 
-#### `startWdioSession()` takes one capability
-
-[`startWdioSession()`](../api-reference.md#startwdiosessioncapability-sessionoptions) reads every service option from the capability, including service-level ones such as `devServer` and `tauriDriverPort`, and its second argument only takes `connectionRetryTimeout`. Move any service options you passed in the second argument into `createTauriCapabilities()`.
+#### Mock options in standalone mode
 
 `clearMocks`, `resetMocks` and `restoreMocks` now log a warning in standalone mode, where no test runs to apply them. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` instead.
-
-**Before (v1):**
-
-```ts
-const capabilities = createTauriCapabilities('./path/to/app');
-const browser = await startWdioSession(capabilities, { tauriDriverPort: 4445 });
-```
-
-**After (v2):**
-
-```ts
-const capabilities = createTauriCapabilities({ appBinaryPath: './path/to/app', tauriDriverPort: 4445 });
-const browser = await startWdioSession(capabilities);
-```
 
 #### Sessions
 
@@ -401,13 +423,13 @@ const browser = await startWdioSession(capabilities, { connectionRetryTimeout: 1
 await cleanupWdioSession(browser);
 ```
 
-See [`startWdioSession`](../api-reference.md#startwdiosessioncapability-sessionoptions).
+See [`startWdioSession`](../api-reference.md#startwdiosessioncapabilities-globaloptions).
 
 ### Browser mode
 
 - Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
 - Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
-- `devServer` is a service-level option only. Move it out of `wdio:tauriServiceOptions`. A standalone session takes it on its capability instead: see [`startWdioSession()` takes one capability](#startwdiosession-takes-one-capability). A command or object `devServer` also needs `devServerUrl` at service level.
+- `devServer` is a service-level option only. Move it out of `wdio:tauriServiceOptions`. A standalone session still takes it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
 
 **Before (v1):**
 
@@ -434,6 +456,16 @@ See [Auto-managing the dev server](../browser-mode.md#auto-managing-the-dev-serv
 #### Each instance has its own mocks
 
 Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction()` on an instance cover only that instance's mocks; on the root, they cover every instance. Update tests that expected one instance's mock operations to affect another.
+
+#### Mocks can't be created on the multiremote root
+
+`browser.tauri.mock()` now throws on the multiremote root. A root mock didn't record the calls each app made, so `expect(mock).not.toHaveBeenCalled()` passed when it shouldn't have. Create the mock on each instance instead:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).tauri.mock('read_file');
+}
+```
 
 #### Instance options take effect
 

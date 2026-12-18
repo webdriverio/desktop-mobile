@@ -54,7 +54,8 @@ function notSupported(target: string, method: string): Error {
 /**
  * Create (or re-wire) the Flutter mock for `target`. The cooperative contract installs
  * itself app-side, so there's no per-target install RPC — the registry intercepts any
- * target the app wired a seam for; setting a value activates the mock.
+ * target the app wired a seam for; setting a value activates the mock. If `target` is
+ * already mocked, re-wires and returns that mock, reset.
  */
 export async function createFlutterMock(
   target: string,
@@ -177,6 +178,9 @@ export async function createFlutterMock(
   };
 
   store.setMock(target, mock);
+  if (existing) {
+    await mock.mockReset();
+  }
   log.debug(`[${target}] flutter mock ready`);
   return mock;
 }

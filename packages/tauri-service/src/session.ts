@@ -9,12 +9,13 @@ import {
   failStartup,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
 import TauriLaunchService from './launcher.js';
 import TauriWorkerService from './service.js';
-import { hideSecrets, mergeServiceOptions } from './serviceConfig.js';
+import { hideSecrets } from './serviceConfig.js';
 import type { TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'service');
@@ -100,7 +101,13 @@ export async function init(
   log.debug('Initializing Tauri service in standalone mode...');
 
   const capabilities = copyCapabilities(callerCapabilities);
-  const serviceOptions = mergeServiceOptions(globalOptions ?? {}, capabilities['wdio:tauriServiceOptions']);
+  const serviceOptions = standaloneServiceOptions<TauriServiceGlobalOptions>({
+    capabilities,
+    capabilityKey: 'wdio:tauriServiceOptions',
+    globalOptions,
+    apiName: 'tauri',
+    log,
+  });
   if (serviceOptions.captureBackendLogs || serviceOptions.captureFrontendLogs) {
     if (serviceOptions.mode === 'browser') {
       log.warn('Log capture is unavailable in browser mode: there is no Tauri app process to capture logs from');
@@ -114,7 +121,7 @@ export async function init(
   }
 
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-  const launcher = new TauriLaunchService(globalOptions || {}, capabilities, testRunnerOpts);
+  const launcher = new TauriLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
   let browser: WebdriverIO.Browser | undefined;
   try {
@@ -129,7 +136,7 @@ export async function init(
       ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(globalOptions) }
       : await driverRemoteOptions(capabilities, globalOptions);
 
-    const service = new TauriWorkerService(globalOptions ?? {}, capabilities);
+    const service = new TauriWorkerService(serviceOptions, capabilities);
 
     browser = await remote(remoteOptions);
 

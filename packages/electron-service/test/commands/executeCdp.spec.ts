@@ -350,6 +350,48 @@ describe('execute Command', () => {
     expect(updateA).toHaveBeenCalledOnce();
     expect(updateOther).not.toHaveBeenCalled();
   });
+
+  it('should update every mock, then throw an error listing each failed read', async () => {
+    const errorA = new Error('Native read failed for mock "electron.app.getName": boom');
+    const errorB = new Error('Native read failed for mock "electron.app.getPath": bang');
+    vi.mocked(mockStore.getMocks).mockReturnValue([
+      ['electron.app.getName', { update: vi.fn().mockRejectedValue(errorA) } as unknown as ElectronFunctionMock],
+      ['electron.app.getPath', { update: vi.fn().mockRejectedValue(errorB) } as unknown as ElectronFunctionMock],
+    ]);
+
+    try {
+      await expect(execute(globalThis.browser, client, () => 1)).rejects.toMatchObject({
+        message: `Mock updates failed: ${errorA.message}; ${errorB.message}`,
+        errors: [errorA, errorB],
+      });
+    } finally {
+      vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
+    }
+  });
+
+  it("should throw the script's error, not a mock update's, when both fail", async () => {
+    const failingUpdate = vi.fn().mockRejectedValue(new Error('Native read failed for mock "electron.app.getName"'));
+    const healthyUpdate = vi.fn();
+    vi.mocked(mockStore.getMocks).mockReturnValue([
+      ['electron.app.getName', { update: failingUpdate } as unknown as ElectronFunctionMock],
+      ['electron.app.getPath', { update: healthyUpdate } as unknown as ElectronFunctionMock],
+    ]);
+    vi.mocked(client.send).mockResolvedValueOnce({
+      result: {},
+      exceptionDetails: { text: 'Uncaught', exception: { description: 'TypeError: x is undefined' } },
+    } as never);
+
+    try {
+      await expect(execute(globalThis.browser, client, () => 1)).rejects.toMatchObject({
+        message: 'TypeError: x is undefined',
+      });
+    } finally {
+      vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
+    }
+
+    expect(failingUpdate).toHaveBeenCalledOnce();
+    expect(healthyUpdate).toHaveBeenCalledOnce();
+  });
 });
 
 describe('parsed function cache', () => {

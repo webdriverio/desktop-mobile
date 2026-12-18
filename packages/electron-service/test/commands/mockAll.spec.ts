@@ -48,6 +48,17 @@ describe('mockAll Command', () => {
     expect(root.electron.execute).not.toHaveBeenCalled();
   });
 
+  it('should throw on the multiremote root, naming the per-instance call', async () => {
+    const { root } = createFakeMultiremote();
+
+    await expect(mockAll.call({ browser: root }, 'dialog')).rejects.toMatchObject({
+      message:
+        "browser.electron.mockAll() can't be called on the multiremote root. " +
+        "Call it on each instance instead: browser.getInstance('<name>').electron.mockAll('dialog')",
+    });
+    expect(root.electron.execute).not.toHaveBeenCalled();
+  });
+
   it('should return mock functions for all API methods', async () => {
     const mockedDialog = await callMockAll('dialog');
     expect(mockedDialog).toStrictEqual({

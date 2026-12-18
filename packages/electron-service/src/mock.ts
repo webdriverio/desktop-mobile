@@ -1,8 +1,8 @@
 import { fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectronApiFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
-import { createLogger, runThenSync } from '@wdio/native-utils';
-import { buildMockMethods, type MockApplyData, type MockReadAccessor } from './mockFactory.js';
+import { createLogger, errorMessage, runThenSync } from '@wdio/native-utils';
+import { buildMockMethods, type MockApplyData, type MockReadAccessor, setMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
@@ -102,11 +102,10 @@ export async function createMock(
   const accessor = { kind: 'api', apiName, funcName } satisfies MockReadAccessor;
   const applyCalls = (data: MockApplyData) => applyAppCalls(outerMock, outerWithImplementation, data);
 
-  mock.__accessor = accessor;
-  mock.__applyCalls = applyCalls;
+  setMockSyncHooks(mock, { accessor, applyCalls });
 
   mock.update = async () => {
-    await updateNativeMock(browserToUse, accessor, applyCalls);
+    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
     return mock;
   };
 
@@ -140,8 +139,7 @@ export async function createMock(
   wrapperMock.update = mock.update.bind(mock);
 
   wrapperMock.__isElectronMock = true;
-  wrapperMock.__accessor = mock.__accessor;
-  wrapperMock.__applyCalls = mock.__applyCalls.bind(mock);
+  setMockSyncHooks(wrapperMock, { accessor, applyCalls });
 
   return wrapperMock;
 }
@@ -189,11 +187,20 @@ export async function createElectronBrowserModeMock(
     }
   };
 
-  mock.__accessor = { kind: 'browser', channel } satisfies MockReadAccessor;
-  mock.__applyCalls = applyCalls;
+  setMockSyncHooks(mock, { accessor: { kind: 'browser', channel }, applyCalls });
 
   mock.update = async () => {
-    const raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
+    let raw: unknown;
+    try {
+      raw = await runInterceptorScript<unknown>(browser, browserInterceptor.buildCallDataReadScript(channel));
+      if (!raw || typeof raw !== 'object') {
+        throw new Error('the page returned no call data');
+      }
+    } catch (error) {
+      throw new Error(`Browser-mode read failed for mock "${mock.getMockName()}": ${errorMessage(error)}`, {
+        cause: error,
+      });
+    }
     const syncData = browserInterceptor.parseCallData(raw);
     applyCalls(syncData);
     return mock;
