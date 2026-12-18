@@ -12,8 +12,7 @@ RUN mkdir -p /etc/xbps.d && \
         /etc/xbps.d/*-repository-*.conf && \
     echo 'bestmatching=true' >/etc/xbps.d/bestmatching.conf
 
-# Install basic requirements, after upgrading the image's packages so new ones install against current libraries.
-# The xcb crate's build script needs python3.
+# Install basic requirements, after upgrading the image's packages so new ones install against current libraries
 RUN xbps-install -Syu xbps && \
     xbps-install -uy && \
     xbps-install -y \
