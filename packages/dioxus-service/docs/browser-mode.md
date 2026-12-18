@@ -167,7 +167,7 @@ The Dioxus service has no `browser.dioxus.emitEvent()` in either mode, because D
 
 ### Calling `mock()` Again Resets the Mock
 
-Calling `browser.dioxus.mock(command)` again for a command returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. Set the implementation in `beforeEach`, not `beforeAll`.
+Calling `browser.dioxus.mock(command)` again resets the existing mock for `command` with `mockReset()`, clearing its calls and its implementation, and returns it. Set the implementation in `beforeEach`, not `beforeAll`.
 
 ```ts
 describe('File panel', () => {

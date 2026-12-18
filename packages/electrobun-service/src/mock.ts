@@ -86,7 +86,7 @@ function valueLiteral(value: unknown, target: string): string {
  * Create (and register) a mock over `window.<target>` in the active webview.
  * Injects the inner recorder up front, wires the outer mock's lifecycle to the
  * bridge, stores it in `store`, and returns it. If `target` is already mocked,
- * re-installs the recorder and returns that mock, reset.
+ * re-installs the recorder, resets the existing mock and returns it.
  */
 export async function createMock(
   target: string,

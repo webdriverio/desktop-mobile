@@ -163,7 +163,7 @@ Recorded calls now preserve `undefined` arguments, including nested ones, instea
 
 #### Calling `mock()` again returns the same mock
 
-`browser.dioxus.mock(command)` on a command that's already mocked now returns that mock, reset, where it made a new one. A handle from an earlier `mock()` call stays the live mock, so `clearMocks`, `resetMocks` and `restoreMocks` keep reaching it.
+`browser.dioxus.mock(command)` on a command that's already mocked now resets the existing mock and returns it, where it made a new one. A handle from an earlier `mock()` call stays the live mock, so `clearMocks`, `resetMocks` and `restoreMocks` keep reaching it.
 
 #### `withImplementation()`
 
