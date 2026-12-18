@@ -262,6 +262,7 @@ Apps with their own `with_on_window` callback need a change to enable it: see [A
 
 ### Browser mode
 
+- `browser.dioxus.execute()` now throws, where it ran the script against the page's mocked commands. Use `browser.execute()` for frontend code, or `browser.dioxus.mock()` to stub a command. `switchWindow()` and `listWindows()` throw too.
 - Each capability now opens its own `devServerUrl` instead of the first capability's. If you relied on sharing the first URL, remove the per-capability overrides and set the shared URL at service level.
 - Capabilities must all use the same `mode`; mixing `'native'` and `'browser'` stops the run. Set `mode` consistently.
 - `devServer` is a service-level option only. Move it out of `wdio:dioxusServiceOptions`. A standalone session still takes it in `startWdioSession()`'s second argument. A command or object `devServer` also needs `devServerUrl` at service level.
