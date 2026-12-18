@@ -17,6 +17,7 @@ vi.mock('../src/mockStore.js', () => ({
   default: {
     deleteMock: vi.fn(),
     getMock: vi.fn(),
+    getMocks: vi.fn(() => []),
     setMock: vi.fn(),
   },
 }));
@@ -39,6 +40,7 @@ function makeBrowser(): WebdriverIO.Browser {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(mockStore.getMocks).mockReturnValue([]);
   clearWindowState();
   mockExecute.mockResolvedValue(undefined);
 });
@@ -298,6 +300,61 @@ describe('createMock', () => {
       await mock.mockRestore();
 
       expect(mockStore.deleteMock).toHaveBeenCalledWith(browser, 'tauri.my_cmd');
+    });
+
+    it('should retry a failed unregistration in native mode, then stop once it succeeds', async () => {
+      const browser = makeBrowser();
+      const mock = await createMock('my_cmd', browser);
+      mockExecute.mockClear();
+      mockExecute.mockRejectedValueOnce(new Error('window busy')).mockResolvedValueOnce(undefined);
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'window busy' });
+      await mock.mockRestore();
+      await mock.mockRestore();
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+    });
+
+    it('should leave a newer native mock alone on repeat or post-failure retry', async () => {
+      const browser = makeBrowser();
+      const old = await createMock('my_cmd', browser);
+      mockExecute.mockRejectedValueOnce(new Error('window busy'));
+      await expect(old.mockRestore()).rejects.toMatchObject({ message: 'window busy' });
+      const newer = await createMock('my_cmd', browser);
+      vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.my_cmd', newer]]);
+      mockExecute.mockClear();
+      vi.mocked(mockStore.deleteMock).mockClear();
+
+      await old.mockRestore();
+
+      expect(mockExecute).not.toHaveBeenCalled();
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
+    });
+
+    it('should guard browser-mode mockRestore against repeat calls and newer mocks', async () => {
+      const execute = vi.fn().mockResolvedValue(undefined);
+      const browser = { isMultiremote: false, __wdioBrowserMode__: true, execute } as unknown as WebdriverIO.Browser;
+      const old = await createMock('my_cmd', browser);
+      execute.mockClear();
+      execute.mockRejectedValueOnce(new Error('page closed')).mockResolvedValueOnce(undefined);
+
+      await expect(old.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      await old.mockRestore();
+      await old.mockRestore();
+      expect(execute).toHaveBeenCalledTimes(2);
+
+      const second = await createMock('my_cmd', browser);
+      execute.mockRejectedValueOnce(new Error('page closed'));
+      await expect(second.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      const newer = await createMock('my_cmd', browser);
+      vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.my_cmd', newer]]);
+      execute.mockClear();
+      vi.mocked(mockStore.deleteMock).mockClear();
+
+      await second.mockRestore();
+
+      expect(execute).not.toHaveBeenCalled();
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
     });
   });
 

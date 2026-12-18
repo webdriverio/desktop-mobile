@@ -128,6 +128,44 @@ describe('createMock', () => {
     expect(mockStore.getMocks(browser)).toHaveLength(0);
   });
 
+  it('should retry a failed unregistration, then stop once it succeeds', async () => {
+    const browser = makeBrowser();
+    const m = await createMock('greet', browser);
+    vi.mocked(browser.execute)
+      .mockClear()
+      .mockRejectedValueOnce(new Error('page closed'))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(m.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+    await m.mockRestore();
+    await m.mockRestore();
+
+    expect(browser.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('should leave a newer mock of the command alone on repeat or post-failure retry', async () => {
+    const browser = makeBrowser();
+    const old = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockRejectedValueOnce(new Error('page closed'));
+    await expect(old.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+    const newer = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockClear();
+
+    await old.mockRestore();
+
+    expect(browser.execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', newer]]);
+
+    await newer.mockRestore();
+    const newest = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockClear();
+
+    await newer.mockRestore();
+
+    expect(browser.execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', newest]]);
+  });
+
   it('should keep the outer calls and the name when the reset call fails', async () => {
     const browser = makeBrowser();
     const m = await createMock('greet', browser);

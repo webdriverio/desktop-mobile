@@ -278,14 +278,23 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
+  const storeKey = `tauri.${command}`;
+  let ownsCommand = true;
+  const isReplaced = () =>
+    mockStore.getMocks(browserToUse).some(([key, stored]) => key === storeKey && stored !== wrapperMock);
   mock.mockRestore = async () => {
+    // Commands are registered by name, so only the mock that owns the command may unregister it.
+    if (!ownsCommand || isReplaced()) {
+      return mock;
+    }
     try {
       await executeUnlessWindowClosed<void>(interceptor.buildUnregistrationScript(command));
+      ownsCommand = false;
     } finally {
       outerMockClear();
       // Once its window has closed, this mock is out of the store, and another mock may have taken its place.
-      if (!windowClosed) {
-        mockStore.deleteMock(browserToUse, `tauri.${command}`);
+      if (!windowClosed && !isReplaced()) {
+        mockStore.deleteMock(browserToUse, storeKey);
       }
     }
     return mock;
@@ -445,12 +454,22 @@ async function createBrowserModeMock(command: string, browser: WebdriverIO.Brows
     return mock;
   };
 
+  const storeKey = `tauri.${command}`;
+  let ownsCommand = true;
+  const isReplaced = () => mockStore.getMocks(browser).some(([key, stored]) => key === storeKey && stored !== mock);
   mock.mockRestore = async () => {
+    // Commands are registered by name, so only the mock that owns the command may unregister it.
+    if (!ownsCommand || isReplaced()) {
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browser, interceptor.buildUnregistrationScript(command));
+      ownsCommand = false;
     } finally {
       outerMockClear();
-      mockStore.deleteMock(browser, `tauri.${command}`);
+      if (!isReplaced()) {
+        mockStore.deleteMock(browser, storeKey);
+      }
     }
     return mock;
   };
