@@ -2,8 +2,8 @@ name: Release
 
 # Three release paths funnel through this workflow so npm OIDC trusted publishing sees
 # a single workflow_ref:
-#   1. Standing-PR publish — standing-pr.yml detects the standing PR merge, or release:retry
-#      added to the merged PR, and dispatches this workflow with standing_pr_number.
+#   1. Standing-PR publish — standing-pr.yml dispatches this workflow with standing_pr_number
+#      when the standing PR merges, or when release:retry is added to it afterwards.
 #   2. Immediate release — under ci.releaseStrategy: standing-pr the gate only fires for
 #      merges labelled release:immediate (CI-gated via workflow_run, as before).
 #   3. Manual scoped release — workflow_dispatch with scope/bump inputs.
@@ -62,7 +62,7 @@ on:
         type: boolean
         default: false
       standing_pr_number:
-        description: "PR number of a merged standing release PR. When set, runs the manifest-driven publish path and ignores scope/bump. Set by standing-pr.yml on a merge or a release:retry label; set it by hand only to retry a failed publish."
+        description: "PR number of a merged standing release PR. When set, runs the manifest-driven publish path and ignores scope/bump. Set by standing-pr.yml; set it by hand only to retry a failed publish."
         required: false
         type: string
         default: ""

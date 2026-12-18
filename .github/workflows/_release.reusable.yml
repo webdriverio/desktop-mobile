@@ -67,8 +67,7 @@ jobs:
       pull-requests: write
 
     steps:
-      # The standing-PR publish refuses any HEAD but the PR's merge commit, and the target branch can have
-      # moved on since, e.g. by the time a release:retry runs.
+      # standing-pr publish only runs from the PR's merge commit, and the target branch may have moved past it.
       - name: Resolve standing PR merge commit
         id: merge
         if: ${{ inputs.standing_pr_number != '' }}
@@ -256,7 +255,8 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config --global --add safe.directory "${{ github.workspace }}"
           git config --local gc.auto 0
-          # Ensure we're on a branch with proper remote tracking. The standing-PR publish stays on its merge commit.
+          # Ensure we're on a branch with proper remote tracking, except the standing-PR publish, which must
+          # stay on its merge commit.
           if [ -z "$STANDING_PR" ] && ! git symbolic-ref HEAD > /dev/null 2>&1; then
             echo "Currently in detached HEAD, checking out branch..."
             git checkout -B ${{ inputs.target_branch || 'main' }} origin/${{ inputs.target_branch || 'main' }} 2>/dev/null || git checkout ${{ inputs.target_branch || 'main' }}
@@ -317,7 +317,7 @@ jobs:
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
 
       - name: Remove release:retry label
-        # Each application of the label is one retry; re-apply it to retry again.
+        # So each application of the label is one retry.
         if: ${{ always() && inputs.standing_pr_number != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -331,12 +331,9 @@ jobs:
             echo "Removed release:retry from PR #$PR"
           fi
 
-      # Reconcile the standing PR against the just-released HEAD (closes it if nothing's left, else
-      # rebuilds the release branch) and refresh feeder-PR previews — replaces the former
-      # reconcile-after-* jobs. The push reuses the checkout's SSH deploy key so the standing PR's CI
-      # re-runs; a GITHUB_TOKEN push wouldn't trigger it. After a standing-PR publish (a merge's or a
-      # retry's) this rebuilds the standing PR now the tags exist, from the target branch's tip rather
-      # than the merge commit the publish ran on.
+      # Reconciles the standing PR with the new tags (closes it if nothing's left, else rebuilds the release
+      # branch) and refreshes feeder-PR previews. The SSH deploy key push re-runs the standing PR's CI; a
+      # GITHUB_TOKEN push wouldn't. A standing-PR publish ran on the merge commit, so move to the branch tip first.
       - name: Refresh standing PR after release
         if: ${{ !inputs.dry_run }}
         run: |

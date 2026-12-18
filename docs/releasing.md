@@ -14,7 +14,7 @@ Releases are automated via GitHub Actions using a **standing release PR** (Relea
 
 **Preview:** The `release-preview.yml` workflow comments on PRs showing what their merge would queue.
 
-**Retrying a failed publish:** if the publish fails partway, for example when crates.io rate-limits a run of crate uploads, add `release:retry` to the **merged** standing PR. The publish runs again from the PR's merge commit and only publishes the packages that didn't land, then the label is removed, so add it again to retry again. Don't delete tags that the failed run pushed. Without the label, run the Release workflow on `main` with `standing_pr_number` set to the PR's number.
+**Retrying a failed publish:** if a publish fails partway, for example when crates.io rate-limits the crate uploads, add `release:retry` to the merged standing PR. The retry publishes only the packages that didn't land, then removes the label; add it again for another try. Keep any tags the failed run pushed. To retry without the label, run the Release workflow on `main` with `standing_pr_number` set to the PR's number.
 
 ## Immediate Release (bypass the standing PR)
 

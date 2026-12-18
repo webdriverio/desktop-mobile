@@ -3,8 +3,8 @@ name: Standing Release PR
 # Maintains the standing release PR (ci.releaseStrategy: standing-pr). On every push
 # to main, either the push is the merge of the standing PR itself — in which case the
 # publish is dispatched to release.yml — or it's a regular merge whose changes get
-# accumulated into the standing PR. Adding release:retry to the merged standing PR dispatches
-# its publish again, for a publish that failed partway.
+# accumulated into the standing PR. Adding release:retry to a merged standing PR re-runs its
+# failed publish.
 #
 # The release:immediate bypass path does NOT live here: it's handled by release.yml's
 # CI-gated gate job (workflow_run after CI), so immediate releases only publish from
@@ -18,7 +18,6 @@ on:
     # Maintainer changes to the standing PR's selection (`edited`) or release labels (`labeled`,
     # `unlabeled`) apply straight away, so a merge before the next push to main can't ship a stale
     # selection. There's no `closed` trigger because merging pushes to main, and that push starts the publish.
-    # `labeled` also carries release:retry on a merged standing PR, which re-runs its publish.
     types: [ edited, labeled, unlabeled ]
     branches: [ main ]
   workflow_dispatch: {}
@@ -26,9 +25,9 @@ on:
 # `release/next` mirrors ci.standingPr.branch: workflow expressions can't read the config.
 concurrency:
   # Maintainer edits and label changes on the standing PR share a per-PR group that cancels in-progress
-  # runs, so a flurry of them collapses into one rebuild. Every other PR event (bot events, other PRs, and
-  # a merged standing PR, whose release:retry must not be cancelled by a later label) gets a throwaway
-  # group, so it can't displace a pending push update. Push and dispatch runs never cancel each other.
+  # runs, so a flurry of them collapses into one rebuild. Every other PR event gets a throwaway group, so
+  # it can't displace a pending push update. On a merged standing PR, that also stops a later label change
+  # cancelling a release:retry. Push and dispatch runs never cancel each other.
   group: >-
     ${{ github.event_name != 'pull_request' && 'standing-release-pr'
     || (github.event.pull_request.head.ref == 'release/next' && github.event.pull_request.state == 'open'
@@ -179,9 +178,8 @@ jobs:
           echo "Dispatched release.yml with standing_pr_number=$PR_NUMBER"
           echo "Watch publish progress: https://github.com/$REPO/actions/workflows/release.yml"
 
-  # releasekit's retry path for a standing-PR publish that failed partway: re-running the manifest-driven
-  # publish only publishes what didn't land. The label is hardcoded (workflow `if` can't read
-  # ci.labels.retry); _release.reusable.yml removes it, so each application is one retry.
+  # The label is hardcoded (workflow `if` can't read ci.labels.retry); _release.reusable.yml removes it
+  # after the run.
   trigger-retry:
     name: Trigger publish retry via release.yml
     if: >-
