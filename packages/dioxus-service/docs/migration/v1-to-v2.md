@@ -137,7 +137,7 @@ Multiremote mocks are now isolated per instance. `clearAllMocks()`, `resetAllMoc
 
 #### Mocks can't be created on the multiremote root
 
-`browser.dioxus.mock()` now throws on the multiremote root. A root mock didn't record the calls each app made, so `expect(mock).not.toHaveBeenCalled()` passed when it shouldn't. Create the mock on each instance instead:
+`browser.dioxus.mock()` now throws on the multiremote root. A root mock didn't record the calls each app made, so `expect(mock).not.toHaveBeenCalled()` passed when it shouldn't have. Create the mock on each instance instead:
 
 ```ts
 for (const name of browser.instances) {

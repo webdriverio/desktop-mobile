@@ -142,7 +142,7 @@ expect(mockReadFile).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `mock()` throws on the multiremote root, as one mock can't hold the calls of several apps. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance.
+**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` throws: create a mock on each instance instead.
 
 **See Also:**
 

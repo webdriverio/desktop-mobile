@@ -7,7 +7,7 @@ import type { ElectronServiceContext } from './forEachMock.js';
 
 const log = createLogger('electron-service', 'mock');
 
-// One mock can't hold the calls of several apps, so mocks are created per instance
+// A root mock gets no calls from the apps, so not.toHaveBeenCalled() would always pass
 export function multiremoteRootError(command: string, args: string): Error {
   return new Error(
     `browser.electron.${command}() can't be called on the multiremote root. ` +

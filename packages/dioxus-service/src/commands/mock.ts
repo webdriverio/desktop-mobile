@@ -31,7 +31,7 @@ export async function mock(
   browserMode = false,
 ): Promise<DioxusMock> {
   const owner = (browserContext ?? browser) as WebdriverIO.Browser;
-  // One mock can't hold the calls of several apps, so mocks are created per instance
+  // A root mock gets no calls from the apps, so not.toHaveBeenCalled() would always pass
   if (isMultiremote(owner)) {
     throw new Error(
       "browser.dioxus.mock() can't be called on the multiremote root. " +
@@ -46,7 +46,7 @@ export async function mock(
     // A navigation empties the page's mocks, so put a missing one back
     await registerIfMissing(owner, command, browserMode);
   } catch (error) {
-    // The page may hold a fresh in-page mock, so reset the test side to match
+    // The script may have registered before failing, so reset the outer mock to match
     try {
       await existing.mockReset();
     } catch (resetError) {

@@ -76,7 +76,7 @@ async function registerAgainAndReset(
       await registerNativeMockAgain(existing);
     }
   } catch (error) {
-    // The page may hold a fresh in-page mock, so reset the test side to match
+    // The script may have registered before failing, so reset the outer mock to match
     try {
       await existing.mockReset();
     } catch (resetError) {
@@ -88,7 +88,7 @@ async function registerAgainAndReset(
 }
 
 export async function mock(this: TauriServiceContext | undefined, command: string): Promise<TauriMock> {
-  // One mock can't hold the calls of several apps, so mocks are created per instance
+  // A root mock gets no calls from the apps, so not.toHaveBeenCalled() would always pass
   if (this?.browser && isMultiremote(this.browser)) {
     throw new Error(
       "browser.tauri.mock() can't be called on the multiremote root. " +
@@ -127,7 +127,6 @@ export interface MockTarget {
   resolve: () => WebdriverIO.Browser;
 }
 
-// A multiremote root covers every instance's mocks
 export function getMockTargets(
   browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
   capabilities?: unknown,
