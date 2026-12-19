@@ -7,6 +7,7 @@
 
 export * from './baseLauncher.js';
 export * from './browserMode.js';
+export * from './browserPreload.js';
 export * from './deeplink.js';
 export * from './devServerProcess.js';
 export * from './driverPool.js';

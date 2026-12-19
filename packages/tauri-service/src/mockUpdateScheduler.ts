@@ -1,3 +1,4 @@
+import { snapshotBrowserPreloadOnceVersions, syncBrowserPreloadMockPruneOnce } from '@wdio/native-core';
 import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriExecuteOptions, TauriMock } from '@wdio/native-types';
 import { createLogger, isMultiremote } from '@wdio/native-utils';
@@ -162,6 +163,7 @@ function buildBatchTargets(entries: BatchMockEntry[]): BatchCallDataTarget[] {
 async function runBatchLane(lane: WindowBatchLane): Promise<void> {
   const targets = buildBatchTargets(lane.entries);
   const script = browserInterceptor.buildBatchCallDataReadScript(targets);
+  const onceVersions = lane.kind === 'browser' ? snapshotBrowserPreloadOnceVersions(lane.browser) : undefined;
 
   let raw: unknown;
   if (lane.kind === 'browser') {
@@ -183,6 +185,7 @@ async function runBatchLane(lane: WindowBatchLane): Promise<void> {
 
   const parsed = browserInterceptor.parseBatchCallData(raw);
   const failures: Array<{ mockId: string; error: Error }> = [];
+  const pendingOnceCounts: Record<string, number> = {};
   for (const { mockId, accessor, applyCalls } of lane.entries) {
     const slice = Object.hasOwn(parsed, accessor.command)
       ? parsed[accessor.command]
@@ -192,6 +195,12 @@ async function runBatchLane(lane: WindowBatchLane): Promise<void> {
       continue;
     }
     applyCalls(slice);
+    if (lane.kind === 'browser' && slice.pendingOnceCount !== undefined) {
+      pendingOnceCounts[accessor.command] = slice.pendingOnceCount;
+    }
+  }
+  if (lane.kind === 'browser' && Object.keys(pendingOnceCounts).length > 0) {
+    await syncBrowserPreloadMockPruneOnce(lane.browser, pendingOnceCounts, onceVersions);
   }
   if (failures.length > 0) {
     throw new MockSliceErrors(failures);

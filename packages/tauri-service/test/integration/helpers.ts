@@ -31,6 +31,8 @@ export interface FakeBrowser {
   isBidi: boolean;
   /** Mirrors the BiDi script.addPreloadScript command; resolves with a fake preload id. */
   scriptAddPreloadScript: ReturnType<typeof vi.fn>;
+  /** Mirrors the BiDi script.removePreloadScript command. */
+  scriptRemovePreloadScript: ReturnType<typeof vi.fn>;
   tauri: Record<string, unknown>;
   overrides: Map<string, OverrideFn>;
   /**
@@ -49,6 +51,7 @@ export function createFakeBrowser({ isBidi = false }: { isBidi?: boolean } = {})
     execute: vi.fn().mockResolvedValue(undefined),
     isBidi,
     scriptAddPreloadScript: vi.fn().mockResolvedValue({ script: 'preload-id' }),
+    scriptRemovePreloadScript: vi.fn().mockResolvedValue(undefined),
     overwriteCommand: vi.fn((name: string, fn: OverrideFn, _isElement?: boolean) => {
       overrides.set(name, fn);
       // Mirror webdriverio: overwriting a browser command (e.g. url — read-only in wdio >=9.27,

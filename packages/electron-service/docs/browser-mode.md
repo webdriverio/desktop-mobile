@@ -251,27 +251,28 @@ describe('User panel', () => {
 
 ## Navigation
 
-`browser.url()` re-runs the IPC injection script after each navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `mock(channel)` again, which registers the mock in the page and resets it.
+With WebDriver BiDi — which browser mode's Chrome session uses by default — the service installs both the IPC interceptor and your current mocks as BiDi preload scripts. When you navigate with `browser.url()`, the new page starts with `window.electron.ipcRenderer` patched and every mock you've created and configured already in place before any of the page's scripts run.
 
 ```ts
-it('re-registers a mock after navigation', async () => {
+it('mocks IPC calls made while the next page loads', async () => {
   const mockGetConfig = await browser.electron.mock('get-config');
+  await mockGetConfig.mockResolvedValue({ theme: 'dark' });
 
-  // Navigate to another route
+  // Navigate to another route — BiDi preload replays the interceptor and mocks before app scripts run
   await browser.url('http://localhost:5173/settings');
 
-  // Registers the mock in the page again; it comes back reset
-  await browser.electron.mock('get-config');
-  await mockGetConfig.mockResolvedValue({ theme: 'dark' });
-  await $('button#load-config').click();
   await mockGetConfig.update();
   expect(mockGetConfig).toHaveBeenCalledTimes(1);
 });
 ```
 
+With classic WebDriver (for example when `wdio:enforceWebDriverClassic` is set), `browser.url()` re-runs the IPC injection script after navigation, which empties the page's mocks. Your mock objects stay valid, but do nothing in the page until you call `mock(channel)` again, which registers the mock in the page and resets it.
+
 ### Timing Caveat
 
-The service patches `ipcRenderer` once the page has loaded, after `browser.url()` resolves. Calls your app makes before then, while its modules load or in `DOMContentLoaded` and `load` handlers, go to the real `ipcRenderer` and miss your mocks ([#1172](https://github.com/webdriverio/desktop-mobile/issues/1172)). Make those calls from a user action, or test them in native mode.
+- **After you create mocks (BiDi, default):** mocks are synced into a BiDi preload script whenever you create, configure, reset, or restore them, so `ipcRenderer` calls made while a subsequent page loads (module initialisation, `DOMContentLoaded`, `load`) hit your mocks.
+- **First page load:** the initial `devServerUrl` loads during `before()`, before test code runs and before `browser.electron.mock()` can be called, so calls fired during that first load reach the interceptor with an empty registry and fail as unmocked. Navigate to the route (or reload `devServerUrl`) after configuring your mocks to test startup calls.
+- **Classic WebDriver (`wdio:enforceWebDriverClassic`):** there is no preload script, so the service patches `ipcRenderer` only after `browser.url()` resolves. Calls made while any page loads miss the interceptor; trigger them from a user action or use BiDi / native mode.
 
 ## Limitations
 
