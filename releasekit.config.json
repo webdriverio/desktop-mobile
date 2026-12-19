@@ -181,10 +181,7 @@
         "wdio-dioxus-bridge",
         "wdio-dioxus-embedded-driver",
         "wdio-dioxus-driver",
-        "@wdio/dioxus-bridge",
-        "wdio-dioxus",
-        "@wdio/tauri-plugin",
-        "tauri-plugin-wdio-webdriver"
+        "@wdio/dioxus-bridge"
       ]
     }
   }
