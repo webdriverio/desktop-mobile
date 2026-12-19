@@ -385,8 +385,7 @@ export default class TauriLaunchService {
         const backendPort = mergedOptions.crabnebulaBackendPort ?? 3000;
         // Allocate port to prevent collision with worker backends
         await this.backendPortManager.allocatePortPair(backendPort, backendPort + 1);
-        const { proc } = await startTestRunnerBackend({ port: backendPort, serviceOptions: mergedOptions });
-        await waitTestRunnerBackendReady('127.0.0.1', backendPort, 30000);
+        const proc = await this.startReadyBackend('127.0.0.1', { port: backendPort, serviceOptions: mergedOptions });
 
         this.testRunnerBackend = proc;
         sharedBackendPort = backendPort;
@@ -478,13 +477,12 @@ export default class TauriLaunchService {
             const backendPort = backendPorts[i];
             log.debug(`Starting CrabNebula test-runner-backend for ${instanceId} on port ${backendPort}`);
 
-            const { proc } = await startTestRunnerBackend({
+            const proc = await this.startReadyBackend(hostname, {
               port: backendPort,
               serviceOptions: instanceOptions,
               env: instanceEnv,
               instanceId,
             });
-            await waitTestRunnerBackendReady(hostname, backendPort, 30000);
 
             this.workerBackends.set(instanceId, { proc, port: backendPort });
             env = backendDriverEnv(instanceEnv, backendPort);
@@ -846,13 +844,12 @@ export default class TauriLaunchService {
           const backendPort = await this.backendPortManager.allocatePort();
           log.debug(`Spawning test-runner-backend for worker ${cid} on port ${backendPort}`);
 
-          const { proc } = await startTestRunnerBackend({
+          const proc = await this.startReadyBackend('127.0.0.1', {
             port: backendPort,
             serviceOptions: workerOptions,
             env: workerEnv,
             instanceId: cid,
           });
-          await waitTestRunnerBackendReady('127.0.0.1', backendPort, 30000);
           this.workerBackends.set(cid, { proc, port: backendPort });
           driverEnv = backendDriverEnv(workerEnv, backendPort);
           log.debug(`Worker ${cid} backend ready on port ${backendPort}`);
@@ -1071,13 +1068,12 @@ export default class TauriLaunchService {
     // Restart backends and drivers with the same ports
     for (const config of configs) {
       log.debug(`Restarting backend for ${config.instanceId} on port ${config.backendPort}`);
-      const { proc } = await startTestRunnerBackend({
+      const proc = await this.startReadyBackend(hostname, {
         port: config.backendPort,
         serviceOptions: config.options,
         env: config.backendEnv,
         instanceId: config.instanceId,
       });
-      await waitTestRunnerBackendReady(hostname, config.backendPort, 30000);
 
       // Store in the same location it was originally stored
       if (configs.length === 1 && config.instanceId === 'tauri-driver') {
@@ -1099,6 +1095,22 @@ export default class TauriLaunchService {
     }
 
     log.info('CrabNebula infrastructure cycled successfully');
+  }
+
+  private async startReadyBackend(
+    hostname: string,
+    options: Parameters<typeof startTestRunnerBackend>[0],
+  ): Promise<ChildProcess> {
+    const { proc } = await startTestRunnerBackend(options);
+    try {
+      await waitTestRunnerBackendReady(hostname, options.port, 30000);
+    } catch (error) {
+      await stopTestRunnerBackend(proc).catch((stopError: unknown) => {
+        log.warn(`Failed to stop unready CrabNebula backend on port ${options.port}: ${errorMessage(stopError)}`);
+      });
+      throw error;
+    }
+    return proc;
   }
 
   /**

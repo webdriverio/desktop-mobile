@@ -147,8 +147,25 @@ export class DriverProcess {
         if (!settled) {
           settled = true;
           this.cleanupTimeout();
-          this.cleanup();
-          reject(err);
+          const finalize = () => {
+            this.cleanup();
+            reject(err);
+          };
+          if (this.isRunning() && this._proc?.pid !== undefined) {
+            const proc = this._proc;
+            void this.terminateProcess(driverName, (signal) => {
+              if (process.platform === 'win32') {
+                killWindowsProcessTree(proc);
+                if (signal === 'SIGKILL' && !this.viaShell) {
+                  proc.kill('SIGKILL');
+                }
+              } else {
+                proc.kill(signal);
+              }
+            }).finally(finalize);
+            return;
+          }
+          finalize();
         }
       };
 
@@ -240,7 +257,16 @@ export class DriverProcess {
           safeReject(new Error(`${driverName} [${identifier}] failed to start: ${err.message}`));
         });
 
-        this.pollForReadiness(driverName, identifier, port, nativePort, options.dataDir, safeResolve, safeReject);
+        this.pollForReadiness(
+          driverName,
+          identifier,
+          port,
+          nativePort,
+          options.dataDir,
+          () => settled,
+          safeResolve,
+          safeReject,
+        );
       } catch (error) {
         safeReject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -253,6 +279,7 @@ export class DriverProcess {
     port: number,
     nativePort: number,
     dataDir: string | undefined,
+    isSettled: () => boolean,
     resolve: (info: DriverProcessInfo) => void,
     reject: (err: Error) => void,
   ): Promise<void> {
@@ -261,6 +288,9 @@ export class DriverProcess {
     const pollInterval = 100;
 
     const poll = async () => {
+      if (isSettled()) {
+        return;
+      }
       // Snapshot this._proc into a local so the narrowing survives awaits and
       // the resolve() call below doesn't need a non-null assertion. The next
       // poll() invocation re-reads this._proc fresh, so a between-tick
@@ -280,6 +310,9 @@ export class DriverProcess {
       }
 
       const isPortOpen = await this.isPortOpen(port, 500);
+      if (isSettled()) {
+        return;
+      }
 
       if (isPortOpen) {
         try {
@@ -297,7 +330,9 @@ export class DriverProcess {
         }
       }
 
-      this.pollTimer = setTimeout(poll, pollInterval);
+      if (!isSettled()) {
+        this.pollTimer = setTimeout(poll, pollInterval);
+      }
     };
 
     poll();
@@ -369,9 +404,7 @@ export class DriverProcess {
     }
 
     log.debug(`Stopping ${driverName}...`);
-    this.kill('SIGTERM');
-
-    await this.waitForExit(driverName);
+    await this.terminateProcess(driverName);
     this.cleanup();
 
     // Additional delay to ensure the port is fully released.
@@ -404,38 +437,78 @@ export class DriverProcess {
     }
   }
 
-  private async waitForExit(driverName: string): Promise<void> {
+  private terminateProcess(
+    driverName: string,
+    sendSignal: (signal: NodeJS.Signals) => void = (signal) => this.kill(signal),
+  ): Promise<void> {
+    const proc = this._proc;
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
+      return Promise.resolve();
+    }
+
     const stopTimeout = process.env.CI ? 10000 : 5000;
 
     return new Promise<void>((resolve) => {
+      let done = false;
       let shutdownTimeout: ReturnType<typeof setTimeout> | null = null;
       let killTimeout: ReturnType<typeof setTimeout> | null = null;
 
-      const cleanup = () => {
+      const finish = () => {
+        if (done) {
+          return;
+        }
+        done = true;
         if (shutdownTimeout) {
           clearTimeout(shutdownTimeout);
+          shutdownTimeout = null;
         }
         if (killTimeout) {
           clearTimeout(killTimeout);
+          killTimeout = null;
         }
-      };
-
-      const onExit = () => {
-        cleanup();
-        log.debug(`${driverName} process exited`);
+        proc.removeListener('exit', onExit);
         resolve();
       };
 
-      this._proc?.once('exit', onExit);
+      const onExit = () => {
+        log.debug(`${driverName} process exited`);
+        finish();
+      };
+
+      // Attach before signalling so a synchronous exit is not missed.
+      proc.once('exit', onExit);
+
+      try {
+        sendSignal('SIGTERM');
+      } catch {
+        // Process already exited between the liveness check and kill.
+        finish();
+        return;
+      }
+
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        onExit();
+        return;
+      }
 
       shutdownTimeout = setTimeout(() => {
         log.warn(`${driverName} did not stop gracefully after ${stopTimeout}ms, forcing kill`);
-        this.kill('SIGKILL');
+        try {
+          sendSignal('SIGKILL');
+        } catch {
+          // Process already exited before force-kill.
+          finish();
+          return;
+        }
+
+        if (proc.exitCode !== null || proc.signalCode !== null) {
+          onExit();
+          return;
+        }
 
         killTimeout = setTimeout(() => {
           log.warn(`${driverName} force kill timeout, giving up`);
-          cleanup();
-          resolve();
+          finish();
         }, 5000);
       }, stopTimeout);
     });
