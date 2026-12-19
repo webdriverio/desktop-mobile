@@ -1,48 +1,28 @@
 {
   "packages/dioxus-bridge": {
     "name": "@wdio/dioxus-bridge",
-    "version": "2.0.0-next.2",
-    "at": "acb583edce45bd47dc01cbfa36160215847d5502",
-    "lastStable": {
-      "version": "1.1.0",
-      "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
-    }
+    "version": "2.0.0",
+    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
   },
   "packages/dioxus-driver": {
     "name": "wdio-dioxus-driver",
-    "version": "1.1.1-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
-    "lastStable": {
-      "version": "1.1.0",
-      "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
-    }
+    "version": "1.1.1",
+    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
   },
   "packages/dioxus-embedded-driver": {
     "name": "wdio-dioxus-embedded-driver",
-    "version": "2.0.0-next.2",
-    "at": "acb583edce45bd47dc01cbfa36160215847d5502",
-    "lastStable": {
-      "version": "1.1.0",
-      "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
-    }
+    "version": "2.0.0",
+    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
   },
   "packages/dioxus-service": {
     "name": "@wdio/dioxus-service",
-    "version": "2.0.0-next.5",
-    "at": "d7270552e61e3d246f70c661eed5553ae6060643",
-    "lastStable": {
-      "version": "1.1.0",
-      "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
-    }
+    "version": "2.0.0",
+    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
   },
   "packages/dioxus-wdio": {
     "name": "wdio-dioxus",
-    "version": "2.0.0-next.1",
-    "at": "0ee8b613b053234a6d3d5478bf45aa4aa9d4f58a",
-    "lastStable": {
-      "version": "1.1.0",
-      "at": "0666d533119e009a54a69593f1ef78fdf4b65685"
-    }
+    "version": "2.0.0",
+    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
   },
   "packages/electrobun-service": {
     "name": "@wdio/electrobun-service",
