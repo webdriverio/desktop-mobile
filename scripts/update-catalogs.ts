@@ -150,7 +150,15 @@ interface Packument {
   'dist-tags'?: Record<string, string>;
   time?: Record<string, string>;
   versions?: string[];
+  repository?: { url?: string } | string;
 }
+
+// Only packages from the webdriverio monorepo are released in lockstep. Others under @wdio/, such as the visual
+// service, version independently and can collide with a webdriverio version by coincidence.
+const isWdioMonorepoPackage = (packument: Packument) => {
+  const url = typeof packument.repository === 'string' ? packument.repository : packument.repository?.url;
+  return url !== undefined && /github\.com[/:]webdriverio\/webdriverio(\.git)?$/.test(url);
+};
 
 // A package's upcoming release is the newer of its `next` and `latest` tags, as WebdriverIO's `next` stays on its last
 // prerelease after a stable release. This takes the newest version up to that one that's old enough for pnpm's
@@ -208,7 +216,15 @@ async function getLatestVersions(
 
     try {
       if (catalog === 'next' && !isNonSemverTag(cleanVersion)) {
-        const { stdout } = await execFileAsync('pnpm', ['view', name, 'dist-tags', 'time', 'versions', '--json']);
+        const { stdout } = await execFileAsync('pnpm', [
+          'view',
+          name,
+          'dist-tags',
+          'time',
+          'versions',
+          'repository',
+          '--json',
+        ]);
         const packument: Packument = JSON.parse(stdout);
         packuments.set(name, packument);
         const target = pickNextCatalogVersion(packument, cleanVersion, now, minimumReleaseAgeMinutes);
@@ -286,10 +302,12 @@ export function followWebdriverio(
     return undefined;
   }
   const group = packageInfos.filter((pkg) => {
-    const versions = packuments.get(pkg.name)?.versions;
+    const packument = packuments.get(pkg.name);
     return (
       isWdioPackage(pkg.name) &&
-      (versions === undefined ? pkg.currentVersion === wdio.currentVersion : versions.includes(wdio.currentVersion))
+      (packument?.versions === undefined
+        ? pkg.currentVersion === wdio.currentVersion
+        : isWdioMonorepoPackage(packument) && packument.versions.includes(wdio.currentVersion))
     );
   });
   const target = wdio.latestVersion === 'unknown' ? wdio.currentVersion : wdio.latestVersion;

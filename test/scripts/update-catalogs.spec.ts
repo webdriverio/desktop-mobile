@@ -52,7 +52,11 @@ describe('followWebdriverio', () => {
     isUpToDate: currentVersion === latestVersion,
     updateType: getUpdateType(currentVersion, latestVersion),
   });
-  const published = (time: Record<string, string>) => ({ time, versions: Object.keys(time) });
+  const published = (time: Record<string, string>) => ({
+    time,
+    versions: Object.keys(time),
+    repository: { url: 'git+https://github.com/webdriverio/webdriverio.git' },
+  });
 
   it("should move the packages that published webdriverio's version to webdriverio's pick", () => {
     const infos = [
@@ -70,6 +74,32 @@ describe('followWebdriverio', () => {
     expect(infos.map((pkg) => [pkg.name, pkg.latestVersion])).toEqual([
       ['webdriverio', '10.2.0-alpha.101'],
       ['@wdio/cli', '10.2.0-alpha.101'],
+      ['@wdio/visual-service', '11.1.0'],
+    ]);
+  });
+
+  it("should leave a package from another repository alone even if it published webdriverio's version", () => {
+    const infos = [
+      info('webdriverio', '10.2.0', '10.3.0'),
+      info('@wdio/cli', '10.2.0', '10.2.0'),
+      info('@wdio/visual-service', '11.1.0', '11.1.0'),
+    ];
+    const packuments = new Map([
+      ['webdriverio', published({ '10.2.0': old, '10.3.0': old })],
+      ['@wdio/cli', published({ '10.2.0': old, '10.3.0': old })],
+      [
+        '@wdio/visual-service',
+        {
+          ...published({ '10.2.0': old, '11.1.0': old }),
+          repository: { url: 'https://github.com/webdriverio/visual-testing.git' },
+        },
+      ],
+    ]);
+
+    expect(followWebdriverio(infos, packuments, now, day)).toBeUndefined();
+    expect(infos.map((pkg) => [pkg.name, pkg.latestVersion])).toEqual([
+      ['webdriverio', '10.3.0'],
+      ['@wdio/cli', '10.3.0'],
       ['@wdio/visual-service', '11.1.0'],
     ]);
   });
