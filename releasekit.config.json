@@ -86,7 +86,9 @@
     "releaseNotes": {
       "contributors": {
         "list": false,
-        "exclude": ["goosewobbler"]
+        "exclude": [
+          "goosewobbler"
+        ]
       },
       "llm": {
         "provider": "ollama",
@@ -178,7 +180,11 @@
         "@wdio/native-core",
         "wdio-dioxus-bridge",
         "wdio-dioxus-embedded-driver",
-        "wdio-dioxus-driver"
+        "wdio-dioxus-driver",
+        "@wdio/dioxus-bridge",
+        "wdio-dioxus",
+        "@wdio/tauri-plugin",
+        "tauri-plugin-wdio-webdriver"
       ]
     }
   }
