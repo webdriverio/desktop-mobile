@@ -297,8 +297,6 @@ jobs:
       # Manifest-driven publish from a merged standing release PR. Versions and notes come
       # from the manifest comment on the PR, so bump/target/stable don't apply. The mode
       # has no dry-run support — the dispatch in standing-pr.yml always sends dry_run=false.
-      # The CLI rather than the action, as in releasekit's example: with skip-checkout the action refuses the
-      # detached merge commit, and syncing to the branch tip would leave it.
       - name: Run ReleaseKit (standing PR publish)
         id: releasekit-standing
         if: ${{ inputs.standing_pr_number != '' }}
