@@ -5,6 +5,116 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [@wdio/electrobun-service@0.4.0] - 2026-12-19
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electrobun-service@v0.3.1...wdio-electrobun-service@v0.4.0)
+
+### Breaking
+
+- merge standalone service options the same way in every service (PR [#1206](https://github.com/webdriverio/desktop-mobile/pull/1206))
+- **tauri,dioxus,electrobun,react-native,flutter**: match the bulk mock methods' target by whole name or * wildcard (PR [#1229](https://github.com/webdriverio/desktop-mobile/pull/1229) · closes [#1226](https://github.com/webdriverio/desktop-mobile/issues/1226))
+- **tauri,dioxus,electrobun,react-native,flutter**: remove the *MocksPrefix options (PR [#1228](https://github.com/webdriverio/desktop-mobile/pull/1228) · closes [#1205](https://github.com/webdriverio/desktop-mobile/issues/1205))
+- **electrobun**: reset an existing mock when mock(target) is called again (PR [#1225](https://github.com/webdriverio/desktop-mobile/pull/1225) · closes [#1223](https://github.com/webdriverio/desktop-mobile/issues/1223))
+- **electrobun**: gate the Linux console capture on captureFrontendLogs, and drop the options the service ignores (PR [#1167](https://github.com/webdriverio/desktop-mobile/pull/1167))
+- **native-spy,electron,electrobun,react-native**: keep undefined arguments in mock call data (PR [#1044](https://github.com/webdriverio/desktop-mobile/pull/1044) · closes [#1027](https://github.com/webdriverio/desktop-mobile/issues/1027))
+- require WebdriverIO 9.33 or 10.2 as peers (PR [#1015](https://github.com/webdriverio/desktop-mobile/pull/1015))
+- **electrobun**: return a DOM element in a browser.electrobun.execute() result as an element reference (PR [#1048](https://github.com/webdriverio/desktop-mobile/pull/1048))
+- **dioxus,tauri,electrobun,electron,native-core,native-types**: resolve browser mode per capability (PR [#953](https://github.com/webdriverio/desktop-mobile/pull/953) · closes [#944](https://github.com/webdriverio/desktop-mobile/issues/944))
+- **electrobun**: resolve the CDP connection options and mode per multiremote instance (PR [#948](https://github.com/webdriverio/desktop-mobile/pull/948))
+- **electrobun**: apply the clearMocks, resetMocks and restoreMocks options before each test (PR [#933](https://github.com/webdriverio/desktop-mobile/pull/933))
+- require Node.js 22.23.4, 24.22.1 or 26.12.1 on every package (PR [#916](https://github.com/webdriverio/desktop-mobile/pull/916))
+- await async withImplementation callbacks and correct execute's types and docs (PR [#896](https://github.com/webdriverio/desktop-mobile/pull/896))
+- standalone init() stops tying connectionRetryTimeout to startTimeout, and cleanup() runs one order (PR [#883](https://github.com/webdriverio/desktop-mobile/pull/883))
+- take webdriverio and \@wdio/* as optional peers (PR [#798](https://github.com/webdriverio/desktop-mobile/pull/798))
+- require Node.js 22.19 on every package (PR [#797](https://github.com/webdriverio/desktop-mobile/pull/797))
+
+### Added
+
+- **native-utils**: add shared severeServiceError(message, cause) helper (PR [#835](https://github.com/webdriverio/desktop-mobile/pull/835))
+
+### Changed
+
+- reword how a repeated mock() call resets the existing mock (PR [#1269](https://github.com/webdriverio/desktop-mobile/pull/1269))
+- update dependencies across multiple packages to latest versions (PR [#1187](https://github.com/webdriverio/desktop-mobile/pull/1187))
+- rework the documentation and publish the WebdriverIO v9/v10 support policy (PR [#1087](https://github.com/webdriverio/desktop-mobile/pull/1087))
+- update dependencies across multiple packages (PR [#1142](https://github.com/webdriverio/desktop-mobile/pull/1142))
+- **electrobun**: drop execute's cleanup guards for rare cases and the per-reference check (PR [#1061](https://github.com/webdriverio/desktop-mobile/pull/1061))
+- update dependencies across multiple packages (PR [#982](https://github.com/webdriverio/desktop-mobile/pull/982))
+- share the multiremote wiring helpers (normaliseInstanceCaps, forEachInstance) (PR [#900](https://github.com/webdriverio/desktop-mobile/pull/900))
+- **native-utils**: move the error helpers out of the teardown module (PR [#856](https://github.com/webdriverio/desktop-mobile/pull/856))
+- **biome**: require braces around if, else and loop bodies (PR [#851](https://github.com/webdriverio/desktop-mobile/pull/851))
+
+### Fixed
+
+- enforce classic WebDriver in native mode across desktop launchers (PR [#1194](https://github.com/webdriverio/desktop-mobile/pull/1194))
+- reject multiremote instances that share one capabilities object (PR [#1179](https://github.com/webdriverio/desktop-mobile/pull/1179))
+- **electron,electrobun,react-native,dioxus**: call string function sources via isFunctionSource (PR [#1168](https://github.com/webdriverio/desktop-mobile/pull/1168))
+- use mergeEnv when layering user env over process.env (PR [#1161](https://github.com/webdriverio/desktop-mobile/pull/1161))
+- **native-utils,electron,react-native,electrobun,tauri**: share string script wrapper and handle comments and leading newlines (PR [#1151](https://github.com/webdriverio/desktop-mobile/pull/1151))
+- **native-core**: reject concurrent use of an active managed dev server (PR [#864](https://github.com/webdriverio/desktop-mobile/pull/864))
+- CI follow-ups for the dependency update (PR [#829](https://github.com/webdriverio/desktop-mobile/pull/829))
+- **electrobun**: keep Linux apps on X11, starting Xvfb only without an X display (PR [#795](https://github.com/webdriverio/desktop-mobile/pull/795))
+- support WebdriverIO v10's multiremote flag and command options (PR [#792](https://github.com/webdriverio/desktop-mobile/pull/792))
+- take \@wdio/logger as a peer so services share the WebdriverIO log file (PR [#724](https://github.com/webdriverio/desktop-mobile/pull/724))
+- finish mock and driver teardown after a failure, then report it (PR [#744](https://github.com/webdriverio/desktop-mobile/pull/744) · closes [#683](https://github.com/webdriverio/desktop-mobile/issues/683))
+
+## Project-wide changes - 2026-12-19
+
+### Added
+
+- **scripts**: sync crate-drift's tauri floors in update:tauri (PR [#1188](https://github.com/webdriverio/desktop-mobile/pull/1188))
+
+### Changed
+
+- skip the GitHub release for \@wdio/dioxus-bridge (PR [#1282](https://github.com/webdriverio/desktop-mobile/pull/1282))
+- update releasekit.config.json
+- run the standing-PR publish through the releasekit CLI (PR [#1280](https://github.com/webdriverio/desktop-mobile/pull/1280))
+- turn on the standing PR's per-package channel toggles (PR [#1278](https://github.com/webdriverio/desktop-mobile/pull/1278))
+- retry a failed standing-PR publish with the release:retry label (PR [#1275](https://github.com/webdriverio/desktop-mobile/pull/1275))
+- disable release notes contributors
+- skip the Tauri floor check on the standing release PR (PR [#1273](https://github.com/webdriverio/desktop-mobile/pull/1273))
+- bump releasekit to v0.49.0 (PR [#1260](https://github.com/webdriverio/desktop-mobile/pull/1260))
+- fall back to 7-Zip when the Windows runner has no unzip (PR [#1227](https://github.com/webdriverio/desktop-mobile/pull/1227))
+- **roadmap**: rewrite the roadmap for the current state (PR [#1159](https://github.com/webdriverio/desktop-mobile/pull/1159))
+- pin setup-node in the package tests to a commit SHA (PR [#1157](https://github.com/webdriverio/desktop-mobile/pull/1157))
+- pass cargo-binstall a tag now the action is pinned to a SHA (PR [#1152](https://github.com/webdriverio/desktop-mobile/pull/1152))
+- pin every GitHub Action to a commit SHA (PR [#1136](https://github.com/webdriverio/desktop-mobile/pull/1136))
+- build the bundler before its integration tests run (PR [#1140](https://github.com/webdriverio/desktop-mobile/pull/1140))
+- drop minimumReleaseAgeExclude entries past pnpm's one-day cutoff (PR [#1134](https://github.com/webdriverio/desktop-mobile/pull/1134))
+- upgrade releasekit packages to version 0.47.1 (PR [#1125](https://github.com/webdriverio/desktop-mobile/pull/1125))
+- cleanup
+- restore
+- add ci helper
+- add ci helper
+- upgrade \@releasekit packages to version 0.44.0 (PR [#1083](https://github.com/webdriverio/desktop-mobile/pull/1083))
+- format CHANGELOG.md (PR [#1073](https://github.com/webdriverio/desktop-mobile/pull/1073))
+- cargo update every Dependabot lock in update:dependencies (PR [#1067](https://github.com/webdriverio/desktop-mobile/pull/1067))
+- add update:actions and update:all (PR [#1068](https://github.com/webdriverio/desktop-mobile/pull/1068))
+- run the Electron package tests on Linux and Windows ARM64 (PR [#1038](https://github.com/webdriverio/desktop-mobile/pull/1038))
+- check the packages and run the package tests on WebdriverIO v9 (PR [#1011](https://github.com/webdriverio/desktop-mobile/pull/1011))
+- log the Tauri Windows CrabNebula late-plugin flake as F15 (PR [#1036](https://github.com/webdriverio/desktop-mobile/pull/1036))
+- log the Tauri Windows window-size flake and today's F13 runs (PR [#961](https://github.com/webdriverio/desktop-mobile/pull/961))
+- run no pipelines for comment-only workflow changes (PR [#848](https://github.com/webdriverio/desktop-mobile/pull/848))
+- classify pnpm-lock.yaml by the entries that changed (PR [#824](https://github.com/webdriverio/desktop-mobile/pull/824) · closes [#810](https://github.com/webdriverio/desktop-mobile/issues/810))
+- log the Windows multiremote shared-profile flake (PR [#843](https://github.com/webdriverio/desktop-mobile/pull/843))
+- drop jammy apt sources from the Linux Tauri and Dioxus jobs (PR [#821](https://github.com/webdriverio/desktop-mobile/pull/821))
+- stop piping into grep -q under pipefail (PR [#822](https://github.com/webdriverio/desktop-mobile/pull/822))
+- update the standing PR on label changes, and keep release workflows out of the CI matrix (PR [#786](https://github.com/webdriverio/desktop-mobile/pull/786))
+- run lint only for release commits, and check Cargo lockfiles (PR [#778](https://github.com/webdriverio/desktop-mobile/pull/778))
+- gate detect-changes, build and the mobile setup smoke test in CI Summary (PR [#782](https://github.com/webdriverio/desktop-mobile/pull/782))
+- **release**: take the release notes model from the OLLAMA_MODEL variable (PR [#780](https://github.com/webdriverio/desktop-mobile/pull/780))
+
+### Fixed
+
+- rename ReleaseKit stable label key to graduate (PR [#1065](https://github.com/webdriverio/desktop-mobile/pull/1065))
+- **ci**: fetch CI Summary by name when publishing a fork PR's Required status (PR [#882](https://github.com/webdriverio/desktop-mobile/pull/882))
+- **ci**: give the Dioxus bridge build its real turbo inputs and outputs (PR [#788](https://github.com/webdriverio/desktop-mobile/pull/788))
+- **ci**: install package-test tarballs without the shell, and drop update-packages.ts (PR [#779](https://github.com/webdriverio/desktop-mobile/pull/779))
+
+### Dependencies & version bumps
+
+- **deps-dev**: bump \@biomejs/biome from 2.6.2 to 2.6.3 in the development-dependencies group across 1 directory (PR [#819](https://github.com/webdriverio/desktop-mobile/pull/819))
+
 ## [@wdio/dioxus-bridge@2.0.0] - 2026-12-19
 
 [Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-bridge@v1.1.0...wdio-dioxus-bridge@v2.0.0)
