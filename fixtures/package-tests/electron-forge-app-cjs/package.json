@@ -15,7 +15,7 @@
     "type-check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@electron-forge/cli": "8.0.1",
+    "@electron-forge/cli": "8.1.2",
     "@electron-forge/maker-deb": "8.0.1",
     "@electron-forge/maker-rpm": "8.0.1",
     "@electron-forge/maker-squirrel": "8.0.1",
@@ -30,7 +30,7 @@
     "@wdio/native-utils": "workspace:*",
     "@wdio/spec-reporter": "^10.2.0",
     "cross-env": "^10.1.0",
-    "electron": "45.6.0",
+    "electron": "45.8.0",
     "electron-vite": "6.0.0",
     "typescript": "^6.0.3"
   },
