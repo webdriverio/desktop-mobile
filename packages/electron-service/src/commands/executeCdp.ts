@@ -4,7 +4,7 @@ import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
-import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { isFunctionSource, startsWithFunctionKeyword, wrapStringScriptBody } from '@wdio/native-utils';
 import { parse, print } from 'recast';
 import type { ElectronCdpBridge } from '../bridge';
 import mockStore from '../mockStore.js';
@@ -87,24 +87,6 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
   await syncMockStatus(browser, args);
 
   return result.result.value as ReturnValue;
-}
-
-function startsWithFunctionKeyword(script: string): boolean {
-  let i = 0;
-  while (i < script.length) {
-    if (/\s/.test(script[i])) {
-      i++;
-    } else if (script.startsWith('//', i)) {
-      const end = script.slice(i).search(/[\n\r\u2028\u2029]/);
-      i = end === -1 ? script.length : i + end;
-    } else if (script.startsWith('/*', i)) {
-      const end = script.indexOf('*/', i + 2);
-      i = end === -1 ? script.length : end + 2;
-    } else {
-      break;
-    }
-  }
-  return /^(?:async\s+)?function\b/.test(script.slice(i));
 }
 
 function wrapStringScriptForCdp(script: string): string {
