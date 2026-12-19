@@ -67,10 +67,27 @@ jobs:
       pull-requests: write
 
     steps:
+      # standing-pr publish only runs from the PR's merge commit, and the target branch may have moved past it.
+      - name: Resolve standing PR merge commit
+        id: merge
+        if: ${{ inputs.standing_pr_number != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.standing_pr_number }}
+        run: |
+          set -euo pipefail
+          sha=$(gh pr view "$PR" --repo "$REPO" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          if [ -z "$sha" ]; then
+            echo "::error::PR #$PR has not merged, so there is nothing to publish"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.target_branch }}
+          ref: ${{ steps.merge.outputs.sha || inputs.target_branch }}
           fetch-depth: 0
           ssh-key: ${{ secrets.ssh_key }}
 
@@ -231,13 +248,16 @@ jobs:
 
       - name: Configure Git
         if: ${{ !inputs.dry_run }}
+        env:
+          STANDING_PR: ${{ inputs.standing_pr_number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config --global --add safe.directory "${{ github.workspace }}"
           git config --local gc.auto 0
-          # Ensure we're on a branch with proper remote tracking
-          if ! git symbolic-ref HEAD > /dev/null 2>&1; then
+          # Ensure we're on a branch with proper remote tracking, except the standing-PR publish, which must
+          # stay on its merge commit.
+          if [ -z "$STANDING_PR" ] && ! git symbolic-ref HEAD > /dev/null 2>&1; then
             echo "Currently in detached HEAD, checking out branch..."
             git checkout -B ${{ inputs.target_branch || 'main' }} origin/${{ inputs.target_branch || 'main' }} 2>/dev/null || git checkout ${{ inputs.target_branch || 'main' }}
           fi
@@ -296,15 +316,40 @@ jobs:
           OLLAMA_API_KEY: ${{ secrets.ollama_api_key }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
 
-      # Reconcile the standing PR against the just-released HEAD (closes it if nothing's left, else
-      # rebuilds the release branch) and refresh feeder-PR previews — replaces the former
-      # reconcile-after-* jobs. The push reuses the checkout's SSH deploy key so the standing PR's CI
-      # re-runs; a GITHUB_TOKEN push wouldn't trigger it. Only the scoped-release path leaves a stale
-      # standing PR (the standing-pr-publish path is the PR being merged), and never on a dry run.
-      - name: Refresh standing PR after release
-        if: ${{ inputs.standing_pr_number == '' && !inputs.dry_run }}
-        run: pnpm exec releasekit refresh-after-release
+      - name: Remove release:retry label
+        # So each application of the label is one retry.
+        if: ${{ always() && inputs.standing_pr_number != '' }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.standing_pr_number }}
+        run: |
+          set -euo pipefail
+          labelled=$(gh pr view "$PR" --repo "$REPO" --json labels --jq 'any(.labels[]; .name == "release:retry")')
+          if [ "$labelled" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/release%3Aretry" > /dev/null
+            echo "Removed release:retry from PR #$PR"
+          fi
+
+      # Reconciles the standing PR with the new tags (closes it if nothing's left, else rebuilds the release
+      # branch) and refreshes feeder-PR previews. The SSH deploy key push re-runs the standing PR's CI; a
+      # GITHUB_TOKEN push wouldn't. A standing-PR publish ran on the merge commit, so move to the branch tip first.
+      # After a standing-PR publish nothing is left stale, so a failure here doesn't fail the release; the next push
+      # rebuilds the PR.
+      - name: Refresh standing PR after release
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: ${{ inputs.standing_pr_number != '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$STANDING_PR" ]; then
+            git fetch origin "$TARGET_BRANCH"
+            git checkout --force -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
+            pnpm install --frozen-lockfile
+          fi
+          pnpm exec releasekit refresh-after-release
+        env:
+          STANDING_PR: ${{ inputs.standing_pr_number }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
           GITHUB_TOKEN: ${{ github.token }}
           OLLAMA_API_KEY: ${{ secrets.ollama_api_key }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}

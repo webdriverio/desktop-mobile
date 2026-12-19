@@ -14,6 +14,8 @@ Releases are automated via GitHub Actions using a **standing release PR** (Relea
 
 **Preview:** The `release-preview.yml` workflow comments on PRs showing what their merge would queue.
 
+**Retrying a failed publish:** if a publish fails partway, for example when crates.io rate-limits the crate uploads, add `release:retry` to the merged standing PR. The retry publishes only the packages that didn't land, then removes the label; add it again for another try. Keep any tags the failed run pushed. To retry without the label, run the Release workflow on `main` with `standing_pr_number` set to the PR's number.
+
 ## Immediate Release (bypass the standing PR)
 
 For changes that must publish on merge without waiting for the standing PR:
@@ -58,6 +60,7 @@ Scope labels name a package set: `scope:<framework>` (`electron`, `tauri`, `diox
 | `release:immediate`                        | Bypass the standing PR — direct release on merge (requires scope + bump labels) |
 | `release:prerelease`                       | Prerelease modifier (use with bump labels)                                      |
 | `release:stable`                           | Graduates a prerelease to its stable version; bump labels are ignored           |
+| `release:retry`                            | On the merged standing PR, re-runs a publish that failed partway                |
 
 ## Release Notes Policy
 
