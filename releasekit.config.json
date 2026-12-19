@@ -85,7 +85,8 @@
     },
     "releaseNotes": {
       "contributors": {
-        "list": false
+        "list": false,
+        "exclude": ["goosewobbler"]
       },
       "llm": {
         "provider": "ollama",
