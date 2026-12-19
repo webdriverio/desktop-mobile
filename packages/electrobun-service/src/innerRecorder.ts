@@ -143,6 +143,49 @@ const SETUP = `
         _implQueue = []; _defaultImpl = undefined; _defaultReturnValue = NOT_SET;
         _defaultResolvedValue = NOT_SET; _defaultRejectedValue = NOT_SET; _returnThis = false; return spy;
       };
+      spy.withImplementation = function(fn, callback) {
+        var prevImpl = _defaultImpl;
+        var prevQueue = _implQueue.slice();
+        var prevReturnValue = _defaultReturnValue;
+        var prevResolvedValue = _defaultResolvedValue;
+        var prevRejectedValue = _defaultRejectedValue;
+        var prevReturnThis = _returnThis;
+        var restore = function() {
+          _defaultImpl = prevImpl;
+          _implQueue = prevQueue;
+          _defaultReturnValue = prevReturnValue;
+          _defaultResolvedValue = prevResolvedValue;
+          _defaultRejectedValue = prevRejectedValue;
+          _returnThis = prevReturnThis;
+        };
+        _defaultImpl = fn;
+        _implQueue = [];
+        _defaultReturnValue = NOT_SET;
+        _defaultResolvedValue = NOT_SET;
+        _defaultRejectedValue = NOT_SET;
+        _returnThis = false;
+        var result;
+        try {
+          result = callback();
+        } catch (e) {
+          restore();
+          throw e;
+        }
+        if (result && typeof result.then === 'function') {
+          return result.then(
+            function(r) {
+              restore();
+              return r;
+            },
+            function(e) {
+              restore();
+              throw e;
+            }
+          );
+        }
+        restore();
+        return result;
+      };
       return spy;
     };
   }`;
@@ -227,6 +270,28 @@ export function buildSetImplementationScript(target: string, source: string, onc
     var reg = ${REGISTRY};
     var entry = reg && reg[${key}];
     if (entry && entry.spy) { entry.spy.${method}((${source})); }
+  })()`;
+}
+
+/**
+ * Temporarily swap `implSource` onto the target's inner spy, run `callbackSource`
+ * in the webview with `window.__WDIO_ELECTROBUN__ || {}`, and restore the previous
+ * implementation once the callback settles (whether it resolves, returns, or throws).
+ */
+export function buildWithImplementationScript(target: string, implSource: string, callbackSource: string): string {
+  const key = pathLiteral(target);
+  return `(async function() {
+    var reg = ${REGISTRY};
+    var entry = reg && reg[${key}];
+    if (!entry || !entry.spy || typeof entry.spy.withImplementation !== 'function') {
+      throw new Error(${key} + ' is not mocked in this window');
+    }
+    var impl = (${implSource});
+    var callback = (${callbackSource});
+    var eb = window.__WDIO_ELECTROBUN__ || {};
+    return await entry.spy.withImplementation(impl, async function() {
+      return await callback(eb);
+    });
   })()`;
 }
 

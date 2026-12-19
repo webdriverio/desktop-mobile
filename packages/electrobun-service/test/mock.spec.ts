@@ -396,4 +396,148 @@ describe('createMock (Electrobun mocking)', () => {
       expect(window.__WDIO_ELECTROBUN_MOCKS__?.['api.fetchData']).toBeUndefined();
     });
   });
+
+  describe('withImplementation', () => {
+    it('should use the temporary implementation until an async callback settles, then restore the previous value', async () => {
+      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      await mock.mockReturnValue('default');
+
+      const result = await mock.withImplementation(
+        () => 'temporary',
+        async () => {
+          await Promise.resolve();
+          return (window.api as { fetchData: () => unknown }).fetchData();
+        },
+      );
+
+      expect(result).toBe('temporary');
+      const spy = (window.api as { fetchData: () => unknown }).fetchData;
+      expect(spy()).toBe('default');
+    });
+
+    it('should restore previous mockImplementation, once-queue, and pass window.__WDIO_ELECTROBUN__ to the callback', async () => {
+      const { bridge, window } = makeBridge({
+        __WDIO_ELECTROBUN__: { tag: 'eb-surface' },
+        api: { fetchData: () => 'real' },
+      });
+      const mock = await createMock('api.fetchData', bridge, store);
+      await mock.mockImplementation(() => 'base-impl');
+      await mock.mockReturnValueOnce('queued-once');
+
+      const result = await mock.withImplementation(
+        () => 'temp-impl',
+        (eb) => {
+          const val = (window.api as { fetchData: (arg: string) => unknown }).fetchData('inside');
+          return { val, tag: eb.tag };
+        },
+      );
+
+      expect(result).toEqual({ val: 'temp-impl', tag: 'eb-surface' });
+      expect(mock.mock.calls).toEqual([['inside']]);
+
+      const spy = (window.api as { fetchData: () => unknown }).fetchData;
+      expect(spy()).toBe('queued-once');
+      expect(spy()).toBe('base-impl');
+    });
+
+    it('should pass an empty object when window.__WDIO_ELECTROBUN__ is absent', async () => {
+      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+
+      const keys = await mock.withImplementation(
+        () => 'temp',
+        (eb) => Object.keys(eb),
+      );
+
+      expect(keys).toEqual([]);
+    });
+
+    it('should restore the implementation and sync calls when an async callback rejects', async () => {
+      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      await mock.mockReturnValue('default');
+
+      await expect(
+        mock.withImplementation(
+          () => 'temporary',
+          async () => {
+            (window.api as { fetchData: (x: string) => unknown }).fetchData('before-error');
+            await Promise.resolve();
+            throw new Error('callback error');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'callback error' });
+
+      expect(mock.mock.calls).toEqual([['before-error']]);
+      expect((window.api as { fetchData: () => unknown }).fetchData()).toBe('default');
+    });
+
+    it('should restore the implementation and sync calls when a sync callback throws', async () => {
+      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      await mock.mockResolvedValue('resolved-default');
+
+      await expect(
+        mock.withImplementation(
+          () => 'temporary',
+          () => {
+            (window.api as { fetchData: (x: string) => unknown }).fetchData('sync-before-throw');
+            throw new Error('sync boom');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'sync boom' });
+
+      expect(mock.mock.calls).toEqual([['sync-before-throw']]);
+      await expect((window.api as { fetchData: () => Promise<unknown> }).fetchData()).resolves.toBe('resolved-default');
+    });
+
+    it('should still reject with the callback error if syncing calls fails afterwards', async () => {
+      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      vi.spyOn(mock, 'update').mockRejectedValue(new Error('page closed'));
+
+      await expect(
+        mock.withImplementation(
+          () => 'temporary',
+          async () => {
+            throw new Error('callback error');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'callback error' });
+    });
+
+    it('should reject without running the callback when the target is not mocked in the window', async () => {
+      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      delete (window.__WDIO_ELECTROBUN_MOCKS__ as Record<string, unknown>)['api.fetchData'];
+
+      await expect(
+        mock.withImplementation(
+          () => 'temporary',
+          () => {
+            throw new Error('callback should not run');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'api.fetchData is not mocked in this window' });
+    });
+
+    it('should reject native functions or method shorthands before sending a script to the page', async () => {
+      const { bridge, send } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+      send.mockClear();
+
+      const shorthand = {
+        run() {
+          return 1;
+        },
+      }.run;
+
+      await expect(
+        mock.withImplementation(Array.prototype.push as (...args: unknown[]) => unknown, () => 1),
+      ).rejects.toThrow(/native or bound functions/);
+      await expect(mock.withImplementation(() => 1, shorthand as () => unknown)).rejects.toThrow(/method shorthands/);
+      expect(send).not.toHaveBeenCalled();
+    });
+  });
 });
