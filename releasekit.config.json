@@ -61,7 +61,8 @@
     },
     "standingPr": {
       "branch": "release/next",
-      "mergeMethod": "squash"
+      "mergeMethod": "squash",
+      "channelToggle": true
     },
     "scopeLabels": {
       "scope:native-utils": "@wdio/native-utils",

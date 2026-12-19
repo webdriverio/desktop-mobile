@@ -12,6 +12,8 @@ Releases are automated via GitHub Actions using a **standing release PR** (Relea
 
 **Adjusting the queued release:** labels on the **standing PR itself** override its contents — `bump:patch`/`bump:minor`/`bump:major` force a bump magnitude, `scope:*` limits which packages release, `release:stable`/`release:prerelease` set the channel. Labels on feeder PRs are advisory only.
 
+**Graduating and prereleasing from the standing PR:** a package on a prerelease line with nothing queued gets a _graduate to stable_ row: tick it and the next merge publishes its stable version. A package with queued changes has a channel toggle nested under its row instead. On a prerelease row the toggle graduates the package along with its changes, and on a stable row it ships them as a prerelease (`X.Y.Z-next.0`). A toggle moves the package's whole group.
+
 **Preview:** The `release-preview.yml` workflow comments on PRs showing what their merge would queue.
 
 ## Immediate Release (bypass the standing PR)
