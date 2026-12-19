@@ -84,6 +84,9 @@
       "file": "CHANGELOG.md"
     },
     "releaseNotes": {
+      "templates": {
+        "path": ".github/releasekit/release-notes.liquid"
+      },
       "contributors": {
         "list": false,
         "exclude": [
