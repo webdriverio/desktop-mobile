@@ -334,8 +334,11 @@ jobs:
       # Reconciles the standing PR with the new tags (closes it if nothing's left, else rebuilds the release
       # branch) and refreshes feeder-PR previews. The SSH deploy key push re-runs the standing PR's CI; a
       # GITHUB_TOKEN push wouldn't. A standing-PR publish ran on the merge commit, so move to the branch tip first.
+      # After a standing-PR publish nothing is left stale, so a failure here doesn't fail the release; the next push
+      # rebuilds the PR.
       - name: Refresh standing PR after release
         if: ${{ !inputs.dry_run }}
+        continue-on-error: ${{ inputs.standing_pr_number != '' }}
         run: |
           set -euo pipefail
           if [ -n "$STANDING_PR" ]; then
