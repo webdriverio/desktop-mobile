@@ -28,6 +28,7 @@ vi.mock('../../src/driverManager.js', () => ({
     ok: true,
     value: { path: '/usr/bin/WebKitWebDriver' },
   }),
+  findTestRunnerBackend: vi.fn().mockReturnValue('/mock/test-runner-backend'),
 }));
 
 vi.mock('../../src/pathResolver.js', () => ({
@@ -529,7 +530,7 @@ describe('Multiremote Mode - Integration', () => {
         });
 
         launcher = new TauriLaunchService(
-          { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+          { driverProvider: 'crabnebula' },
           { browserName: 'tauri', 'tauri:options': { application: '/app' } },
           { maxInstances: 1 },
         );
@@ -565,7 +566,7 @@ describe('Multiremote Mode - Integration', () => {
         });
 
         launcher = new TauriLaunchService(
-          { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+          { driverProvider: 'crabnebula' },
           { browserName: 'tauri', 'tauri:options': { application: '/app' } },
           { maxInstances: 1 },
         );
@@ -606,7 +607,7 @@ describe('Multiremote Mode - Integration', () => {
       });
 
       launcher = new TauriLaunchService(
-        { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+        { driverProvider: 'crabnebula' },
         { browserName: 'tauri', 'tauri:options': { application: '/app' } },
         { maxInstances: 1 },
       );
@@ -634,7 +635,7 @@ describe('Multiremote Mode - Integration', () => {
       });
 
       launcher = new TauriLaunchService(
-        { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+        { driverProvider: 'crabnebula' },
         { browserName: 'tauri', 'tauri:options': { application: '/app' } },
         { maxInstances: 1 },
       );
@@ -667,7 +668,7 @@ describe('Multiremote Mode - Integration', () => {
       });
 
       launcher = new TauriLaunchService(
-        { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+        { driverProvider: 'crabnebula' },
         { browserName: 'tauri', 'tauri:options': { application: '/app' } },
         { maxInstances: 1 },
       );
@@ -705,7 +706,7 @@ describe('Multiremote Mode - Integration', () => {
         });
 
         launcher = new TauriLaunchService(
-          { driverProvider: 'crabnebula', crabnebulaManageBackend: false },
+          { driverProvider: 'crabnebula' },
           { browserName: 'tauri', 'tauri:options': { application: '/app' } },
           { maxInstances: 1 },
         );

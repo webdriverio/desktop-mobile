@@ -320,7 +320,7 @@ logDir: './test-logs';
 
 ### `statusPollTimeout` (number, optional)
 
-Timeout in milliseconds for the embedded WebDriver server's health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The check runs only with `maxInstances: 1`, and not in multiremote. The `/status` poll while the server starts has a fixed 5-second timeout that this option doesn't change ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
+Timeout in milliseconds for each `/status` request to the embedded WebDriver server: both the startup poll and the health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The worker health check runs only when `maxInstances: 1` or in multiremote.
 
 **Example:**
 
@@ -328,7 +328,7 @@ Timeout in milliseconds for the embedded WebDriver server's health check at the 
 statusPollTimeout: 5000;
 ```
 
-**Default:** `2000`
+**Default:** `2000` for the worker health check, `5000` for the startup poll
 
 **Note:** Only applies when `driverProvider: 'embedded'`.
 
@@ -512,7 +512,7 @@ crabnebulaDriverPath: './node_modules/.bin/tauri-driver';
 
 ### `crabnebulaManageBackend` (boolean, optional)
 
-Auto-manage the test-runner-backend process (macOS only). When enabled, the service will automatically start and stop the backend. Setting it to `false` doesn't stop the service starting a backend yet ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
+Auto-manage the test-runner-backend process (macOS only). When enabled, the service automatically starts and stops the backend. Set to `false` to manage your own `test-runner-backend` process and point `tauri-driver` at it via `REMOTE_WEBDRIVER_URL`.
 
 **Example:**
 
