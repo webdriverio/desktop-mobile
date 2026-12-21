@@ -54,11 +54,12 @@ const mockInitialize = vi.fn();
 const mockGetLogDir = vi.fn().mockReturnValue('/mock/logs');
 const mockClose = vi.fn();
 
-vi.mock('@wdio/native-core', () => ({
+vi.mock('@wdio/native-core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wdio/native-core')>()),
+  closeLogWriter: () => mockClose(),
   getLogWriter: () => ({
     initialize: mockInitialize,
     getLogDir: mockGetLogDir,
-    close: mockClose,
   }),
 }));
 

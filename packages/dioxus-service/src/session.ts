@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { getLogWriter } from '@wdio/native-core';
+import { getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -78,7 +78,9 @@ function browserSessionCapabilities(capabilities: DioxusCapabilities): DioxusCap
   return copy as DioxusCapabilities;
 }
 
-export async function init(
+export const { init, cleanup } = withStandaloneLogs(start, stop);
+
+async function start(
   callerCapabilities: DioxusCapabilities,
   globalOptions?: DioxusServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -146,7 +148,7 @@ export async function init(
 /**
  * Clean up a standalone Dioxus session created by `init()`.
  */
-export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
+async function stop(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Dioxus standalone session…');
 
   const launcher = activeLaunchers.get(browser);

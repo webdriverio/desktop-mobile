@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { join } from 'node:path';
-import { getLogWriter } from '@wdio/native-core';
+import { getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -94,7 +94,9 @@ function browserSessionCapabilities(capabilities: TauriCapabilities): TauriCapab
   return copy as TauriCapabilities;
 }
 
-export async function init(
+export const { init, cleanup } = withStandaloneLogs(start, stop);
+
+async function start(
   callerCapabilities: TauriCapabilities,
   globalOptions?: TauriServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -162,7 +164,7 @@ export async function init(
  * Clean up Tauri service for a standalone session
  * Call this when you're done with a browser instance created via init()
  */
-export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
+async function stop(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Tauri standalone session...');
 
   const launcher = activeLaunchers.get(browser);

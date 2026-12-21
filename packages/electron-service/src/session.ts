@@ -1,4 +1,4 @@
-import { getLogWriter } from '@wdio/native-core';
+import { closeLogWriter, getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type {
   ElectronCapabilities,
   ElectronServiceCapabilities,
@@ -28,16 +28,17 @@ const activeLaunchers = new WeakMap<WebdriverIO.Browser, ElectronLaunchService>(
 const activeServices = new WeakMap<WebdriverIO.Browser, ElectronWorkerService>();
 
 function failStartup(launcher: ElectronLaunchService, error: unknown): Promise<never> {
-  const writer = getLogWriter('electron-service');
   return failStartupShared(
     error,
     'Electron standalone',
     () => boundedOnComplete(launcher, 'startup cleanup', log, { rethrow: true }),
-    () => writer.close(),
+    () => closeLogWriter('electron-service'),
   );
 }
 
-export async function init(
+export const { init, cleanup } = withStandaloneLogs(start, stop);
+
+async function start(
   capabilities: ElectronCapabilities,
   globalOptions?: ElectronServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -100,7 +101,7 @@ export async function init(
  * Clean up Electron service for a standalone session
  * Call this when you're done with a browser instance created via init()
  */
-export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
+async function stop(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Electron standalone session...');
 
   const launcher = activeLaunchers.get(browser);
@@ -126,10 +127,9 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 
     await boundedOnComplete(launcher, 'cleanup', log);
 
-    const writer = getLogWriter('electron-service');
-    await writer
-      .close()
-      .catch((e: unknown) => log.warn(`Failed to close log writer during cleanup: ${errorMessage(e)}`));
+    await closeLogWriter('electron-service').catch((e: unknown) =>
+      log.warn(`Failed to close log writer during cleanup: ${errorMessage(e)}`),
+    );
     activeLaunchers.delete(browser);
     log.debug('Electron standalone session cleaned up');
   } else {

@@ -1,3 +1,4 @@
+import { bindLogContext } from '@wdio/native-core';
 import type { LogLevel } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import type { CDPSession, Browser as PuppeteerBrowser } from 'puppeteer-core';
@@ -20,6 +21,7 @@ export interface LogCaptureOptions {
  * Manages CDP event listeners for console log capture
  */
 export class LogCaptureManager {
+  private readonly forwardLog = bindLogContext(forwardLog);
   private mainProcessListener?: (event: unknown, sessionId?: string) => void;
   private rendererListeners: Map<string, (event: unknown, sessionId?: string) => void> = new Map();
   private rendererCdpSessions: Map<string, CDPSession> = new Map();
@@ -47,7 +49,7 @@ export class LogCaptureManager {
           const parsed = parseConsoleEvent(event as ConsoleAPICalledEvent, 'main');
 
           if (shouldLog(parsed.level, options.mainProcessLogLevel)) {
-            forwardLog('main', parsed.level, parsed.message, options.mainProcessLogLevel, instanceId);
+            this.forwardLog('main', parsed.level, parsed.message, options.mainProcessLogLevel, instanceId);
           }
         } catch (error) {
           log.warn('Error processing main process console event:', error);
@@ -123,7 +125,7 @@ export class LogCaptureManager {
           const parsed = parseConsoleEvent(consoleEvent, 'renderer');
 
           if (shouldLog(parsed.level, options.rendererLogLevel)) {
-            forwardLog('renderer', parsed.level, parsed.message, options.rendererLogLevel, instanceId);
+            this.forwardLog('renderer', parsed.level, parsed.message, options.rendererLogLevel, instanceId);
           }
         } catch (error) {
           log.warn('Error processing renderer console event:', error);
