@@ -237,10 +237,13 @@ describe('Electron Worker Service', () => {
       // triggerDeeplink does not require CDP, so it should not throw
       expect(() => serviceApi.triggerDeeplink).not.toThrow();
 
+      vi.mocked(isMockFunction).mockReturnValueOnce(false);
+      expect(serviceApi.isMockFunction(() => {})).toBe(false);
+      expect(serviceApi.isMockFunction('app.getName')).toBe(false);
+
       // Test that CDP-dependent methods throw appropriate errors
       expect(() => serviceApi.execute(() => {})).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.clearAllMocks()).toThrow('CDP bridge is not available, API is disabled');
-      expect(() => serviceApi.isMockFunction(() => {})).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.mock('app', 'getName')).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.mockAll('app')).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.resetAllMocks()).toThrow('CDP bridge is not available, API is disabled');

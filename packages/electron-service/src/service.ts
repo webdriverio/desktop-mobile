@@ -920,7 +920,7 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
         return isMockTargetInScope(browser, targetOrFn, true);
       }
       return isMockFunction.call(this, targetOrFn);
-    }),
+    }, false),
     // On the root these only throw, so they don't need CDP
     mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName), !isRoot),
     mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName), !isRoot),

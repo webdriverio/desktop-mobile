@@ -685,24 +685,22 @@ Checks whether a target path is mocked, or whether a value is an Electron mock f
 
 ```ts
 browser.electron.isMockFunction(target: string): boolean
-browser.electron.isMockFunction(fn: object): fn is ElectronMockInstance
-browser.electron.isMockFunction(fn: unknown): boolean
+browser.electron.isMockFunction(fn: unknown): fn is ElectronMockInstance
 ```
 
 **Parameters:**
 
-| Parameter | Type                | Description                                                                                                                   |
-| --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `target`  | `string`            | An Electron API function path (e.g., `'app.getName'`), a class name (e.g., `'Tray'`), or an IPC channel name in browser mode. |
-| `fn`      | `object \| unknown` | Any value to check as an Electron mock function.                                                                              |
+| Parameter | Type      | Description                                                                                                                   |
+| --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `target`  | `string`  | An Electron API function path (e.g., `'app.getName'`), a class name (e.g., `'Tray'`), or an IPC channel name in browser mode. |
+| `fn`      | `unknown` | Any value to check as an Electron mock function.                                                                              |
 
 **Returns:**
 
 `boolean`
 
 - With a string target, `true` while a mock for that API function, class, or browser-mode IPC channel is registered; `mockRestore()` and `restoreAllMocks()` unregister it in both native and browser mode. In multiremote, an instance checks its own mocks, and the root checks every instance's.
-- With a non-string object/function value, `true` if the value is an Electron mock function, narrowing its TypeScript type to `ElectronMockInstance`.
-- With `unknown` (which may hold a string target at runtime), returns `boolean` without narrowing to `ElectronMockInstance`.
+- With any other value, `true` if it's an Electron mock function. This form is a TypeScript type guard: the type narrows to `ElectronMockInstance`.
 
 **Example:**
 
