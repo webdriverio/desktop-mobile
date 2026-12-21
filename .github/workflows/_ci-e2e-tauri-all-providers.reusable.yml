@@ -355,16 +355,12 @@ jobs:
       # ══════════════════════════════════════════════════════════════
 
       - name: 🧹 Cleanup [External]
-        if: inputs.os != 'macos-latest' && inputs.os != 'macos-15-intel' && !inputs.crabnebula_only
+        if: runner.os != 'Windows' && inputs.os != 'macos-latest' && inputs.os != 'macos-15-intel' && !inputs.crabnebula_only
         shell: bash
         run: |
           echo "Cleaning up before External provider tests..."
-          if [ "${{ runner.os }}" == "Windows" ]; then
-            powershell -Command "Get-Process -Name 'tauri-driver','msedgedriver','tauri-e2e-app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-          else
-            pkill -9 -f tauri-driver || true
-            pkill -9 -f tauri-e2e-app || true
-          fi
+          pkill -9 -f tauri-driver || true
+          pkill -9 -f tauri-e2e-app || true
 
       - name: 🧪 E2E Tests [External]
         id: test-external
@@ -383,18 +379,29 @@ jobs:
             pnpm run ${{ steps.gen-test.outputs.external }}
           }
 
+      # The service must take down the driver's whole process tree, so anything left on Windows is a bug.
+      - name: 🔍 Check Leftover Processes [External]
+        id: leftover-external
+        if: always() && runner.os == 'Windows' && !inputs.crabnebula_only
+        shell: pwsh
+        run: |
+          for ($i = 0; $i -lt 10; $i++) {
+            $left = Get-Process -Name 'tauri-driver','msedgedriver','tauri-e2e-app' -ErrorAction SilentlyContinue
+            if (-not $left) { exit 0 }
+            Start-Sleep -Milliseconds 500
+          }
+          $left | ForEach-Object { Write-Output "::error::$($_.ProcessName) (PID $($_.Id)) outlived the External provider tests" }
+          $left | Stop-Process -Force -ErrorAction SilentlyContinue
+          "leftover=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: 🧹 Post-cleanup [External]
-        if: always() && inputs.os != 'macos-latest' && inputs.os != 'macos-15-intel' && !inputs.crabnebula_only
+        if: always() && runner.os != 'Windows' && inputs.os != 'macos-latest' && inputs.os != 'macos-15-intel' && !inputs.crabnebula_only
         shell: bash
         run: |
           echo "Cleaning up after External provider tests..."
-          if [ "${{ runner.os }}" == "Windows" ]; then
-            powershell -Command "Get-Process -Name 'tauri-driver','msedgedriver','tauri-e2e-app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-          else
-            pkill -9 -f tauri-driver || true
-            pkill -9 -f msedgedriver || true
-            pkill -9 -f tauri-e2e-app || true
-          fi
+          pkill -9 -f tauri-driver || true
+          pkill -9 -f msedgedriver || true
+          pkill -9 -f tauri-e2e-app || true
 
       - name: 🐛 Debug Information [External]
         if: always() && inputs.os != 'macos-latest' && inputs.os != 'macos-15-intel' && !inputs.crabnebula_only
@@ -468,19 +475,13 @@ jobs:
           fi
 
       - name: 🧹 Cleanup [CrabNebula]
-        if: always() && steps.cn-key.outputs.run == 'true'
+        if: always() && runner.os != 'Windows' && steps.cn-key.outputs.run == 'true'
         shell: bash
         run: |
           echo "Cleaning up before CrabNebula provider tests..."
-          if [ "${{ runner.os }}" == "Windows" ]; then
-            powershell -Command "Get-Process -Name 'tauri-e2e-app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-            powershell -Command "Get-Process -Name 'test-runner-backend' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-            powershell -Command "Get-Process -Name 'tauri-driver' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-          else
-            pkill -9 -f tauri-e2e-app || true
-            pkill -9 -f test-runner-backend || true
-            pkill -9 -f tauri-driver || true
-          fi
+          pkill -9 -f tauri-e2e-app || true
+          pkill -9 -f test-runner-backend || true
+          pkill -9 -f tauri-driver || true
 
       - name: 🧪 E2E Tests [CrabNebula]
         id: test-crabnebula
@@ -500,20 +501,29 @@ jobs:
             pnpm run ${{ steps.gen-test.outputs.crabnebula }}
           }
 
+      # The service must take down the driver's whole process tree, so anything left on Windows is a bug.
+      - name: 🔍 Check Leftover Processes [CrabNebula]
+        id: leftover-crabnebula
+        if: always() && runner.os == 'Windows' && steps.cn-key.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          for ($i = 0; $i -lt 10; $i++) {
+            $left = Get-Process -Name 'tauri-driver','test-runner-backend','tauri-e2e-app' -ErrorAction SilentlyContinue
+            if (-not $left) { exit 0 }
+            Start-Sleep -Milliseconds 500
+          }
+          $left | ForEach-Object { Write-Output "::error::$($_.ProcessName) (PID $($_.Id)) outlived the CrabNebula provider tests" }
+          $left | Stop-Process -Force -ErrorAction SilentlyContinue
+          "leftover=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: 🧹 Post-cleanup [CrabNebula]
-        if: always() && steps.cn-key.outputs.run == 'true'
+        if: always() && runner.os != 'Windows' && steps.cn-key.outputs.run == 'true'
         shell: bash
         run: |
           echo "Cleaning up after CrabNebula provider tests..."
-          if [ "${{ runner.os }}" == "Windows" ]; then
-            powershell -Command "Get-Process -Name 'tauri-e2e-app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-            powershell -Command "Get-Process -Name 'test-runner-backend' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-            powershell -Command "Get-Process -Name 'tauri-driver' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue" || true
-          else
-            pkill -9 -f tauri-e2e-app || true
-            pkill -9 -f test-runner-backend || true
-            pkill -9 -f tauri-driver || true
-          fi
+          pkill -9 -f tauri-e2e-app || true
+          pkill -9 -f test-runner-backend || true
+          pkill -9 -f tauri-driver || true
 
       - name: 🐛 Debug Information [CrabNebula]
         if: always() && steps.cn-key.outputs.run == 'true'
@@ -622,6 +632,11 @@ jobs:
           check_result "External" "$external"
           check_result "Embedded" "$embedded"
           check_result "CrabNebula" "$crabnebula"
+
+          if [ "${{ steps.leftover-external.outputs.leftover }}" = "true" ] || [ "${{ steps.leftover-crabnebula.outputs.leftover }}" = "true" ]; then
+            echo "::error::Processes outlived the provider tests on Windows; see the leftover-process steps"
+            failed=true
+          fi
 
           # A skipped CrabNebula leg (e.g. no CN_API_KEY) must not count as verified for the keyed run.
           if [ "${{ inputs.require_crabnebula }}" = "true" ] && [ "${{ steps.cn-key.outputs.run }}" != "true" ]; then
