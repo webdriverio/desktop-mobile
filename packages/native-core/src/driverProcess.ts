@@ -395,8 +395,7 @@ export class DriverProcess {
       return;
     }
     if (process.platform === 'win32' && this._proc.pid !== undefined) {
-      // On Windows, proc.kill() terminates only the driver process itself, leaving
-      // descendants (msedgedriver, the app, or the real driver behind a .cmd/.exe shim) running.
+      // On Windows, proc.kill() ends only the driver, leaving its descendants running
       killWindowsProcessTree(this._proc);
     } else {
       this._proc.kill(signal);
