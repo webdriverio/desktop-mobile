@@ -94,9 +94,18 @@ function browserSessionCapabilities(capabilities: TauriCapabilities): TauriCapab
   return copy as TauriCapabilities;
 }
 
-export const { init, cleanup } = withStandaloneLogs(start, stop);
+const session = withStandaloneLogs(initSession, cleanupSession);
 
-async function start(
+/** Start a standalone Tauri session and return its WebdriverIO browser. */
+export const init = session.init;
+
+/**
+ * Clean up Tauri service for a standalone session.
+ * Call this when you're done with a browser instance created via init().
+ */
+export const cleanup = session.cleanup;
+
+async function initSession(
   callerCapabilities: TauriCapabilities,
   globalOptions?: TauriServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -160,11 +169,7 @@ async function start(
   }
 }
 
-/**
- * Clean up Tauri service for a standalone session
- * Call this when you're done with a browser instance created via init()
- */
-async function stop(browser: WebdriverIO.Browser): Promise<void> {
+async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Tauri standalone session...');
 
   const launcher = activeLaunchers.get(browser);

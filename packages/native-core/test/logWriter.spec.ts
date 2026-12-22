@@ -50,7 +50,7 @@ async function stop(session: Awaited<ReturnType<typeof start>>) {
 }
 
 describe('standalone log writers', () => {
-  it('routes stream events to the registering session and leaves the other session and runner open', async () => {
+  it('should route stream lines to the session that registered them and leave the other session and runner open', async () => {
     const runner = getLogWriter(service);
     runner.initialize(join(root, 'runner'));
     const { init, cleanup } = withStandaloneLogs(start, stop);
@@ -66,13 +66,13 @@ describe('standalone log writers', () => {
     const logA = await readLog(a.file);
     expect(logA).toContain('only A');
     expect(logA).not.toContain('only B');
-    const text = await readLog(b.file);
-    expect(text).toContain('only B');
-    expect(text).toContain('after A closed');
-    expect(text).not.toContain('only A');
+    const logB = await readLog(b.file);
+    expect(logB).toContain('only B');
+    expect(logB).toContain('after A closed');
+    expect(logB).not.toContain('only A');
   });
 
-  it('keeps two concurrent sessions in the same directory separate even within one millisecond', async () => {
+  it('should give sessions started in the same millisecond separate files', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const { init, cleanup } = withStandaloneLogs(start, stop);
@@ -85,7 +85,7 @@ describe('standalone log writers', () => {
     }
   });
 
-  it('flushes a failed startup without closing the live session or masking the error', async () => {
+  it("should flush a failed startup's log without closing the live session or masking the error", async () => {
     const error = new Error('failed to prepare');
     const { init, cleanup } = withStandaloneLogs(start, stop);
     const live = await init(join(root, 'live'));
@@ -105,7 +105,7 @@ describe('standalone log writers', () => {
     expect(await readLog(live.file)).toContain('still open');
   });
 
-  it('keeps a runner callback out of a standalone session', async () => {
+  it("should keep a runner callback on the runner's writer inside a standalone session", async () => {
     const runner = getLogWriter(service);
     let observed: unknown;
     const callback = bindLogContext(() => {

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { closeLogWriter, getLogWriter, withStandaloneLogs } from '@wdio/native-core';
+import { getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type { Browser as PuppeteerBrowser } from 'puppeteer-core';
 import { assert, expect, it, onTestFinished } from 'vitest';
 
@@ -41,27 +41,28 @@ async function start(dir: string) {
   };
 }
 
-it.each([0, 1])('routes CDP events to their own files when standalone session %i closes first', async (first) => {
+it.each([
+  { first: 'A', last: 'B' },
+  { first: 'B', last: 'A' },
+] as const)('should route CDP logs to each session file when $first closes before $last', async ({ first, last }) => {
   const root = await mkdtemp(join(tmpdir(), 'wdio-electron-'));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const { init, cleanup } = withStandaloneLogs(start, async ({ manager }) => {
     manager.stopCapture();
-    await closeLogWriter('electron-service');
   });
-  const sessions = await Promise.all([init(join(root, 'a')), init(join(root, 'b'))]);
+  const [A, B] = await Promise.all([init(join(root, 'a')), init(join(root, 'b'))]);
+  const sessions = { A, B };
 
-  sessions[0].emit('from A');
-  sessions[1].emit('from B');
+  A.emit('from A');
+  B.emit('from B');
   await cleanup(sessions[first]);
-  sessions[1 - first].emit('still active');
-  await cleanup(sessions[1 - first]);
+  sessions[last].emit('still active');
+  await cleanup(sessions[last]);
 
-  for (const [index, session] of sessions.entries()) {
-    const log = await readFile(session.file, 'utf8');
-    for (const source of ['MainProcess', 'Renderer']) {
-      expect(log).toContain(`[Electron:${source}] from ${index === 0 ? 'A' : 'B'}`);
-      expect(log.includes(`[Electron:${source}] still active`)).toBe(index !== first);
-    }
-    expect(log).not.toContain(index === 0 ? 'from B' : 'from A');
-  }
+  const lines = async (file: string) => (await readFile(file, 'utf8')).match(/\[Electron:\w+\] .+/g);
+  const expected = (...messages: string[]) =>
+    messages.flatMap((message) => [`[Electron:MainProcess] ${message}`, `[Electron:Renderer] ${message}`]);
+
+  expect(await lines(sessions[first].file)).toEqual(expected(`from ${first}`));
+  expect(await lines(sessions[last].file)).toEqual(expected(`from ${last}`, 'still active'));
 });

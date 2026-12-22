@@ -21,6 +21,7 @@ export interface LogCaptureOptions {
  * Manages CDP event listeners for console log capture
  */
 export class LogCaptureManager {
+  // Bound at construction, so CDP events write to the session that created this manager.
   private readonly forwardLog = bindLogContext(forwardLog);
   private mainProcessListener?: (event: unknown, sessionId?: string) => void;
   private rendererListeners: Map<string, (event: unknown, sessionId?: string) => void> = new Map();

@@ -78,9 +78,15 @@ function browserSessionCapabilities(capabilities: DioxusCapabilities): DioxusCap
   return copy as DioxusCapabilities;
 }
 
-export const { init, cleanup } = withStandaloneLogs(start, stop);
+const session = withStandaloneLogs(initSession, cleanupSession);
 
-async function start(
+/** Start a standalone Dioxus session and return its WebdriverIO browser. */
+export const init = session.init;
+
+/** Clean up a standalone Dioxus session created by `init()`. */
+export const cleanup = session.cleanup;
+
+async function initSession(
   callerCapabilities: DioxusCapabilities,
   globalOptions?: DioxusServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -145,10 +151,7 @@ async function start(
   return browser;
 }
 
-/**
- * Clean up a standalone Dioxus session created by `init()`.
- */
-async function stop(browser: WebdriverIO.Browser): Promise<void> {
+async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Dioxus standalone session…');
 
   const launcher = activeLaunchers.get(browser);

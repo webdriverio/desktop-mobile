@@ -67,7 +67,7 @@ export class LogWriter {
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const contextSuffix = context?.workerId ? `-${context.workerId}` : '';
-    // createWriteStream opens asynchronously, so a second session can pick the same path before it exists.
+    // Writers started in the same millisecond get the same name. Track open paths, because the file may not exist yet.
     const stem = join(this.logDir, `wdio${contextSuffix}-${timestamp}`);
     let file = `${stem}.log`;
     for (let n = 2; openFiles.has(resolve(file)); n++) {
@@ -131,13 +131,13 @@ function currentWriters(): Writers {
   return standalone.getStore() ?? runnerWriters;
 }
 
-// Stream and CDP callbacks can run in the emitter's context, outside the session that registered them.
+/** Run `forward` with the log writers that were current when it was bound. */
 export function bindLogContext<Args extends unknown[]>(forward: (...args: Args) => void): (...args: Args) => void {
   const writers = currentWriters();
   return (...args) => standalone.run(writers, forward, ...args);
 }
 
-/** Keep a standalone session's log writers together from startup through its last shutdown message. */
+/** Give each standalone session its own log writers, from `init` through the end of `cleanup`. */
 export function withStandaloneLogs<Args extends unknown[], Browser extends object>(
   start: (...args: Args) => Promise<Browser>,
   stop: (browser: Browser) => Promise<void>,
