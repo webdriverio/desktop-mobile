@@ -104,6 +104,37 @@ describe('followWebdriverio', () => {
     ]);
   });
 
+  const followWithRepository = (repository: { url?: string } | string | undefined) => {
+    const infos = [info('webdriverio', '10.2.0', '10.3.0'), info('@wdio/cli', '10.2.0', '10.2.0')];
+    const packuments = new Map([
+      ['webdriverio', published({ '10.2.0': old, '10.3.0': old })],
+      ['@wdio/cli', { ...published({ '10.2.0': old, '10.3.0': old }), repository }],
+    ]);
+    followWebdriverio(infos, packuments, now, day);
+    return infos[1].latestVersion;
+  };
+
+  it.each([
+    { url: 'git+https://github.com/webdriverio/webdriverio.git' },
+    { url: 'https://github.com/WebdriverIO/webdriverio/' },
+    { url: 'git+ssh://git@github.com/webdriverio/webdriverio.git#main' },
+    { url: 'git@github.com:webdriverio/webdriverio.git' },
+    'github:webdriverio/webdriverio',
+    'webdriverio/webdriverio',
+  ])('should group a package whose repository is %j', (repository) => {
+    expect(followWithRepository(repository)).toBe('10.3.0');
+  });
+
+  it.each([
+    undefined,
+    {},
+    { url: 'https://github.com/webdriverio/visual-testing.git' },
+    { url: 'https://github.com/webdriverio/webdriverio-extras.git' },
+    { url: 'https://github.com/someone/webdriverio.git' },
+  ])('should leave out a package whose repository is %j', (repository) => {
+    expect(followWithRepository(repository)).toBe('10.2.0');
+  });
+
   it("should keep them all and say which is missing when one hasn't published webdriverio's pick", () => {
     const infos = [
       info('webdriverio', '10.2.0-alpha.100', '10.2.0-alpha.101'),

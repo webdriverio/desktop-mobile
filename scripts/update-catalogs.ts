@@ -157,7 +157,12 @@ interface Packument {
 // service, version independently and can collide with a webdriverio version by coincidence.
 const isWdioMonorepoPackage = (packument: Packument) => {
   const url = typeof packument.repository === 'string' ? packument.repository : packument.repository?.url;
-  return url !== undefined && /github\.com[/:]webdriverio\/webdriverio(\.git)?$/.test(url);
+  return (
+    url !== undefined &&
+    /^(?:(?:git\+)?\w+:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|github:)?webdriverio\/webdriverio(?:\.git)?\/?(?:#.*)?$/i.test(
+      url,
+    )
+  );
 };
 
 // A package's upcoming release is the newer of its `next` and `latest` tags, as WebdriverIO's `next` stays on its last
