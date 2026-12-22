@@ -40,8 +40,14 @@ function makeBridge(initialWindow: FakeWindow = {}): {
     if (method !== 'Runtime.evaluate') {
       throw new Error(`unexpected CDP method ${method}`);
     }
-    const value = vm.runInContext(params.expression, sandbox);
-    const resolved = await Promise.resolve(value);
+    let resolved: unknown;
+    try {
+      resolved = await Promise.resolve(vm.runInContext(params.expression, sandbox));
+    } catch (error) {
+      // Like CDP, report a thrown or rejected script as exceptionDetails rather than failing the call.
+      const description = error instanceof Error ? (error.stack ?? String(error)) : String(error);
+      return { exceptionDetails: { text: 'Uncaught', exception: { description } } };
+    }
     // returnByValue semantics: serialise then revive.
     const cloned = resolved === undefined ? undefined : JSON.parse(JSON.stringify(resolved));
     return { result: { value: cloned } };
@@ -381,6 +387,18 @@ describe('createMock (Electrobun mocking)', () => {
       expect(result).toBe('temporary');
       const spy = (window.api as { fetchData: () => unknown }).fetchData;
       expect(spy()).toBe('default');
+    });
+
+    it('should resolve to undefined when the callback returns nothing', async () => {
+      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', bridge, store);
+
+      const result = await mock.withImplementation(
+        () => 'temporary',
+        () => undefined,
+      );
+
+      expect(result).toBeUndefined();
     });
 
     it('should restore previous mockImplementation, once-queue, and pass window.__WDIO_ELECTROBUN__ to the callback', async () => {

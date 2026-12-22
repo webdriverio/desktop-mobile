@@ -277,21 +277,28 @@ export function buildSetImplementationScript(target: string, source: string, onc
  * Temporarily swap `implSource` onto the target's inner spy, run `callbackSource`
  * in the webview with `window.__WDIO_ELECTROBUN__ || {}`, and restore the previous
  * implementation once the callback settles (whether it resolves, returns, or throws).
+ * Resolves to `{ __wdio_value__ }` or `{ __wdio_error__ }`, so the caller can rethrow
+ * the callback's own message rather than the evaluation's wrapped one.
  */
 export function buildWithImplementationScript(target: string, implSource: string, callbackSource: string): string {
   const key = pathLiteral(target);
   return `(async function() {
-    var reg = ${REGISTRY};
-    var entry = reg && reg[${key}];
-    if (!entry || !entry.spy || typeof entry.spy.withImplementation !== 'function') {
-      throw new Error(${key} + ' is not mocked in this window');
+    try {
+      var reg = ${REGISTRY};
+      var entry = reg && reg[${key}];
+      if (!entry || !entry.spy || typeof entry.spy.withImplementation !== 'function') {
+        throw new Error(${key} + ' is not mocked in this window');
+      }
+      var impl = (${implSource});
+      var callback = (${callbackSource});
+      var eb = window.__WDIO_ELECTROBUN__ || {};
+      var value = await entry.spy.withImplementation(impl, async function() {
+        return await callback(eb);
+      });
+      return { __wdio_value__: value };
+    } catch (e) {
+      return { __wdio_error__: e instanceof Error ? e.message : String(e) };
     }
-    var impl = (${implSource});
-    var callback = (${callbackSource});
-    var eb = window.__WDIO_ELECTROBUN__ || {};
-    return await entry.spy.withImplementation(impl, async function() {
-      return await callback(eb);
-    });
   })()`;
 }
 

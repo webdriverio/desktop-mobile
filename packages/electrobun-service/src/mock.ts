@@ -188,7 +188,18 @@ export async function createMock(
       fnSource(implFn, target, 'withImplementation'),
       fnSource(callbackFn, target, 'withImplementation callback'),
     );
-    return runThenSync(mock, () => evaluateInActiveTarget<Awaited<ReturnValue>>(bridge, script, mockContext));
+    return runThenSync(mock, async (): Promise<Awaited<ReturnValue>> => {
+      // JSON drops an undefined property, so a callback returning undefined comes back as `{}`.
+      const envelope = await evaluateInActiveTarget<{ __wdio_value__?: Awaited<ReturnValue>; __wdio_error__?: string }>(
+        bridge,
+        script,
+        mockContext,
+      );
+      if (envelope && '__wdio_error__' in envelope) {
+        throw new Error(String(envelope.__wdio_error__));
+      }
+      return envelope?.__wdio_value__ as Awaited<ReturnValue>;
+    });
   };
 
   const resetOuter = () => {
