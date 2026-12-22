@@ -508,7 +508,7 @@ jobs:
         shell: pwsh
         run: |
           for ($i = 0; $i -lt 10; $i++) {
-            $left = Get-Process -Name 'tauri-driver','test-runner-backend','tauri-e2e-app' -ErrorAction SilentlyContinue
+            $left = Get-Process -Name 'tauri-driver','msedgedriver','test-runner-backend','tauri-e2e-app' -ErrorAction SilentlyContinue
             if (-not $left) { exit 0 }
             Start-Sleep -Milliseconds 500
           }
