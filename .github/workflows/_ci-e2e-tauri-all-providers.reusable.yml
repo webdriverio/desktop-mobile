@@ -385,10 +385,10 @@ jobs:
         if: always() && runner.os == 'Windows' && !inputs.crabnebula_only
         shell: pwsh
         run: |
-          for ($i = 0; $i -lt 10; $i++) {
+          for ($i = 0; $i -le 10; $i++) {
             $left = Get-Process -Name 'tauri-driver','msedgedriver','tauri-e2e-app' -ErrorAction SilentlyContinue
             if (-not $left) { exit 0 }
-            Start-Sleep -Milliseconds 500
+            if ($i -lt 10) { Start-Sleep -Milliseconds 500 }
           }
           $left | ForEach-Object { Write-Output "::error::$($_.ProcessName) (PID $($_.Id)) outlived the External provider tests" }
           $left | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -507,10 +507,10 @@ jobs:
         if: always() && runner.os == 'Windows' && steps.cn-key.outputs.run == 'true'
         shell: pwsh
         run: |
-          for ($i = 0; $i -lt 10; $i++) {
+          for ($i = 0; $i -le 10; $i++) {
             $left = Get-Process -Name 'tauri-driver','msedgedriver','test-runner-backend','tauri-e2e-app' -ErrorAction SilentlyContinue
             if (-not $left) { exit 0 }
-            Start-Sleep -Milliseconds 500
+            if ($i -lt 10) { Start-Sleep -Milliseconds 500 }
           }
           $left | ForEach-Object { Write-Output "::error::$($_.ProcessName) (PID $($_.Id)) outlived the CrabNebula provider tests" }
           $left | Stop-Process -Force -ErrorAction SilentlyContinue
