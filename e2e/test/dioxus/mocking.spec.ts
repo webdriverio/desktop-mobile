@@ -91,9 +91,9 @@ describe('Dioxus mocking', () => {
     const invokeError = () =>
       browser.dioxus.execute(async ({ invoke }) => {
         try {
-          return await invoke('get_platform_info');
+          return { resolved: await invoke('get_platform_info') };
         } catch (e) {
-          return e instanceof Error ? `Error: ${e.message}` : e;
+          return { rejected: e instanceof Error ? `Error: ${e.message}` : e };
         }
       });
 
@@ -140,10 +140,10 @@ describe('Dioxus mocking', () => {
     it('should reject with mockRejectedValue, keeping an Error message', async () => {
       const mock = await browser.dioxus.mock('get_platform_info');
       await mock.mockRejectedValue('plain error');
-      expect(await invokeError()).toBe('plain error');
+      expect(await invokeError()).toEqual({ rejected: 'plain error' });
 
       await mock.mockRejectedValue(new Error('connection failed'));
-      expect(await invokeError()).toBe('Error: connection failed');
+      expect(await invokeError()).toEqual({ rejected: 'Error: connection failed' });
     });
 
     it('should use mockRejectedValueOnce in order, then fall back to the default', async () => {
@@ -152,9 +152,9 @@ describe('Dioxus mocking', () => {
       await mock.mockRejectedValueOnce(new Error('first error'));
       await mock.mockRejectedValueOnce('second error');
 
-      expect(await invokeError()).toBe('Error: first error');
-      expect(await invokeError()).toBe('second error');
-      expect(await invokeError()).toBe('Error: default error');
+      expect(await invokeError()).toEqual({ rejected: 'Error: first error' });
+      expect(await invokeError()).toEqual({ rejected: 'second error' });
+      expect(await invokeError()).toEqual({ rejected: 'Error: default error' });
     });
 
     it('should clear the history with mockClear and keep the implementation', async () => {
@@ -177,6 +177,7 @@ describe('Dioxus mocking', () => {
       await mock.mockReturnValue({ os: 'default' });
       await mock.mockImplementationOnce(() => ({ os: 'once' }));
       await invokeInfo();
+      await mock.mockImplementationOnce(() => ({ os: 'queued' }));
       await mock.update();
 
       await mock.mockReset();
