@@ -679,7 +679,7 @@ expect(clipboardText).toBe('some real clipboard text');
 
 ### `isMockFunction()`
 
-Checks whether a target path is mocked, or whether a value is an Electron mock function.
+Checks if a target is mocked, or if a value is an Electron mock function. If using TypeScript, narrows down the value's type.
 
 **Signature:**
 
@@ -697,10 +697,7 @@ browser.electron.isMockFunction(fn: unknown): fn is ElectronMockInstance
 
 **Returns:**
 
-`boolean`
-
-- With a string target, `true` while a mock for that API function, class, or browser-mode IPC channel is registered; `mockRestore()` and `restoreAllMocks()` unregister it in both native and browser mode. In multiremote, an instance checks its own mocks, and the root checks every instance's.
-- With any other value, `true` if it's an Electron mock function. This form is a TypeScript type guard: the type narrows to `ElectronMockInstance`.
+`boolean` - `true` if the target is mocked or the value is a mock function, `false` otherwise
 
 **Example:**
 

@@ -943,8 +943,6 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
   } as unknown as ElectronServiceAPI<Target>;
 }
 
-// A multiremote root covers its own instances' mocks plus any mocks created on the root itself,
-// matching getMockOwners() without leaking mocks from unrelated services sharing the process.
 function getMocksInScope(
   browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
 ): [string, ElectronFunctionMock][] {
