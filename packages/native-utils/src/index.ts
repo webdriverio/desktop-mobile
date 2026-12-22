@@ -38,6 +38,7 @@ export {
   hasTopLevelArrow,
   isFunctionSource,
   type ScriptDetectOptions,
+  startsWithFunctionKeyword,
   wrapStringScriptBody,
 } from './script-detect.js';
 export { selectExecutable, validateBinaryPaths } from './selectExecutable.js';
