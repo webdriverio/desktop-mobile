@@ -503,7 +503,7 @@ expect(mockGetUser).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. For example, `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('app.getName')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` and `mockAll()` throw: create mocks on each instance instead.
+**Multiremote:** Each instance has its own mocks. For example, `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` and `mockAll()` throw: create mocks on each instance instead.
 
 **See Also:**
 
@@ -718,6 +718,8 @@ expect(browser.electron.isMockFunction(() => {})).toBe(false);
 ```
 
 **Browser Mode:** Both forms work in browser mode. Pass the IPC channel name (e.g., `browser.electron.isMockFunction('get-user-data')`) or a mock object.
+
+**Multiremote:** Given a target, an instance checks only its own mocks, and the root checks every instance's. Given a value, it only checks that it's a mock function, whichever instance created it.
 
 ---
 
