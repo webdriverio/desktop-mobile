@@ -199,6 +199,16 @@ describe('Electrobun Mocking', () => {
     it('should return false for a non-mocked target', async () => {
       expect(await browser.electrobun.isMockFunction('not_mocked_fn')).toBe(false);
     });
+
+    it('should return false once the mock is restored', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      expect(browser.electrobun.isMockFunction('readValue')).toBe(true);
+
+      await mockReadValue.mockRestore();
+
+      expect(browser.electrobun.isMockFunction('readValue')).toBe(false);
+    });
   });
 
   describe('mock object functionality', () => {
