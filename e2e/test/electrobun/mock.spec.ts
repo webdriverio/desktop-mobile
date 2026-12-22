@@ -128,6 +128,56 @@ describe('Electrobun Mocking', () => {
     });
   });
 
+  describe('withImplementation', () => {
+    it('should use the withImplementation implementation until an async callback settles', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('default');
+
+      // The callback runs in the webview, so it reaches the target through globalThis, not a closure.
+      const result = await mockReadValue.withImplementation(
+        () => 'temporary',
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return (globalThis as unknown as Record<string, () => unknown>).readValue();
+        },
+      );
+
+      expect(result).toBe('temporary');
+      expect(mockReadValue.mock.calls).toHaveLength(1);
+      expect(await callTarget('readValue')).toBe('default');
+    });
+
+    it('should reject withImplementation with the callback error and restore the implementation', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('default');
+
+      await expect(
+        mockReadValue.withImplementation(
+          () => 'temporary',
+          () => {
+            throw new Error('callback error');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'callback error' });
+      expect(await callTarget('readValue')).toBe('default');
+    });
+
+    it('should reject withImplementation with a plain error once the target is no longer mocked', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockRestore();
+
+      await expect(
+        mockReadValue.withImplementation(
+          () => 'temporary',
+          () => undefined,
+        ),
+      ).rejects.toThrow(/^readValue is not mocked in this window$/);
+    });
+  });
+
   describe('browser.electrobun.clearAllMocks', () => {
     it('should clear call history without removing the mock', async () => {
       await defineTarget('readValue');
