@@ -138,10 +138,14 @@ const SETUP = `
       spy.mockClear = function() {
         _calls.length = 0; _results.length = 0; _invocationCallOrder.length = 0; return spy;
       };
+      var clearBehaviour = function() {
+        _implQueue = []; _defaultImpl = undefined; _defaultReturnValue = NOT_SET;
+        _defaultResolvedValue = NOT_SET; _defaultRejectedValue = NOT_SET; _returnThis = false;
+      };
       spy.mockReset = function() {
         spy.mockClear();
-        _implQueue = []; _defaultImpl = undefined; _defaultReturnValue = NOT_SET;
-        _defaultResolvedValue = NOT_SET; _defaultRejectedValue = NOT_SET; _returnThis = false; return spy;
+        clearBehaviour();
+        return spy;
       };
       spy.withImplementation = function(fn, callback) {
         var prevImpl = _defaultImpl;
@@ -158,12 +162,8 @@ const SETUP = `
           _defaultRejectedValue = prevRejectedValue;
           _returnThis = prevReturnThis;
         };
+        clearBehaviour();
         _defaultImpl = fn;
-        _implQueue = [];
-        _defaultReturnValue = NOT_SET;
-        _defaultResolvedValue = NOT_SET;
-        _defaultRejectedValue = NOT_SET;
-        _returnThis = false;
         var result;
         try {
           result = callback();
@@ -274,11 +274,8 @@ export function buildSetImplementationScript(target: string, source: string, onc
 }
 
 /**
- * Temporarily swap `implSource` onto the target's inner spy, run `callbackSource`
- * in the webview with `window.__WDIO_ELECTROBUN__ || {}`, and restore the previous
- * implementation once the callback settles (whether it resolves, returns, or throws).
- * Resolves to `{ __wdio_value__ }` or `{ __wdio_error__ }`, so the caller can rethrow
- * the callback's own message rather than the evaluation's wrapped one.
+ * Run `callbackSource` with `implSource` in place on the target's spy.
+ * Resolves to `{ __wdio_value__ }` or `{ __wdio_error__ }`, so the caller rethrows the callback's own message, not the evaluation's wrapped one.
  */
 export function buildWithImplementationScript(target: string, implSource: string, callbackSource: string): string {
   const key = pathLiteral(target);

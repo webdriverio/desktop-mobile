@@ -371,7 +371,7 @@ describe('createMock (Electrobun mocking)', () => {
   });
 
   describe('withImplementation', () => {
-    it('should use the temporary implementation until an async callback settles, then restore the previous value', async () => {
+    it('should use the temporary implementation until an async callback settles', async () => {
       const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
       const mock = await createMock('api.fetchData', bridge, store);
       await mock.mockReturnValue('default');
@@ -401,7 +401,7 @@ describe('createMock (Electrobun mocking)', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should restore previous mockImplementation, once-queue, and pass window.__WDIO_ELECTROBUN__ to the callback', async () => {
+    it('should pass window.__WDIO_ELECTROBUN__ to the callback and restore the implementation and once-queue', async () => {
       const { bridge, window } = makeBridge({
         __WDIO_ELECTROBUN__: { tag: 'eb-surface' },
         api: { fetchData: () => 'real' },

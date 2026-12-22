@@ -47,7 +47,7 @@ const log = createLogger(SERVICE_NAME, 'mock');
  * Native and bound functions stringify to `{ [native code] }`, which would land
  * in the page as a SyntaxError — reject them up front with an actionable message.
  */
-function fnSource(fn: (...args: never[]) => unknown, target: string, label = 'mockImplementation'): string {
+function fnSource(fn: (...args: never[]) => unknown, target: string, label: string): string {
   const source = fn.toString();
   if (/\{\s*\[native code\]\s*\}/.test(source)) {
     throw new Error(
@@ -55,11 +55,7 @@ function fnSource(fn: (...args: never[]) => unknown, target: string, label = 'mo
         'native or bound functions stringify to "[native code]" and cannot be evaluated in the webview',
     );
   }
-  // Parse-check with the page-side wrapping `(${source})` (see
-  // buildSetImplementationScript / buildWithImplementationScript): method shorthands
-  // (`{ fetch(x) { … } }.fetch`) stringify without the `function` keyword and would
-  // otherwise only fail in the webview as an opaque SyntaxError. new Function compiles
-  // without executing.
+  // Builders wrap the source as `(${source})`. Method shorthands stringify without `function`, so they would only fail in the webview as an opaque SyntaxError. new Function compiles without running.
   try {
     new Function(`return (${source});`);
   } catch {
@@ -152,7 +148,7 @@ export async function createMock(
   mock.mockImplementation = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, fnSource(implFn, target)),
+      buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementation')),
       mockContext,
     );
     return mock;
@@ -161,7 +157,7 @@ export async function createMock(
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, fnSource(implFn, target), true),
+      buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementationOnce'), true),
       mockContext,
     );
     return mock;
@@ -189,7 +185,7 @@ export async function createMock(
       fnSource(callbackFn, target, 'withImplementation callback'),
     );
     return runThenSync(mock, async (): Promise<Awaited<ReturnValue>> => {
-      // JSON drops an undefined property, so a callback returning undefined comes back as `{}`.
+      // JSON drops an undefined property, so `{}` means the callback returned undefined.
       const envelope = await evaluateInActiveTarget<{ __wdio_value__?: Awaited<ReturnValue>; __wdio_error__?: string }>(
         bridge,
         script,
