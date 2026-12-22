@@ -192,6 +192,15 @@ describe('Tauri Mocking', () => {
     it('should return false when provided with a non-mocked command', async () => {
       expect(await browser.tauri.isMockFunction('non_existent_command')).toBe(false);
     });
+
+    it('should return false once the mock is restored', async () => {
+      const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(true);
+
+      await mockReadClipboard.mockRestore();
+
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(false);
+    });
   });
 
   describe('mock object functionality', () => {

@@ -34,6 +34,15 @@ describe('Dioxus mocking', () => {
     expect(browser.dioxus.isMockFunction('no_such')).toBe(false);
   });
 
+  it('should report isMockFunction false once the mock is restored', async () => {
+    const mock = await browser.dioxus.mock('get_platform_info');
+    expect(browser.dioxus.isMockFunction('get_platform_info')).toBe(true);
+
+    await mock.mockRestore();
+
+    expect(browser.dioxus.isMockFunction('get_platform_info')).toBe(false);
+  });
+
   it('should clearAllMocks without restoring', async () => {
     const mock = await browser.dioxus.mock('get_platform_info');
     await mock.mockReturnValue({ os: 'x' });
