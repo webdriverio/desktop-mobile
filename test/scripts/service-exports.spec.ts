@@ -50,7 +50,12 @@ const SURFACES: Record<string, Surface> = {
       'getElectronBinaryPath',
       'getElectronVersion',
     ],
-    types: [],
+    types: [
+      'ElectronCapabilities',
+      'ElectronServiceCapabilities',
+      'ElectronServiceGlobalOptions',
+      'ElectronServiceOptions',
+    ],
   },
   'flutter-service': {
     values: ['default', 'launcher', 'startWdioSession', 'cleanupWdioSession', 'createFlutterCapabilities'],
