@@ -54,6 +54,14 @@ export interface ElectrobunMockInstance extends Omit<Mock, MockOverride> {
   mockReset(): Promise<ElectrobunMock>;
   mockRestore(): Promise<ElectrobunMock>;
   mockReturnThis(): Promise<ElectrobunMock>;
+  /**
+   * Runs `callbackFn` in the app's webview with `implFn` in place, then restores the previous implementation.
+   * Resolves with the callback's result once it settles.
+   */
+  withImplementation<ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (eb: ElectrobunAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>>;
   mockName(name: string): ElectrobunMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
