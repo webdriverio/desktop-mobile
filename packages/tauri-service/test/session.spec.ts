@@ -33,7 +33,8 @@ const {
   launcherState: { isBrowserMode: false },
 }));
 
-vi.mock('@wdio/native-core', () => ({
+vi.mock('@wdio/native-core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wdio/native-core')>()),
   getLogWriter: vi.fn().mockReturnValue({
     initialize: mockLogWriterInitialize,
     getLogDir: mockLogWriterGetLogDir,
