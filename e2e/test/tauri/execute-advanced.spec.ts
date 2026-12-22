@@ -51,6 +51,19 @@ describe('Tauri Execute - Advanced Patterns', () => {
     ).rejects.toThrow('Test error from execute');
   });
 
+  it('should run a script that throws only once', async () => {
+    await expect(
+      browser.tauri.execute(() => {
+        const page = window as unknown as { throwingRuns?: number };
+        page.throwingRuns = (page.throwingRuns ?? 0) + 1;
+        throw new Error('thrown once');
+      }),
+    ).rejects.toMatchObject({ message: 'thrown once' });
+
+    const runs = await browser.tauri.execute(() => (window as unknown as { throwingRuns?: number }).throwingRuns);
+    expect(runs).toBe(1);
+  });
+
   it('should handle promise rejections in execute', async () => {
     await expect(
       browser.tauri.execute(async () => {
