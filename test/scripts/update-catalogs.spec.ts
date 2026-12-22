@@ -119,16 +119,19 @@ describe('followWebdriverio', () => {
     { url: 'https://github.com/WebdriverIO/webdriverio/' },
     { url: 'git+ssh://git@github.com/webdriverio/webdriverio.git#main' },
     { url: 'git@github.com:webdriverio/webdriverio.git' },
+    { url: 'https://www.github.com/webdriverio/webdriverio/tree/main/packages/wdio-cli' },
     'github:webdriverio/webdriverio',
     'webdriverio/webdriverio',
+    undefined,
+    {},
+    { url: 'https://example.com/wdio.git' },
   ])('should group a package whose repository is %j', (repository) => {
     expect(followWithRepository(repository)).toBe('10.3.0');
   });
 
   it.each([
-    undefined,
-    {},
     { url: 'https://github.com/webdriverio/visual-testing.git' },
+    'github:webdriverio/visual-testing',
     { url: 'https://github.com/webdriverio/webdriverio-extras.git' },
     { url: 'https://github.com/someone/webdriverio.git' },
   ])('should leave out a package whose repository is %j', (repository) => {

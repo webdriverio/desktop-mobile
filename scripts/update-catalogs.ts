@@ -154,15 +154,12 @@ interface Packument {
 }
 
 // Only packages from the webdriverio monorepo are released in lockstep. Others under @wdio/, such as the visual
-// service, version independently and can collide with a webdriverio version by coincidence.
-const isWdioMonorepoPackage = (packument: Packument) => {
+// service, version independently and can collide with a webdriverio version by coincidence. A package is left out only
+// when its repository clearly names another one, as wrongly leaving one out would split the pins silently.
+const isFromAnotherRepository = (packument: Packument) => {
   const url = typeof packument.repository === 'string' ? packument.repository : packument.repository?.url;
-  return (
-    url !== undefined &&
-    /^(?:(?:git\+)?\w+:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|github:)?webdriverio\/webdriverio(?:\.git)?\/?(?:#.*)?$/i.test(
-      url,
-    )
-  );
+  const match = url && /^(?:.*github(?:\.com[/:]|:))?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/#].*)?$/i.exec(url);
+  return !!match && `${match[1]}/${match[2]}`.toLowerCase() !== 'webdriverio/webdriverio';
 };
 
 // A package's upcoming release is the newer of its `next` and `latest` tags, as WebdriverIO's `next` stays on its last
@@ -312,7 +309,7 @@ export function followWebdriverio(
       isWdioPackage(pkg.name) &&
       (packument?.versions === undefined
         ? pkg.currentVersion === wdio.currentVersion
-        : isWdioMonorepoPackage(packument) && packument.versions.includes(wdio.currentVersion))
+        : !isFromAnotherRepository(packument) && packument.versions.includes(wdio.currentVersion))
     );
   });
   const target = wdio.latestVersion === 'unknown' ? wdio.currentVersion : wdio.latestVersion;
