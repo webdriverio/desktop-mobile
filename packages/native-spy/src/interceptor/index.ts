@@ -1,7 +1,7 @@
 import { DioxusAdapter } from './dioxus.js';
 import { ElectronAdapter } from './electron.js';
 import type { Framework, FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
-import { buildRegistrationCheckScript } from './injection.js';
+import { buildRegistrationCheckScript, CALL_DATA_SNAPSHOT } from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { serializeHandler } from './serialize.js';
@@ -13,7 +13,7 @@ export type { Framework, InnerMockMethod, InnerMockSetterMethod } from './framew
 export type { IpcContext } from './ipcContext.js';
 export type { SerializedHandler } from './serialize.js';
 export type { BatchCallDataSlice, BatchCallDataTarget, MockCallData } from './syncProtocol.js';
-export { parseBatchCallData, parseCallData };
+export { CALL_DATA_SNAPSHOT, parseBatchCallData, parseCallData };
 
 export interface InterceptorOptions {
   context?: IpcContext;
