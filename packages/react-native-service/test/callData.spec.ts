@@ -18,3 +18,21 @@ it('copies repeated arguments independently and isolates unreadable values', () 
   expect(data.calls).toEqual([[shared, shared, unreadable, unreadable, '[Function]']]);
   expect(data.results).toEqual([{ type: 'return', value: '[Function]' }]);
 });
+
+it('caps a graph of repeated objects instead of expanding it', () => {
+  // 20 levels of two references each: 2^20 nodes if every occurrence is copied.
+  let value: unknown = { leaf: true };
+  for (let i = 0; i < 20; i++) {
+    value = { left: value, right: value };
+  }
+  const mock = {
+    calls: [[value]],
+    results: [{ type: 'return', value }],
+    invocationCallOrder: [0],
+  };
+  const read = new Function('globalThis', `return ${buildReadCallDataScript('save')}`);
+  const data = parseCallData(read({ __WDIO_RN_MOCKS__: { save: { spy: { mock } } } }));
+  const unreadable = expect.stringMatching(/^\[unserializable: /);
+  expect(data.calls).toEqual([[unreadable]]);
+  expect(data.results).toEqual([{ type: 'return', value: unreadable }]);
+});
