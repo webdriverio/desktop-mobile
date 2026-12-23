@@ -6,6 +6,12 @@ import { ReactNativeMockStore } from '../src/mockStore.js';
 import ReactNativeWorkerService from '../src/service.js';
 import type { ReactNativeCapabilities, ReactNativeServiceGlobalOptions } from '../src/types.js';
 
+vi.mock('../src/logCapture.js', () => ({
+  collectDeviceLogs: vi.fn(),
+  forwardDeviceLogs: vi.fn(),
+  startJsLogForwarding: vi.fn(),
+}));
+
 function connectedService(options: ReactNativeServiceGlobalOptions) {
   const service = new ReactNativeWorkerService(options, {} as ReactNativeCapabilities);
   const store = new ReactNativeMockStore();
@@ -48,6 +54,17 @@ describe('ReactNativeWorkerService.afterTest', () => {
     expect(mock.mockClear).not.toHaveBeenCalled();
     expect(mock.mockReset).not.toHaveBeenCalled();
     expect(mock.mockRestore).not.toHaveBeenCalled();
+  });
+
+  it('should still clear mocks when device-log forwarding throws', async () => {
+    const { collectDeviceLogs } = await import('../src/logCapture.js');
+    vi.mocked(collectDeviceLogs).mockRejectedValueOnce(new Error('logcat failed'));
+    const { service, mock } = connectedService({ clearMocks: true, captureBackendLogs: true });
+    Object.assign(service, { browser: {} as WebdriverIO.Browser, platform: 'android' });
+
+    await expect(service.afterTest()).rejects.toThrow('logcat failed');
+
+    expect(mock.mockClear).toHaveBeenCalledTimes(1);
   });
 });
 

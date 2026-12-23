@@ -127,7 +127,7 @@ interface FlutterServiceOptions {
   // Log capture: the device's logcat or syslog
   captureBackendLogs?: boolean;
 
-  // Clear, reset or restore every mock before each test
+  // Clear, reset or restore every mock after each test (afterTest)
   clearMocks?: boolean;
   resetMocks?: boolean;
   restoreMocks?: boolean;
@@ -135,6 +135,8 @@ interface FlutterServiceOptions {
 ```
 
 To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `browser.flutter.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead.
+
+Mock cleanup runs in `afterTest`, so mocks created in `beforeEach` stay intact for the test, but `afterEach` hooks cannot read cleared, reset or restored mocks.
 
 These don't work as described yet:
 
