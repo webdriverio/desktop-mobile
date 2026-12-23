@@ -55,7 +55,6 @@ export function appendUserDataDir(url: string, userDataDir: string): string {
  * @param this - Service context with access to browser and options
  * @param url - The deeplink URL to trigger (e.g., 'myapp://open?path=/test')
  * @returns A promise that resolves when the deeplink has been triggered
- * @throws Error if appBinaryPath is not configured (Windows only)
  * @throws Error if the URL is invalid or uses http/https/file protocols
  * @throws Error on macOS when two multiremote instances run the same app
  *
@@ -110,12 +109,6 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
       log.warn(
         'Using appEntryPoint with protocol handlers on Windows may not work correctly for deeplink testing. ' +
           'Consider using appBinaryPath for protocol handler tests on Windows.',
-      );
-    }
-    if (!appBinaryPath) {
-      throw new Error(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-          'Please set appBinaryPath in your wdio:electronServiceOptions.',
       );
     }
   }
