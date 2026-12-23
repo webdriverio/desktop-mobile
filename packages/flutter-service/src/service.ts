@@ -211,31 +211,29 @@ export default class FlutterWorkerService {
     }
   }
 
-  async beforeTest(): Promise<void> {
-    const store = this.store;
-    const wantsLifecycle = this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks;
-    // Run the lifecycle even if the socket dropped mid-test: each op resolves the client lazily
-    // (reconnect-on-demand). No mocks → no-op (and no reconnect attempt).
-    if (!store || !wantsLifecycle || store.getMocks().length === 0) {
-      return;
-    }
-    const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
-    if (restoreMocks) {
-      await restoreAllMocks(store);
-    } else if (resetMocks) {
-      await resetAllMocks(store);
-    } else if (clearMocks) {
-      await clearAllMocks(store);
-    }
-  }
-
   async afterTest(): Promise<void> {
-    if (!this.browser || !this.platform || !this.options.captureBackendLogs) {
-      return;
+    try {
+      if (this.browser && this.platform && this.options.captureBackendLogs) {
+        const logType = this.platform === 'android' ? 'logcat' : 'syslog';
+        forwardDeviceLogs(await collectDeviceLogs(this.browser, logType));
+      }
+    } finally {
+      const store = this.store;
+      const wantsLifecycle = this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks;
+      // Run the lifecycle even if the socket dropped mid-test: each op resolves the client lazily
+      // (reconnect-on-demand). No mocks → no-op (and no reconnect attempt).
+      if (store && wantsLifecycle && store.getMocks().length > 0) {
+        const { clearMocks, resetMocks, restoreMocks } = this.options;
+        // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
+        if (restoreMocks) {
+          await restoreAllMocks(store);
+        } else if (resetMocks) {
+          await resetAllMocks(store);
+        } else if (clearMocks) {
+          await clearAllMocks(store);
+        }
+      }
     }
-    const logType = this.platform === 'android' ? 'logcat' : 'syslog';
-    forwardDeviceLogs(await collectDeviceLogs(this.browser, logType));
   }
 
   async after(): Promise<void> {

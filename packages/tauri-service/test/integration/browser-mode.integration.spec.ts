@@ -507,7 +507,7 @@ describe('browser mode — multiremote mocks', () => {
     const mockB = await tauriOf('browserB').mock('greet');
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await expect(service.afterTest({}, {}, {})).resolves.toBeUndefined();
 
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(expect.any(Function), '');
@@ -518,13 +518,13 @@ describe('browser mode — multiremote mocks', () => {
     expect(await tauriOf('browserB').mock('greet')).not.toBe(mockB);
   });
 
-  it("should reset every instance's mocks before each test with resetMocks", async () => {
+  it("should reset every instance's mocks after each test with resetMocks", async () => {
     const service = await setUp({ resetMocks: true });
     const mockA = await tauriOf('browserA').mock('greet');
     const mockB = await tauriOf('browserB').mock('greet');
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await expect(service.afterTest({}, {}, {})).resolves.toBeUndefined();
 
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(expect.any(Function), '');
@@ -538,13 +538,13 @@ describe('browser mode — multiremote mocks', () => {
     ]);
   });
 
-  it("should restore only an instance's mocks before each test when it sets restoreMocks", async () => {
+  it("should restore only an instance's mocks after each test when it sets restoreMocks", async () => {
     const service = await setUp({}, { browserA: { restoreMocks: true } });
     await tauriOf('browserA').mock('greet');
     const mockB = await tauriOf('browserB').mock('greet');
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await expect(service.afterTest({}, {}, {})).resolves.toBeUndefined();
 
     expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
     expect(instance('browserA').execute).toHaveBeenCalledWith(inApp(interceptor.buildUnregistrationScript('greet')));

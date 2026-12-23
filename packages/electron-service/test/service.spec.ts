@@ -1018,7 +1018,7 @@ describe('Electron Worker Service', () => {
     });
   });
 
-  describe('beforeTest()', () => {
+  describe('afterTest()', () => {
     beforeEach(() => {
       browser = {
         sessionId: 'dummyId',
@@ -1049,13 +1049,13 @@ describe('Electron Worker Service', () => {
       [`clearMocks`, 'mockClear'],
       [`resetMocks`, 'mockReset'],
       [`restoreMocks`, 'mockRestore'],
-    ] as const)('should run %s on every mock before each test', async (option, op) => {
+    ] as const)('should run %s on every mock after each test', async (option, op) => {
       instance = new ElectronWorkerService({ [option]: true }, {});
       await instance.before({}, [], browser);
       const mock = createLifecycleMock();
       storeMocks(new Map([[browser, mock]]));
 
-      await instance.beforeTest();
+      await instance.afterTest();
 
       expect(mock[op]).toHaveBeenCalledOnce();
       expect(mockStore.getMocks).toHaveBeenCalledWith(browser);
@@ -1067,7 +1067,7 @@ describe('Electron Worker Service', () => {
       const mock = createLifecycleMock();
       storeMocks(new Map([[browser, mock]]));
 
-      await instance.beforeTest();
+      await instance.afterTest();
 
       expect(mock.mockRestore).toHaveBeenCalledOnce();
       expect(mock.mockClear).not.toHaveBeenCalled();
@@ -1080,7 +1080,7 @@ describe('Electron Worker Service', () => {
       mock.mockClear.mockRejectedValueOnce(new Error('clear failed'));
       storeMocks(new Map([[browser, mock]]));
 
-      await expect(instance.beforeTest()).rejects.toMatchObject({
+      await expect(instance.afterTest()).rejects.toMatchObject({
         message: 'mockClear failed: electron.app.getName: clear failed',
       });
 
@@ -1126,7 +1126,7 @@ describe('Electron Worker Service', () => {
       it("should apply each instance's own mock options to its own mocks", async () => {
         setUp({}, { browserA: { restoreMocks: true }, browserB: { clearMocks: true } });
 
-        await instance?.beforeTest();
+        await instance?.afterTest();
 
         expect(mockOf(browserA).mockRestore).toHaveBeenCalledOnce();
         expect(mockOf(browserA).mockClear).not.toHaveBeenCalled();
@@ -1137,7 +1137,7 @@ describe('Electron Worker Service', () => {
       it("should apply the service options to every instance that doesn't override them", async () => {
         setUp({ resetMocks: true }, { browserA: { resetMocks: false }, browserB: {} });
 
-        await instance?.beforeTest();
+        await instance?.afterTest();
 
         expect(mockOf(browserA).mockReset).not.toHaveBeenCalled();
         expect(mockOf(browserB).mockReset).toHaveBeenCalledOnce();
@@ -1147,7 +1147,7 @@ describe('Electron Worker Service', () => {
         setUp({ restoreMocks: true }, { browserA: {}, browserB: {} });
         mockOf(browserB).mockRestore.mockRejectedValueOnce(new Error('session gone'));
 
-        await expect(instance?.beforeTest()).rejects.toMatchObject({
+        await expect(instance?.afterTest()).rejects.toMatchObject({
           message: 'restoreAllMocks failed on browserB: mockRestore failed: electron.app.getName: session gone',
         });
 

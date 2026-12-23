@@ -513,25 +513,25 @@ describe('browser mode — multiremote mocks', () => {
     }
   });
 
-  it('should restore before each test only the instances whose capabilities set restoreMocks', async () => {
+  it('should restore after each test only the instances whose capabilities set restoreMocks', async () => {
     const service = await setUp({}, { browserA: { restoreMocks: true }, browserB: {} });
     await electronOf('browserA').mock('get-user');
     await electronOf('browserB').mock('get-user');
     clearExecuteCalls();
 
-    await expect(service.beforeTest()).resolves.toBeUndefined();
+    await expect(service.afterTest()).resolves.toBeUndefined();
 
     expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
     expect(instance('browserB').execute).not.toHaveBeenCalled();
   });
 
-  it('should restore every instance before each test when the service sets restoreMocks', async () => {
+  it('should restore every instance after each test when the service sets restoreMocks', async () => {
     const service = await setUp({ restoreMocks: true });
     await electronOf('browserA').mock('get-user');
     await electronOf('browserB').mock('get-user');
     clearExecuteCalls();
 
-    await expect(service.beforeTest()).resolves.toBeUndefined();
+    await expect(service.afterTest()).resolves.toBeUndefined();
 
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(unregistrationScript('get-user'));

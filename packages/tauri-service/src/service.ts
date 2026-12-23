@@ -243,31 +243,6 @@ export default class TauriWorkerService {
     }
   }
 
-  async beforeTest(_test: unknown, _context: unknown): Promise<void> {
-    if (!this.browser) {
-      return;
-    }
-    const targets = getMockTargets(this.browser, this.capabilities);
-    // Run every configured op so one failure can't skip the others, then report them together.
-    const failures: unknown[] = [];
-    for (const [option, commandName] of MOCK_OPTION_COMMANDS) {
-      const enabled = targets.filter((target) => this.mockOptions(target.caps)[option]);
-      if (enabled.length === 0) {
-        continue;
-      }
-      try {
-        await runOnMockTargets(commandName, enabled);
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length > 0) {
-      throw failures.length === 1
-        ? failures[0]
-        : new AggregateError(failures, failures.map((error) => errorMessage(error)).join('; '));
-    }
-  }
-
   // A multiremote worker's capabilities are the whole record, so each instance's options come from its own caps
   private mockOptions(instanceCaps?: WebdriverIO.Capabilities): TauriServiceOptions {
     return mergeServiceOptions(
@@ -316,7 +291,28 @@ export default class TauriWorkerService {
   }
 
   async afterTest(_test: unknown, _context: unknown, _results: unknown): Promise<void> {
-    // Post-test logic if needed
+    if (!this.browser) {
+      return;
+    }
+    const targets = getMockTargets(this.browser, this.capabilities);
+    // Run every configured op so one failure can't skip the others, then report them together.
+    const failures: unknown[] = [];
+    for (const [option, commandName] of MOCK_OPTION_COMMANDS) {
+      const enabled = targets.filter((target) => this.mockOptions(target.caps)[option]);
+      if (enabled.length === 0) {
+        continue;
+      }
+      try {
+        await runOnMockTargets(commandName, enabled);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw failures.length === 1
+        ? failures[0]
+        : new AggregateError(failures, failures.map((error) => errorMessage(error)).join('; '));
+    }
   }
 
   async after(_results: unknown, _capabilities: TauriCapabilities, _specs: string[]): Promise<void> {

@@ -1862,8 +1862,8 @@ describe('TauriWorkerService', () => {
     });
   });
 
-  describe('beforeTest()', () => {
-    // What beforeTest asked runOnMockTargets to do: the command, and each target's name and prefix
+  describe('afterTest()', () => {
+    // What afterTest asked runOnMockTargets to do: the command, and each target's name and prefix
     const ranOps = () =>
       vi
         .mocked(runOnMockTargets)
@@ -1878,7 +1878,7 @@ describe('TauriWorkerService', () => {
       const service = new TauriWorkerService({ [option]: true }, { 'wdio:tauriServiceOptions': {} });
       (service as any).browser = mockBrowser;
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {}, {});
 
       expect(ranOps()).toEqual([[commandName, [undefined]]]);
       expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(mockBrowser);
@@ -1891,7 +1891,7 @@ describe('TauriWorkerService', () => {
       );
       (service as any).browser = createMockBrowser();
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {}, {});
 
       expect(runOnMockTargets).not.toHaveBeenCalled();
     });
@@ -1903,7 +1903,7 @@ describe('TauriWorkerService', () => {
       );
       (service as any).browser = createMockBrowser();
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {}, {});
 
       expect(ranOps().map(([commandName]) => commandName)).toEqual([
         'clearAllMocks',
@@ -1923,7 +1923,7 @@ describe('TauriWorkerService', () => {
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error('restore failed'));
 
-      await expect(service.beforeTest({}, {})).rejects.toMatchObject({ message: 'clear failed; restore failed' });
+      await expect(service.afterTest({}, {}, {})).rejects.toMatchObject({ message: 'clear failed; restore failed' });
 
       expect(runOnMockTargets).toHaveBeenCalledTimes(3);
     });
@@ -1932,7 +1932,7 @@ describe('TauriWorkerService', () => {
       const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': { restoreMocks: true } });
       (service as any).browser = createMockBrowser();
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {}, {});
 
       expect(ranOps()).toEqual([['restoreAllMocks', [undefined]]]);
     });
@@ -1957,7 +1957,7 @@ describe('TauriWorkerService', () => {
       it("should run the service's options on every instance", async () => {
         const { service } = setUp({ restoreMocks: true });
 
-        await service.beforeTest({}, {});
+        await service.afterTest({}, {}, {});
 
         expect(ranOps()).toEqual([['restoreAllMocks', ['browserA', 'browserB']]]);
       });
@@ -1965,7 +1965,7 @@ describe('TauriWorkerService', () => {
       it("should apply an instance's own option to that instance only", async () => {
         const { service, fakes } = setUp({}, { browserA: { restoreMocks: true } });
 
-        await service.beforeTest({}, {});
+        await service.afterTest({}, {}, {});
 
         expect(ranOps()).toEqual([['restoreAllMocks', ['browserA']]]);
         expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(fakes.browserA);
@@ -1974,7 +1974,7 @@ describe('TauriWorkerService', () => {
       it("should let an instance's false override the service's true", async () => {
         const { service } = setUp({ resetMocks: true }, { browserB: { resetMocks: false } });
 
-        await service.beforeTest({}, {});
+        await service.afterTest({}, {}, {});
 
         expect(ranOps()).toEqual([['resetAllMocks', ['browserA']]]);
       });

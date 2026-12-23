@@ -191,9 +191,9 @@ export const config = {
     [
       'electron',
       {
-        clearMocks: true, // Calls mockClear() before each test
-        resetMocks: false, // Calls mockReset() before each test
-        restoreMocks: false, // Calls mockRestore() before each test
+        clearMocks: true, // Calls mockClear() after each test
+        resetMocks: false, // Calls mockReset() after each test
+        restoreMocks: false, // Calls mockRestore() after each test
       },
     ],
   ],

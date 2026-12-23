@@ -383,7 +383,7 @@ See [Browser Mode](./browser-mode.md) for setup, mocking, and limitations.
 
 ### `clearMocks` (boolean, optional)
 
-If `true`, all mock call history is cleared before each test. Equivalent to calling `browser.tauri.clearAllMocks()` in a `beforeEach`.
+If `true`, all mock call history is cleared after each test (`afterTest`). Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read cleared calls.
 
 **Example:**
 
@@ -397,7 +397,7 @@ clearMocks: true;
 
 ### `resetMocks` (boolean, optional)
 
-If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.tauri.resetAllMocks()` in a `beforeEach`.
+If `true`, all mocks are reset (implementation + history) after each test (`afterTest`). Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read cleared calls.
 
 **Example:**
 
@@ -411,7 +411,7 @@ resetMocks: true;
 
 ### `restoreMocks` (boolean, optional)
 
-If `true`, all mocks are restored to their original implementations before each test. Equivalent to `browser.tauri.restoreAllMocks()` in a `beforeEach`.
+If `true`, all mocks are restored to their original implementations after each test (`afterTest`). Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read restored mocks.
 
 **Example:**
 

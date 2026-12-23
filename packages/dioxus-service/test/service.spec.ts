@@ -190,7 +190,7 @@ describe('DioxusWorkerService', () => {
     expect(mockStore.getAllMocks()).toHaveLength(0);
   });
 
-  describe('beforeTest()', () => {
+  describe('afterTest()', () => {
     async function setUp(options: DioxusServiceOptions, capabilities: unknown = {}) {
       const browser = makeBrowser();
       const service = new DioxusWorkerService(options, capabilities);
@@ -205,7 +205,7 @@ describe('DioxusWorkerService', () => {
     it('should leave the mocks alone when no mock option is set', async () => {
       const { service, fsRead } = await setUp({});
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(fsRead.mockClear).not.toHaveBeenCalled();
       expect(fsRead.mockReset).not.toHaveBeenCalled();
@@ -219,7 +219,7 @@ describe('DioxusWorkerService', () => {
     ] as const)('should run $method on every mock with $option', async ({ option, method }) => {
       const { service, fsRead, netFetch } = await setUp({ [option]: true });
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(fsRead[method]).toHaveBeenCalledOnce();
       expect(netFetch[method]).toHaveBeenCalledOnce();
@@ -228,7 +228,7 @@ describe('DioxusWorkerService', () => {
     it('should read the options from wdio:dioxusServiceOptions', async () => {
       const { service, fsRead } = await setUp({}, { 'wdio:dioxusServiceOptions': { clearMocks: true } });
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(fsRead.mockClear).toHaveBeenCalledOnce();
     });
@@ -238,7 +238,7 @@ describe('DioxusWorkerService', () => {
       fsRead.mockClear.mockRejectedValueOnce(new Error('clear failed'));
       fsRead.mockRestore.mockRejectedValueOnce(new Error('restore failed'));
 
-      await expect(service.beforeTest({}, {})).rejects.toMatchObject({
+      await expect(service.afterTest({}, {})).rejects.toMatchObject({
         message: 'mockClear failed: dioxus.fs_read: clear failed; mockRestore failed: dioxus.fs_read: restore failed',
         errors: [
           { message: expect.stringContaining('clear failed') },
@@ -380,10 +380,10 @@ describe('DioxusWorkerService', () => {
       });
     });
 
-    it("should run the configured ops on every instance's mocks before each test", async () => {
+    it("should run the configured ops on every instance's mocks after each test", async () => {
       const { service, mocks } = await setUp({ restoreMocks: true });
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       for (const mock of mocks) {
         expect(mock.mockRestore).toHaveBeenCalledOnce();
@@ -394,7 +394,7 @@ describe('DioxusWorkerService', () => {
       const { service, mocks } = await setUp({}, { browserA: { restoreMocks: true } });
       const [mockA, mockB] = mocks;
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(mockA.mockRestore).toHaveBeenCalledOnce();
       expect(mockB.mockRestore).not.toHaveBeenCalled();
@@ -404,7 +404,7 @@ describe('DioxusWorkerService', () => {
       const { service, mocks } = await setUp({ resetMocks: true }, { browserB: { resetMocks: false } });
       const [mockA, mockB] = mocks;
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(mockA.mockReset).toHaveBeenCalledOnce();
       expect(mockB.mockReset).not.toHaveBeenCalled();
@@ -417,7 +417,7 @@ describe('DioxusWorkerService', () => {
       };
       const [mockA, mockB] = mocks;
 
-      await service.beforeTest({}, {});
+      await service.afterTest({}, {});
 
       expect(mockB.mockRestore).toHaveBeenCalledOnce();
       expect(mockA.mockRestore).not.toHaveBeenCalled();
@@ -428,7 +428,7 @@ describe('DioxusWorkerService', () => {
       const [mockA, mockB] = mocks;
       mockA.mockRestore.mockRejectedValueOnce(new Error('restore failed'));
 
-      await expect(service.beforeTest({}, {})).rejects.toMatchObject({
+      await expect(service.afterTest({}, {})).rejects.toMatchObject({
         message: 'restoreAllMocks failed on browserA: mockRestore failed: dioxus.greet: restore failed',
       });
       expect(mockB.mockRestore).toHaveBeenCalledOnce();

@@ -23,7 +23,7 @@ function connectedService(options: ReactNativeServiceGlobalOptions) {
   return { service, mock };
 }
 
-describe('ReactNativeWorkerService.beforeTest', () => {
+describe('ReactNativeWorkerService.afterTest', () => {
   it.each([
     [{ clearMocks: true }, 'mockClear'],
     [{ clearMocks: true, resetMocks: true }, 'mockReset'],
@@ -33,7 +33,7 @@ describe('ReactNativeWorkerService.beforeTest', () => {
   ] as const)('should run only the widest pass for %o', async (options, expected) => {
     const { service, mock } = connectedService(options);
 
-    await service.beforeTest();
+    await service.afterTest();
 
     for (const op of ['mockClear', 'mockReset', 'mockRestore'] as const) {
       expect(mock[op]).toHaveBeenCalledTimes(op === expected ? 1 : 0);
@@ -43,7 +43,7 @@ describe('ReactNativeWorkerService.beforeTest', () => {
   it('should run no pass when no option is set', async () => {
     const { service, mock } = connectedService({});
 
-    await service.beforeTest();
+    await service.afterTest();
 
     expect(mock.mockClear).not.toHaveBeenCalled();
     expect(mock.mockReset).not.toHaveBeenCalled();

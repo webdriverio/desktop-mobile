@@ -188,38 +188,37 @@ export default class ReactNativeWorkerService {
     log.debug('browser.reactNative API installed');
   }
 
-  async beforeTest(): Promise<void> {
-    if (!this.mockStore || !this.metroBridge?.connected) {
-      if (this.mockStore && (this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks)) {
-        log.warn(
-          'beforeTest: Hermes bridge is not connected — clearMocks/resetMocks/restoreMocks skipped. ' +
-            'Mock state from the previous test may bleed into this one if the app crashed or was backgrounded.',
-        );
-      }
-      return;
-    }
-    const store = this.mockStore;
-    const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
-    if (restoreMocks) {
-      await restoreAllMocks(store);
-    } else if (resetMocks) {
-      await resetAllMocks(store);
-    } else if (clearMocks) {
-      await clearAllMocks(store);
-    }
-  }
-
   async afterTest(): Promise<void> {
-    // Per-test native device-log forwarding (the "backend" channel): browser.getLogs drains
-    // everything since the last call, so collecting here (not in after(), which fires once per
-    // spec file) keeps each test's logcat/syslog lines attributed to that test. Gated on
-    // captureBackendLogs (default off) and filtered by backendLogLevel.
-    if (!this.browser || !this.platform || !this.options.captureBackendLogs) {
-      return;
+    try {
+      // Per-test native device-log forwarding (the "backend" channel): browser.getLogs drains
+      // everything since the last call, so collecting here (not in after(), which fires once per
+      // spec file) keeps each test's logcat/syslog lines attributed to that test. Gated on
+      // captureBackendLogs (default off) and filtered by backendLogLevel.
+      if (this.browser && this.platform && this.options.captureBackendLogs) {
+        const logType = this.platform === 'android' ? 'logcat' : 'syslog';
+        forwardDeviceLogs(await collectDeviceLogs(this.browser, logType), this.options.backendLogLevel ?? 'info');
+      }
+    } finally {
+      if (!this.mockStore || !this.metroBridge?.connected) {
+        if (this.mockStore && (this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks)) {
+          log.warn(
+            'afterTest: Hermes bridge is not connected — clearMocks/resetMocks/restoreMocks skipped. ' +
+              'Mock state from this test may bleed into the next one if the app crashed or was backgrounded.',
+          );
+        }
+      } else {
+        const store = this.mockStore;
+        const { clearMocks, resetMocks, restoreMocks } = this.options;
+        // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
+        if (restoreMocks) {
+          await restoreAllMocks(store);
+        } else if (resetMocks) {
+          await resetAllMocks(store);
+        } else if (clearMocks) {
+          await clearAllMocks(store);
+        }
+      }
     }
-    const logType = this.platform === 'android' ? 'logcat' : 'syslog';
-    forwardDeviceLogs(await collectDeviceLogs(this.browser, logType), this.options.backendLogLevel ?? 'info');
   }
 
   async after(): Promise<void> {
