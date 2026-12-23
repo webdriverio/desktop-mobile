@@ -698,6 +698,23 @@ describe('window management', () => {
         } as unknown as WebdriverIO.Browser;
       }
 
+      it.each(['external', 'crabnebula'] as const)('recovers a closed session window on %s', async (provider) => {
+        const browser = createClosedWindowBrowser(provider);
+        setSessionProvider(browser, provider);
+        setCurrentWindowLabel(browser, 'splash');
+        browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('editor');
+        vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-stale', 'uuid-editor']);
+        vi.mocked(browser.switchToWindow).mockRejectedValueOnce(new Error('no such window'));
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).toHaveBeenLastCalledWith('uuid-editor');
+        expect(getCurrentWindowLabel(browser)).toBe('editor');
+        expect(browser.tauri.execute).toHaveBeenCalledTimes(2);
+      });
+
       it('should read the window states from a window that is still open', async () => {
         const mockBrowser = createClosedWindowBrowser('closed-states');
         setCurrentWindowLabel(mockBrowser, 'splash');
