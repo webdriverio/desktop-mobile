@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createClassMock } from '../src/classMock.js';
+import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
 
 let mockExecute: Mock;
@@ -63,6 +64,25 @@ describe('createClassMock()', () => {
     expect(mockBrowserWindow.__constructor.getMockName()).toBe('electron.BrowserWindow.__constructor');
   });
 
+  it('should register sync hooks for each method mock and the constructor mock', async () => {
+    class MockTray {
+      setImage() {}
+    }
+    mockExecute.mockImplementation(makeClassExecute({ Tray: MockTray }));
+
+    const mockTray = await createClassMock('Tray');
+
+    expect(getMockSyncHooks(mockTray.setImage)?.accessor).toStrictEqual({
+      kind: 'prototype',
+      className: 'Tray',
+      methodName: 'setImage',
+    });
+    expect(getMockSyncHooks(mockTray.__constructor)?.accessor).toStrictEqual({
+      kind: 'constructor',
+      className: 'Tray',
+    });
+  });
+
   it('should sync constructor calls from inner mock via update()', async () => {
     class MockTray {
       setImage() {}
@@ -108,6 +128,23 @@ describe('createClassMock()', () => {
 
     expect(mockExecute).toHaveBeenCalledTimes(2);
     expect(mockExecute).toHaveBeenCalledWith(expect.any(Function), 'Tray', { internal: true });
+  });
+
+  it('should remove its method and constructor mocks from the store on mockRestore', async () => {
+    class MockTray {
+      setImage() {}
+    }
+    mockStore.clear();
+    mockExecute.mockImplementation(makeClassExecute({ Tray: MockTray }));
+    const mockTray = await createClassMock('Tray');
+    expect(mockStore.getMocks(globalThis.browser).map(([name]) => name)).toEqual([
+      'electron.Tray.setImage',
+      'electron.Tray.__constructor',
+    ]);
+
+    await mockTray.mockRestore();
+
+    expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
   });
 
   it('should restore the other methods and the constructor before reporting a failed method restore', async () => {
@@ -279,6 +316,103 @@ describe('createClassMock()', () => {
     expect(missedApp).toEqual([]);
     expect(mockExecute).not.toHaveBeenCalled();
     expect((globalThis as Record<string, Record<string, unknown>>).__electronClassMocks.Tray).toBeUndefined();
+  });
+
+  describe('when the class is already mocked', () => {
+    class MockTray {
+      setImage() {}
+    }
+    const realSetImage = MockTray.prototype.setImage;
+
+    beforeEach(() => {
+      mockStore.clear();
+      MockTray.prototype.setImage = realSetImage;
+      mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
+    });
+
+    it('should reset and return an existing mock', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.setImage.mockReturnValue('image');
+      new (appClass('Tray'))().setImage();
+      await mockTray.__constructor.update();
+      await mockTray.setImage.update();
+      await mockTray.__constructor.mockReturnValue({ fake: 'tray' });
+
+      const again = await createClassMock('Tray');
+
+      expect(again).toBe(mockTray);
+      expect(mockTray.__constructor).not.toHaveBeenCalled();
+      expect(mockTray.setImage).not.toHaveBeenCalled();
+      const tray = new (appClass('Tray'))();
+      expect(tray).toBeInstanceOf(MockTray);
+      expect(tray.setImage()).toBeUndefined();
+    });
+
+    it('should put the real class and its methods back on restore', async () => {
+      await createClassMock('Tray');
+      const mockTray = await createClassMock('Tray');
+
+      await mockTray.mockRestore();
+
+      expect(appClass('Tray')).toBe(MockTray);
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
+      expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
+    });
+
+    it('should create a new mock once the existing one is restored', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.mockRestore();
+
+      const again = await createClassMock('Tray');
+
+      expect(again).not.toBe(mockTray);
+      expect(mockStore.getMock(globalThis.browser, 'electron.Tray.setImage')).toBe(again.setImage);
+    });
+
+    it('should restore the rest of a partly restored mock before creating a new one', async () => {
+      const mockTray = await createClassMock('Tray');
+      await mockTray.__constructor.mockRestore();
+
+      const again = await createClassMock('Tray');
+      await again.mockRestore();
+
+      expect(again).not.toBe(mockTray);
+      expect(appClass('Tray')).toBe(MockTray);
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
+    });
+
+    it('should keep separate class mocks for each instance', async () => {
+      const instance = {
+        electron: { execute: vi.fn(makeAppExecute({ Tray: MockTray })) },
+      } as unknown as WebdriverIO.Browser;
+      const mockTray = await createClassMock('Tray');
+
+      const instanceTray = await createClassMock('Tray', instance);
+
+      expect(instanceTray).not.toBe(mockTray);
+      expect(await createClassMock('Tray')).toBe(mockTray);
+      expect(await createClassMock('Tray', instance)).toBe(instanceTray);
+    });
+
+    it('should create a new mock after the session is reloaded', async () => {
+      const session = globalThis.browser as { sessionId: string };
+      session.sessionId = 'first';
+      const mockTray = await createClassMock('Tray');
+      session.sessionId = 'second';
+      for (const key of ['originalApi', '__protoOriginals', '__electronClassMocks']) {
+        delete (globalThis as Record<string, unknown>)[key];
+      }
+      MockTray.prototype.setImage = realSetImage;
+      mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
+
+      const again = await createClassMock('Tray');
+
+      expect(again).not.toBe(mockTray);
+      expect(appClass('Tray')).not.toBe(MockTray);
+      expect(mockStore.getMock(globalThis.browser, 'electron.Tray.setImage')).toBe(again.setImage);
+      await again.mockRestore();
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
+    });
   });
 
   it('should return electron.ClassName from getMockName', async () => {

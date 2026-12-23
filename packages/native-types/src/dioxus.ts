@@ -104,11 +104,29 @@ export interface DioxusServiceAPI<Target extends ServiceApiTarget = 'instance'> 
   mock(command: string): Promise<DioxusMock>;
   isMockFunction(target: string): boolean;
   isMockFunction(fn: unknown): fn is DioxusMockInstance;
-  clearAllMocks(prefix?: string): Promise<void>;
-  resetAllMocks(prefix?: string): Promise<void>;
-  restoreAllMocks(prefix?: string): Promise<void>;
+  /**
+   * Clear the Dioxus mocks.
+   *
+   * @param target clear only this command, such as `'read_file'` or `'read_*'`
+   */
+  clearAllMocks(target?: string): Promise<void>;
+  /**
+   * Reset the Dioxus mocks.
+   *
+   * @param target reset only this command, such as `'read_file'` or `'read_*'`
+   */
+  resetAllMocks(target?: string): Promise<void>;
+  /**
+   * Restore the Dioxus mocks.
+   *
+   * @param target restore only this command, such as `'read_file'` or `'read_*'`
+   */
+  restoreAllMocks(target?: string): Promise<void>;
 
-  /** Switch the WebDriver session to the window labelled `label`. */
+  /**
+   * Switch the WebDriver session to the window labelled `label`.
+   * The embedded driver can't switch windows yet, so this throws for any window but the session's own.
+   */
   switchWindow(label: string): Promise<void>;
   /**
    * List all live window labels in registration order.
@@ -160,25 +178,17 @@ export interface DioxusServiceOptions extends BaseServiceOptions, DriverProvider
   frontendLogLevel?: LogLevel;
   /** Overall app startup budget in ms for the embedded WebDriver server (default 60000). */
   startTimeout?: number;
+  /** Directory where captured logs are written in standalone mode (defaults to `logs/` in cwd). */
+  logDir?: string;
   /** Embedded server status-poll timeout in ms (default 2000). */
   statusPollTimeout?: number;
 }
 
-export interface DioxusServiceGlobalOptions extends BaseServiceGlobalOptions, DriverProviderConfig {
-  mode?: 'native' | 'browser';
-  devServerUrl?: string;
-  driverProvider?: DioxusDriverProvider;
-  dioxusDriverPort?: number;
-  dioxusDriverPath?: string;
-  embeddedPort?: number;
-  autoInstallDioxusDriver?: boolean;
-  autoDownloadEdgeDriver?: boolean;
-  windowLabel?: string;
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  /** Timeout for app startup in ms. A capability-level value takes precedence. */
-  startTimeout?: number;
-}
+/**
+ * Dioxus service global options: every per-capability option, which a capability's
+ * `wdio:dioxusServiceOptions` overrides, plus the options only the service level takes.
+ */
+export interface DioxusServiceGlobalOptions extends DioxusServiceOptions, BaseServiceGlobalOptions {}
 
 /**
  * Capability shape for Dioxus apps. Mirrors `'tauri:options'` /

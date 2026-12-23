@@ -7,6 +7,18 @@ import type { ElectronServiceContext } from './forEachMock.js';
 
 const log = createLogger('electron-service', 'mock');
 
+// A root mock gets no calls from the apps, so not.toHaveBeenCalled() would always pass
+export function multiremoteRootError(command: string, args: string): Error {
+  return new Error(
+    `browser.electron.${command}() can't be called on the multiremote root. ` +
+      `Call it on each instance instead: browser.getInstance('<name>').electron.${command}(${args})`,
+  );
+}
+
+export function isMultiremoteRootContext(context: ElectronServiceContext | undefined): boolean {
+  return context?.browser !== undefined && isMultiremote(context.browser);
+}
+
 export function getMockBrowser(context: ElectronServiceContext | undefined): WebdriverIO.Browser | undefined {
   if (
     context?.browser &&
@@ -54,21 +66,19 @@ export async function mock(
 ): Promise<ElectronMock> {
   const mockTarget = funcName ? `${apiName}.${funcName}` : apiName;
   log.debug(`[${mockTarget}] mock command called`);
+  if (isMultiremoteRootContext(this)) {
+    throw multiremoteRootError('mock', funcName ? `'${apiName}', '${funcName}'` : `'${apiName}'`);
+  }
 
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
     throw new Error('mock requires a valid browser context');
   }
 
-  // If no funcName, treat as class mock
   if (!funcName) {
-    log.debug(`[${apiName}] Creating class mock`);
-    // For class mocks, we don't cache in mockStore (each call creates fresh mocks)
-    // This is because class mocks are more complex objects with multiple method mocks
     return createClassMock(apiName, browserContext);
   }
 
-  // Method mocking (existing behavior)
   try {
     // retrieve an existing mock from the store
     const existingMock = mockStore.getMock(browserContext, `electron.${apiName}.${funcName}`);

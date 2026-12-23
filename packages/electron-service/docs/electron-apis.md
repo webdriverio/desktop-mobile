@@ -200,6 +200,8 @@ export const config = {
 };
 ```
 
+These apply to every mock. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
+
 ### Mocking in Multiremote
 
 Each multiremote instance has its own mocks. Create a mock on the instance whose app it should apply to:
@@ -213,6 +215,14 @@ await mockGetName.mockReturnValue('mocked app name');
 
 expect(await app1.electron.execute((electron) => electron.app.getName())).toBe('mocked app name');
 expect(await app2.electron.execute((electron) => electron.app.getName())).not.toBe('mocked app name');
+```
+
+`mock()` and `mockAll()` throw on the multiremote root. To mock a function in every app, create a mock on each instance:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).electron.mock('app', 'getName');
+}
 ```
 
 `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance. Set `clearMocks`, `resetMocks` or `restoreMocks` in an instance's `wdio:electronServiceOptions` to apply it to that instance's mocks only.

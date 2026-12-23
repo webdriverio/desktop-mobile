@@ -48,6 +48,15 @@ describe('Tauri mocking using Multiremote', () => {
       expect(root().tauri.isMockFunction('get_platform_info')).toBe(true);
     });
 
+    it('should throw when a mock is created on the root', async () => {
+      await expect(root().tauri.mock('get_platform_info')).rejects.toThrow(/multiremote root/);
+
+      expect(root().tauri.isMockFunction('get_platform_info')).toBe(false);
+      const [platformA, platformB] = await getBothPlatformInfo();
+      expect(platformA.os).toBe(realOs);
+      expect(platformB.os).toBe(realOs);
+    });
+
     it("should restore only the calling instance's mocks", async () => {
       await mockBoth();
 

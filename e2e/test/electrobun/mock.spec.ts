@@ -67,6 +67,20 @@ describe('Electrobun Mocking', () => {
 
       expect(mockWriteValue.mock.calls).toStrictEqual([[{ a: undefined }, undefined]]);
     });
+
+    it('should reset an existing mock when mock(target) is called again', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('before reset');
+      expect(await callTarget('readValue')).toBe('before reset');
+
+      const again = await browser.electrobun.mock('readValue');
+      await again.update();
+
+      expect(again).toBe(mockReadValue);
+      expect(again).toHaveBeenCalledTimes(0);
+      expect(await callTarget('readValue')).toBeUndefined();
+    });
   });
 
   describe('mock behaviour setters', () => {
@@ -128,6 +142,56 @@ describe('Electrobun Mocking', () => {
     });
   });
 
+  describe('withImplementation', () => {
+    it('should use the withImplementation implementation until an async callback settles', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('default');
+
+      // The callback runs in the webview, so it reaches the target through globalThis, not a closure.
+      const result = await mockReadValue.withImplementation(
+        () => 'temporary',
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return (globalThis as unknown as Record<string, () => unknown>).readValue();
+        },
+      );
+
+      expect(result).toBe('temporary');
+      expect(mockReadValue.mock.calls).toHaveLength(1);
+      expect(await callTarget('readValue')).toBe('default');
+    });
+
+    it('should reject withImplementation with the callback error and restore the implementation', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockReturnValue('default');
+
+      await expect(
+        mockReadValue.withImplementation(
+          () => 'temporary',
+          () => {
+            throw new Error('callback error');
+          },
+        ),
+      ).rejects.toMatchObject({ message: 'callback error' });
+      expect(await callTarget('readValue')).toBe('default');
+    });
+
+    it('should reject withImplementation with a plain error once the target is no longer mocked', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      await mockReadValue.mockRestore();
+
+      await expect(
+        mockReadValue.withImplementation(
+          () => 'temporary',
+          () => undefined,
+        ),
+      ).rejects.toThrow(/^readValue is not mocked in this window$/);
+    });
+  });
+
   describe('browser.electrobun.clearAllMocks', () => {
     it('should clear call history without removing the mock', async () => {
       await defineTarget('readValue');
@@ -184,6 +248,16 @@ describe('Electrobun Mocking', () => {
 
     it('should return false for a non-mocked target', async () => {
       expect(await browser.electrobun.isMockFunction('not_mocked_fn')).toBe(false);
+    });
+
+    it('should return false once the mock is restored', async () => {
+      await defineTarget('readValue');
+      const mockReadValue = await browser.electrobun.mock('readValue');
+      expect(browser.electrobun.isMockFunction('readValue')).toBe(true);
+
+      await mockReadValue.mockRestore();
+
+      expect(browser.electrobun.isMockFunction('readValue')).toBe(false);
     });
   });
 

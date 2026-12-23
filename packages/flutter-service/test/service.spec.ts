@@ -93,6 +93,31 @@ describe('FlutterWorkerService', () => {
     await expect(service.beforeTest()).resolves.toBeUndefined();
   });
 
+  it.each([
+    [{ clearMocks: true }, 'mockClear'],
+    [{ clearMocks: true, resetMocks: true }, 'mockReset'],
+    [{ clearMocks: true, restoreMocks: true }, 'mockRestore'],
+    [{ resetMocks: true, restoreMocks: true }, 'mockRestore'],
+    [{ clearMocks: true, resetMocks: true, restoreMocks: true }, 'mockRestore'],
+  ] as const)('beforeTest should run only the widest pass for %o', async (options, expected) => {
+    type Ops = Record<'mockClear' | 'mockReset' | 'mockRestore', () => Promise<unknown>>;
+    const browser = {} as WebdriverIO.Browser & { flutter: { mock: (t: string) => Promise<Ops> } };
+    const service = new FlutterWorkerService(options, cap);
+    await service.before(cap, [], browser);
+    const mock = await browser.flutter.mock('Svc.m');
+    const spies = {
+      mockClear: vi.spyOn(mock, 'mockClear'),
+      mockReset: vi.spyOn(mock, 'mockReset'),
+      mockRestore: vi.spyOn(mock, 'mockRestore'),
+    };
+
+    await service.beforeTest();
+
+    for (const [op, spy] of Object.entries(spies)) {
+      expect(spy).toHaveBeenCalledTimes(op === expected ? 1 : 0);
+    }
+  });
+
   it('should open only one connection for concurrent ops (single-flight guard)', async () => {
     const { VmServiceClient } = (await import('../src/vmService.js')) as unknown as {
       VmServiceClient: { mock: { calls: unknown[] }; mockClear: () => void };

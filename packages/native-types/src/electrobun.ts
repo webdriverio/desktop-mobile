@@ -54,6 +54,14 @@ export interface ElectrobunMockInstance extends Omit<Mock, MockOverride> {
   mockReset(): Promise<ElectrobunMock>;
   mockRestore(): Promise<ElectrobunMock>;
   mockReturnThis(): Promise<ElectrobunMock>;
+  /**
+   * Runs `callbackFn` in the app's webview with `implFn` in place, then restores the previous implementation.
+   * Resolves with the callback's result once it settles.
+   */
+  withImplementation<ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (eb: ElectrobunAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>>;
   mockName(name: string): ElectrobunMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
@@ -86,9 +94,24 @@ export interface ElectrobunServiceAPI<Target extends ServiceApiTarget = 'instanc
   mock(target: string): Promise<ElectrobunMock>;
   isMockFunction(target: string): boolean;
   isMockFunction(fn: unknown): fn is ElectrobunMockInstance;
-  clearAllMocks(prefix?: string): Promise<void>;
-  resetAllMocks(prefix?: string): Promise<void>;
-  restoreAllMocks(prefix?: string): Promise<void>;
+  /**
+   * Clear the Electrobun mocks.
+   *
+   * @param target clear only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  clearAllMocks(target?: string): Promise<void>;
+  /**
+   * Reset the Electrobun mocks.
+   *
+   * @param target reset only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  resetAllMocks(target?: string): Promise<void>;
+  /**
+   * Restore the Electrobun mocks.
+   *
+   * @param target restore only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  restoreAllMocks(target?: string): Promise<void>;
 
   /** Switch the active CDP target (window/webview) to the one labelled `label`. */
   switchWindow(label: string): Promise<void>;

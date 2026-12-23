@@ -15,6 +15,7 @@ import {
   runBounded,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
 import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
@@ -22,7 +23,6 @@ import { remote } from 'webdriverio';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import ElectrobunLaunchService from './launcher.js';
 import ElectrobunWorkerService from './service.js';
-import { mergeServiceOptions } from './serviceConfig.js';
 
 const log = createLogger('electrobun-service', 'session');
 
@@ -41,21 +41,27 @@ export async function init(
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Electrobun service in standalone mode…');
 
-  const capability = Array.isArray(capabilities) ? capabilities[0] : capabilities;
+  const serviceOptions = standaloneServiceOptions<ElectrobunServiceOptions & ElectrobunServiceGlobalOptions>({
+    capabilities,
+    capabilityKey: CUSTOM_CAPABILITY_NAME,
+    globalOptions,
+    apiName: 'electrobun',
+    log,
+  });
   const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
-  const launcher = new ElectrobunLaunchService(globalOptions ?? {}, capability, testRunnerOpts);
+  const launcher = new ElectrobunLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
   // onWorkerStart spawns the app before awaiting the CDP endpoint (or spawns the WebKitGTK driver),
   // so a failure across this pair can leave a process to reap.
   try {
-    await launcher.onPrepare(testRunnerOpts, [capability]);
-    await launcher.onWorkerStart('', [capability]);
+    await launcher.onPrepare(testRunnerOpts, [capabilities]);
+    await launcher.onWorkerStart('', [capabilities]);
   } catch (error) {
     return failStartup(launcher, error);
   }
 
   const browser = await remote({
-    capabilities: capability as WebdriverIO.Capabilities,
+    capabilities: capabilities as WebdriverIO.Capabilities,
     ...standaloneRequestTimeout(globalOptions),
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
@@ -64,10 +70,9 @@ export async function init(
 
   activeLaunchers.set(browser, launcher);
 
-  const serviceOptions = mergeServiceOptions(globalOptions, capability[CUSTOM_CAPABILITY_NAME]);
-  const service = new ElectrobunWorkerService(serviceOptions, capability);
+  const service = new ElectrobunWorkerService(serviceOptions, capabilities);
   try {
-    await service.before(capability, [], browser);
+    await service.before(capabilities, [], browser);
   } catch (error) {
     // Reap the app before session deletion to ensure it doesn't hang.
     await runBounded(

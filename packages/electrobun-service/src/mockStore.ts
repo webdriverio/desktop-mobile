@@ -1,6 +1,6 @@
 // Per-installed-instance registry of every ElectrobunMock created against one
 // bridge. Backs clearAllMocks / resetAllMocks / restoreAllMocks (filterable by
-// prefix) and isMockFunction. NOT a singleton: each attached browser/bridge gets
+// target) and isMockFunction. NOT a singleton: each attached browser/bridge gets
 // its own store so multiremote instances don't cross-contaminate.
 
 import type { ElectrobunMock } from '@wdio/native-types';

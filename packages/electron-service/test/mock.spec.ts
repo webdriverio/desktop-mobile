@@ -3,6 +3,7 @@ import type { ElectronInterface, ElectronType } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createElectronBrowserModeMock, createMock } from '../src/mock.js';
+import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
 
 let mockFn: Mock;
@@ -95,6 +96,15 @@ describe('Mock API', () => {
       expect(mock.update).toStrictEqual(expect.any(Function));
     });
 
+    it('should register sync hooks that locate the inner mock', async () => {
+      const mock = await createMock('app', 'getName');
+
+      expect(getMockSyncHooks(mock)).toStrictEqual({
+        accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
+        applyCalls: expect.any(Function),
+      });
+    });
+
     it('should initialise the inner mock', async () => {
       await createMock('app', 'getName');
       const electron = { app: { getName: () => 'actual name' } as Omit<ElectronType['app'], 'on'> };
@@ -173,6 +183,50 @@ describe('Mock API', () => {
         const returnedMock = mock as unknown as Mock;
 
         expect(returnedMock).toHaveBeenCalledTimes(0);
+      });
+
+      it("should replace an argument that can't be copied, and keep the rest of the call", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        const getFileIcon = { mock: { calls: [['/icon.png', 1n]], results: [{ type: 'return', value: 'icon' }] } };
+        mockExecute.mockImplementation((fn, apiName, funcName) => fn({ app: { getFileIcon } }, apiName, funcName));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([
+          ['/icon.png', expect.stringContaining('[unserializable: ')],
+        ]);
+        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: 'icon' }]);
+      });
+
+      it("should throw, and keep the calls it has, when the app's calls can't be read", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        const getFileIcon = { mock: { calls: [['/icon.png']], results: [{ type: 'return', value: 'icon' }] } };
+        let readable = true;
+        const app = {
+          get getFileIcon() {
+            if (!readable) {
+              throw new Error('app is gone');
+            }
+            return getFileIcon;
+          },
+        };
+        mockExecute.mockImplementation((fn, apiName, funcName) => fn({ app }, apiName, funcName));
+        await mock.update();
+        readable = false;
+
+        await expect(mock.update()).rejects.toMatchObject({
+          message: 'Native read failed for mock "electron.app.getFileIcon": app is gone',
+        });
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([['/icon.png']]);
+      });
+
+      it('should throw an error naming the mock when the read itself fails', async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        mockExecute.mockRejectedValue(new Error('CDP connection closed'));
+
+        await expect(mock.update()).rejects.toMatchObject({
+          message: 'Native read failed for mock "electron.app.getFileIcon": CDP connection closed',
+        });
       });
 
       it("should copy the app's results, including a value set with mockReturnValue", async () => {
@@ -279,7 +333,7 @@ describe('Mock API', () => {
         }
       });
 
-      it('should keep the calls when a result cannot be copied', async () => {
+      it("should replace a result that can't be copied, and keep the calls", async () => {
         const mock = await createMock('app', 'getName');
         const circular: Record<string, unknown> = {};
         circular.self = circular;
@@ -297,7 +351,10 @@ describe('Mock API', () => {
 
         const returnedMock = mock as unknown as Mock;
         expect(returnedMock.mock.calls).toStrictEqual([['a'], ['b']]);
-        expect(returnedMock.mock.results[0]).toStrictEqual({ type: 'return', value: undefined });
+        expect(returnedMock.mock.results[0]).toStrictEqual({
+          type: 'return',
+          value: expect.stringContaining('[unserializable: Converting circular structure to JSON'),
+        });
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
       });
 
@@ -523,6 +580,48 @@ describe('Mock API', () => {
 
         expect(electron.app.getName()).toBe('actual name');
       });
+
+      const createRestored = async () => {
+        mockStore.clear();
+        const original = () => 'actual name';
+        const electron = { app: { getName: original } as unknown as Omit<ElectronType['app'], 'on'> };
+        const mock = await createMock('app', 'getName');
+        await processExecuteCalls(electron);
+        mockStore.setMock(globalThis.browser, mock);
+        const heldByApp = electron.app.getName;
+
+        await mock.mockRestore();
+        await processExecuteCalls(electron);
+
+        return { mock, electron, original, heldByApp };
+      };
+
+      it('should put the original function back in the app', async () => {
+        const { electron, original } = await createRestored();
+
+        expect(electron.app.getName).toBe(original);
+      });
+
+      it('should restore the original for a copy of the mock the app saved', async () => {
+        const { heldByApp } = await createRestored();
+
+        expect(heldByApp()).toBe('actual name');
+      });
+
+      it('should remove the mock from the store', async () => {
+        await createRestored();
+
+        expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
+      });
+
+      it('should leave the original in place when the mock is reset afterwards', async () => {
+        const { mock, electron } = await createRestored();
+
+        await mock.mockReset();
+        await processExecuteCalls(electron);
+
+        expect(electron.app.getName()).toBe('actual name');
+      });
     });
 
     describe('mockReturnThis', () => {
@@ -654,27 +753,32 @@ describe('createElectronBrowserModeMock()', () => {
     expect(mock.__isElectronMock).toBe(true);
   });
 
+  it("should register sync hooks that locate the page's mock", async () => {
+    const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
+    expect(getMockSyncHooks(mock)).toStrictEqual({
+      accessor: { kind: 'browser', channel: 'my-channel' },
+      applyCalls: expect.any(Function),
+    });
+  });
+
   it('should call browser.execute once during construction to register the channel', async () => {
     await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
     expect(mockBrowser.execute).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['mockClear', 'mockReset', 'mockRestore'] as const)(
-    'should keep the outer calls when %s fails in the page',
-    async (op) => {
-      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
-      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
-      await mock.update();
-      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+  it.each(['mockClear', 'mockReset'] as const)('should keep the outer calls when %s fails in the page', async (op) => {
+    const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+    mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+    await mock.update();
+    mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
 
-      await expect(mock[op]()).rejects.toMatchObject({ message: 'page closed' });
+    await expect(mock[op]()).rejects.toMatchObject({ message: 'page closed' });
 
-      expect(mock.mock.calls).toStrictEqual([['alice']]);
-      expect(mock.getMockName()).toBe('electron.get-user');
-      // Registration, update and the failed op: nothing else may call the page.
-      expect(mockBrowser.execute).toHaveBeenCalledTimes(3);
-    },
-  );
+    expect(mock.mock.calls).toStrictEqual([['alice']]);
+    expect(mock.getMockName()).toBe('electron.get-user');
+    // One call each for registration, update and the failed op.
+    expect(mockBrowser.execute).toHaveBeenCalledTimes(3);
+  });
 
   describe('update()', () => {
     it('should populate mock.calls from browser-side call data', async () => {
@@ -758,6 +862,30 @@ describe('createElectronBrowserModeMock()', () => {
 
       expect(mock.mock.results).toStrictEqual([{ type: 'return', value: undefined }]);
     });
+
+    it("should throw an error naming the mock, and keep its calls, when the page's calls can't be read", async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockRejectedValueOnce(new Error('Do not know how to serialize a BigInt'));
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": Do not know how to serialize a BigInt',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
+    });
+
+    it('should throw, and keep its calls, when the page returns no call data', async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockResolvedValueOnce(makeCallData([['alice']], [{ type: 'return', value: 1 }], [1]));
+      await mock.update();
+      mockBrowser.execute.mockResolvedValueOnce(null);
+
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Browser-mode read failed for mock "electron.get-user": the page returned no call data',
+      });
+      expect(mock.mock.calls).toStrictEqual([['alice']]);
+    });
   });
 
   describe('mockClear()', () => {
@@ -820,14 +948,71 @@ describe('createElectronBrowserModeMock()', () => {
   });
 
   describe('mockRestore()', () => {
-    it('should keep the mock in the store — channel must remain registered for restoreMocks: true to be safe across tests', async () => {
+    it('should unregister the channel in the page and remove the mock from the store', async () => {
       const browser = mockBrowser as unknown as WebdriverIO.Browser;
       const mock = await createElectronBrowserModeMock('my-channel', browser);
       mockStore.setMock(browser, mock);
+      mockBrowser.execute.mockClear();
 
       await mock.mockRestore();
 
-      expect(mockStore.getMock(browser, 'electron.my-channel')).toBe(mock);
+      expect(mockBrowser.execute).toHaveBeenCalledOnce();
+      expect(mockBrowser.execute.mock.calls[0][0]).toContain('delete window.__wdio_mocks__["my-channel"]');
+      expect(mockStore.getMocks(browser)).toEqual([]);
+    });
+
+    it('should still remove the mock from the store when the page call fails', async () => {
+      const browser = mockBrowser as unknown as WebdriverIO.Browser;
+      const mock = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, mock);
+      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+
+      expect(mockStore.getMocks(browser)).toEqual([]);
+    });
+
+    it('should retry a failed unregistration, then stop once it succeeds', async () => {
+      const mock = await createElectronBrowserModeMock('my-channel', mockBrowser as unknown as WebdriverIO.Browser);
+      mockBrowser.execute.mockClear();
+      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      await mock.mockRestore();
+      await mock.mockRestore();
+
+      expect(mockBrowser.execute).toHaveBeenCalledTimes(2);
+      expect(mockBrowser.execute.mock.calls[1][0]).toContain('delete window.__wdio_mocks__["my-channel"]');
+    });
+
+    it('should leave a newer mock of the channel alone when retried after a failure', async () => {
+      const browser = mockBrowser as unknown as WebdriverIO.Browser;
+      const old = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, old);
+      mockBrowser.execute.mockRejectedValueOnce(new Error('page closed'));
+      await expect(old.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      const newer = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, newer);
+      mockBrowser.execute.mockClear();
+
+      await old.mockRestore();
+
+      expect(mockBrowser.execute).not.toHaveBeenCalled();
+      expect(mockStore.getMocks(browser)).toEqual([['electron.my-channel', newer]]);
+    });
+
+    it('should leave a newer mock of the channel alone when called again', async () => {
+      const browser = mockBrowser as unknown as WebdriverIO.Browser;
+      const old = await createElectronBrowserModeMock('my-channel', browser);
+      await old.mockRestore();
+      const newer = await createElectronBrowserModeMock('my-channel', browser);
+      mockStore.setMock(browser, newer);
+      mockBrowser.execute.mockClear();
+
+      await old.mockRestore();
+
+      expect(mockBrowser.execute).not.toHaveBeenCalled();
+      expect(mockStore.getMocks(browser)).toEqual([['electron.my-channel', newer]]);
     });
 
     it('should clear the outer mock call history on restore', async () => {

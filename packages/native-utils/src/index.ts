@@ -18,6 +18,7 @@ export { getEnv, mergeEnv } from './env.js';
 export { errorMessage, severeServiceError } from './errors.js';
 export type { LogArea } from './log.js';
 export { type BulkMockOpOptions, type MockLifecycleOp, runBulkMockOp, runThenSync } from './mockLifecycle.js';
+export { targetMatcher, targetPattern } from './mockTarget.js';
 export { isMultiremote } from './multiremote.js';
 export { type NormalizedReadResult, readPackageUp, readPackageUpSync } from './package.js';
 export {
@@ -37,10 +38,11 @@ export {
   hasTopLevelArrow,
   isFunctionSource,
   type ScriptDetectOptions,
+  startsWithFunctionKeyword,
   wrapStringScriptBody,
 } from './script-detect.js';
 export { selectExecutable, validateBinaryPaths } from './selectExecutable.js';
-export { standaloneRequestTimeout } from './standalone.js';
+export { standaloneRequestTimeout, standaloneServiceOptions } from './standalone.js';
 export {
   BENIGN_TEARDOWN_ERROR_PATTERNS,
   boundedOnComplete,

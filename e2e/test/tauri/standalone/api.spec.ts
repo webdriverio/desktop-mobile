@@ -27,7 +27,8 @@ console.log(`🔍 Using Tauri binary: ${appBinaryPath}`);
 
 // Create session options
 const driverProvider = process.env.DRIVER_PROVIDER as 'external' | 'crabnebula' | 'embedded';
-const sessionOptions = createTauriCapabilities(appBinaryPath, {
+const sessionOptions = createTauriCapabilities({
+  appBinaryPath,
   appArgs: ['foo', 'bar=baz'],
   driverProvider,
   autoInstallTauriDriver: true,

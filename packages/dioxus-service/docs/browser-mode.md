@@ -11,7 +11,7 @@ Browser mode is the right choice when your tests are renderer-focused: asserting
 It is **not** suitable when your tests need to:
 
 - Call `browser.dioxus.execute()` to run code with access to the bridge
-- Test window management with `browser.dioxus.switchWindow()` or `browser.dioxus.listWindows()`
+- List or switch windows with `browser.dioxus.listWindows()` or `browser.dioxus.switchWindow()`
 - Use `browser.dioxus.triggerDeeplink()`
 - Assert on real command round-trips to a running Rust backend
 
@@ -153,6 +153,8 @@ await mockReadFile.mockResolvedValue('default content');
 
 ### Restoring a Mock
 
+`mockRestore()` removes the mock from the page, so the app's next call to the command throws. With `restoreMocks: true`, each test must mock every command the app calls.
+
 ```ts
 await mockReadFile.mockRestore();
 ```
@@ -165,7 +167,7 @@ The Dioxus service has no `browser.dioxus.emitEvent()` in either mode, because D
 
 ### Calling `mock()` Again Resets the Mock
 
-Calling `browser.dioxus.mock(command)` again for a command returns the same mock, reset with `mockReset()`: its calls and its implementation are cleared. Set the implementation in `beforeEach`, not `beforeAll`.
+Calling `browser.dioxus.mock(command)` again resets the existing mock for `command` with `mockReset()`, clearing its calls and its implementation, and returns it. Set the implementation in `beforeEach`, not `beforeAll`.
 
 ```ts
 describe('File panel', () => {
@@ -186,7 +188,7 @@ describe('File panel', () => {
 
 ## Navigation
 
-`browser.url()` is patched by the service to re-run the IPC injection script after every navigation. This re-creates `window.__wdio_mocks__` (as an empty object). Existing mock handles remain valid as JS objects, but their browser-side entries are gone. To recover, call `mockRestore()` first and then `mock(command)` to re-create the browser-side entry.
+Navigating with `browser.url()` empties the page's mocks. Your mock objects stay valid but do nothing in the page until you call `browser.dioxus.mock(command)` again, which puts the mock back and [resets it](#calling-mock-again-resets-the-mock). Set its implementation again after that.
 
 ## Limitations
 
@@ -236,13 +238,13 @@ await mock2.mockResolvedValue('content from app2');
 
 ## Troubleshooting
 
-### `"unmocked Dioxus command in browser mode: <command>"`
+### `"unmocked Dioxus command and no bridge invoke installed: <command>"`
 
 Your renderer called `invoke(command)` before a mock was registered. Call `browser.dioxus.mock(command)` before the code path that triggers the command.
 
-### `"unmocked Dioxus command in browser mode"` error after navigation
+### `"unmocked Dioxus command"` after navigation
 
-The browser-side entry was wiped by navigation. Call `mock.mockRestore()` first to delete the worker-side entry, then `browser.dioxus.mock(command)` to re-create both sides.
+Navigating empties the page's mocks. Call `browser.dioxus.mock(command)` again to put the mock back, and set its implementation again; see [Navigation](#navigation).
 
 ### "Dev server not reachable at …"
 
