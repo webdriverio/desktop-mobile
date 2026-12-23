@@ -28,6 +28,7 @@ export function buildRegistrationCheckScript(mockName: string): string {
 
 // JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore
 const CALL_DATA_REPLACER = `function(_k, v) {
+    if (typeof v === 'function') { return '[Function]'; }
     if (v === undefined) { return { __wdioUndefined: true }; }
     if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
     return v;
@@ -37,7 +38,7 @@ const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
   const copy = (v) => {
     try {
       const json = JSON.stringify(v, replacer);
-      // JSON can't encode a function or symbol, so it reads as null in an argument list and as undefined in a result
+      // JSON can't encode a symbol, so it reads as null in an argument list and as undefined in a result
       return json === undefined ? undefined : JSON.parse(json);
     } catch (e) {
       return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
@@ -50,6 +51,14 @@ const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
     return value === undefined ? { type: r.type } : { type: r.type, value };
   });`;
 
+// Expects the recorder snapshot in m, inside the page-side reader.
+export const CALL_DATA_SNAPSHOT = `${CALL_DATA_COPY_HELPERS}
+  return {
+    calls: copyCalls(m.calls || []),
+    results: copyResults(m.results || []),
+    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
+  };`;
+
 /**
  * The page-side read of a mock's calls and results. Each value is copied on its own, so one that can't be,
  * such as a BigInt, becomes a marker without losing the rest.
@@ -59,12 +68,7 @@ export function buildCallDataReadScript(paramName: string, mockName: string): st
   const mockObj = ${mockLookupExpr(mockName)};
   if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
   const m = mockObj.mock;
-  ${CALL_DATA_COPY_HELPERS}
-  return {
-    calls: copyCalls(m.calls || []),
-    results: copyResults(m.results || []),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
+  ${CALL_DATA_SNAPSHOT}
 }`;
 }
 
