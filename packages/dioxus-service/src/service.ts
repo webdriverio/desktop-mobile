@@ -112,7 +112,7 @@ export default class DioxusWorkerService {
     }
   }
 
-  async beforeTest(_test: unknown, _context: unknown): Promise<void> {
+  async afterTest(_test: unknown, _context: unknown): Promise<void> {
     if (!this.browser) {
       return;
     }

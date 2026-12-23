@@ -198,21 +198,21 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls `mockClear()` on every mock before each test, clearing their call history.
+Calls `mockClear()` on every mock after each test (`afterTest`), clearing their call history. Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read cleared calls.
 
 Type: `boolean`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls `mockReset()` on every mock before each test, clearing their call history and resetting their implementations.
+Calls `mockReset()` on every mock after each test (`afterTest`), clearing their call history and resetting their implementations. Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read cleared calls.
 
 Type: `boolean`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls `mockRestore()` on every mock before each test, removing them and restoring the original functions.
+Calls `mockRestore()` on every mock after each test (`afterTest`), removing them and restoring the original functions. Mocks created in `beforeEach` stay intact for the test; `afterEach` hooks cannot read restored mocks.
 
 Type: `boolean`
 Default: `false`

@@ -591,7 +591,7 @@ describe('ElectrobunWorkerService', () => {
     });
   });
 
-  describe('beforeTest mock options', () => {
+  describe('afterTest mock options', () => {
     async function spyOnLifecycle(electrobun: ElectrobunServiceAPI, target: string) {
       const mock = await electrobun.mock(target);
       return {
@@ -629,13 +629,13 @@ describe('ElectrobunWorkerService', () => {
       };
     }
 
-    it('should run each enabled service-level option on the mocks before each test', async () => {
+    it('should run each enabled service-level option on the mocks after each test', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({ clearMocks: true, restoreMocks: true }, {});
       await service.before(nativeCap(), [], browser);
       const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
 
-      await service.beforeTest();
+      await service.afterTest();
 
       expect(mock.mockClear).toHaveBeenCalledOnce();
       expect(mock.mockReset).not.toHaveBeenCalled();
@@ -648,7 +648,7 @@ describe('ElectrobunWorkerService', () => {
       await service.before(nativeCap(), [], browser);
       const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
 
-      await service.beforeTest();
+      await service.afterTest();
 
       expect(mock.mockClear).not.toHaveBeenCalled();
       expect(mock.mockReset).not.toHaveBeenCalled();
@@ -662,7 +662,7 @@ describe('ElectrobunWorkerService', () => {
       await service.before(cap, [], browser);
       const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
 
-      await service.beforeTest();
+      await service.afterTest();
 
       expect(mock.mockReset).toHaveBeenCalledOnce();
     });
@@ -674,7 +674,7 @@ describe('ElectrobunWorkerService', () => {
       );
       await service.before({}, [], makeBrowser());
 
-      await expect(service.beforeTest()).resolves.toBeUndefined();
+      await expect(service.afterTest()).resolves.toBeUndefined();
     });
 
     it('should run every enabled option when an earlier one fails', async () => {
@@ -684,7 +684,7 @@ describe('ElectrobunWorkerService', () => {
       const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
       mock.mockClear.mockRejectedValueOnce(new Error('app gone'));
 
-      await expect(service.beforeTest()).rejects.toMatchObject({
+      await expect(service.afterTest()).rejects.toMatchObject({
         message: 'mockClear failed: api.fetchData: app gone',
       });
       expect(mock.mockRestore).toHaveBeenCalledOnce();
@@ -694,7 +694,7 @@ describe('ElectrobunWorkerService', () => {
       it("should apply an instance's own option to that instance's mocks only", async () => {
         const { service, mockA, mockB } = await setUpMultiremote({}, { browserA: { restoreMocks: true } });
 
-        await service.beforeTest();
+        await service.afterTest();
 
         expect(mockA.mockRestore).toHaveBeenCalledOnce();
         expect(mockB.mockRestore).not.toHaveBeenCalled();
@@ -706,7 +706,7 @@ describe('ElectrobunWorkerService', () => {
           { browserB: { clearMocks: false } },
         );
 
-        await service.beforeTest();
+        await service.afterTest();
 
         expect(mockA.mockClear).toHaveBeenCalledOnce();
         expect(mockB.mockClear).not.toHaveBeenCalled();
@@ -716,7 +716,7 @@ describe('ElectrobunWorkerService', () => {
         const { service, mockA, mockB } = await setUpMultiremote({ resetMocks: true }, {});
         mockA.mockReset.mockRejectedValueOnce(new Error('app gone'));
 
-        await expect(service.beforeTest()).rejects.toMatchObject({
+        await expect(service.afterTest()).rejects.toMatchObject({
           message: 'resetAllMocks failed on browserA: mockReset failed: api.a: app gone',
         });
         expect(mockB.mockReset).toHaveBeenCalledOnce();
@@ -727,7 +727,7 @@ describe('ElectrobunWorkerService', () => {
         mockA.mockReset.mockRejectedValueOnce(new Error('a gone'));
         mockB.mockReset.mockRejectedValueOnce(new Error('b gone'));
 
-        await expect(service.beforeTest()).rejects.toMatchObject({
+        await expect(service.afterTest()).rejects.toMatchObject({
           message:
             'resetAllMocks failed on browserA: mockReset failed: api.a: a gone; ' +
             'browserB: mockReset failed: api.b: b gone',
@@ -1025,14 +1025,14 @@ describe('ElectrobunWorkerService', () => {
       expect(cdpBridgeCtor).not.toHaveBeenCalled();
     });
 
-    it("should apply the mock options to a W3C instance's mocks before each test", async () => {
+    it("should apply the mock options to a W3C instance's mocks after each test", async () => {
       const browser = makeW3CBrowser();
       const service = new ElectrobunWorkerService({ clearMocks: true }, {});
       await service.before(w3cCap, [], browser);
       const mock = await (browser as unknown as Installed).electrobun.mock('api.fetchData');
       const mockClear = vi.spyOn(mock, 'mockClear').mockResolvedValue(mock);
 
-      await service.beforeTest();
+      await service.afterTest();
 
       expect(mockClear).toHaveBeenCalledOnce();
     });

@@ -78,19 +78,19 @@ describe('FlutterWorkerService', () => {
     await expect(browser.flutter?.clearAllMocks()).resolves.toBeUndefined();
   });
 
-  it('beforeTest should be a no-op when not connected', async () => {
+  it('afterTest should be a no-op when not connected', async () => {
     const browser = {} as WebdriverIO.Browser;
     const service = new FlutterWorkerService({ clearMocks: true }, cap);
     await service.before(cap, [], browser);
-    await expect(service.beforeTest()).resolves.toBeUndefined();
+    await expect(service.afterTest()).resolves.toBeUndefined();
   });
 
-  it('beforeTest should run the mock lifecycle when connected', async () => {
+  it('afterTest should run the mock lifecycle when connected', async () => {
     const browser = {} as WebdriverIO.Browser & { flutter?: { mock: (t: string) => Promise<unknown> } };
     const service = new FlutterWorkerService({ clearMocks: true, resetMocks: true, restoreMocks: true }, cap);
     await service.before(cap, [], browser);
     await browser.flutter?.mock('Svc.m');
-    await expect(service.beforeTest()).resolves.toBeUndefined();
+    await expect(service.afterTest()).resolves.toBeUndefined();
   });
 
   it.each([
@@ -99,7 +99,7 @@ describe('FlutterWorkerService', () => {
     [{ clearMocks: true, restoreMocks: true }, 'mockRestore'],
     [{ resetMocks: true, restoreMocks: true }, 'mockRestore'],
     [{ clearMocks: true, resetMocks: true, restoreMocks: true }, 'mockRestore'],
-  ] as const)('beforeTest should run only the widest pass for %o', async (options, expected) => {
+  ] as const)('afterTest should run only the widest pass for %o', async (options, expected) => {
     type Ops = Record<'mockClear' | 'mockReset' | 'mockRestore', () => Promise<unknown>>;
     const browser = {} as WebdriverIO.Browser & { flutter: { mock: (t: string) => Promise<Ops> } };
     const service = new FlutterWorkerService(options, cap);
@@ -111,7 +111,7 @@ describe('FlutterWorkerService', () => {
       mockRestore: vi.spyOn(mock, 'mockRestore'),
     };
 
-    await service.beforeTest();
+    await service.afterTest();
 
     for (const [op, spy] of Object.entries(spies)) {
       expect(spy).toHaveBeenCalledTimes(op === expected ? 1 : 0);

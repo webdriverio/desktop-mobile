@@ -226,7 +226,7 @@ export default class ElectrobunWorkerService {
     return store;
   }
 
-  async beforeTest(): Promise<void> {
+  async afterTest(): Promise<void> {
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
     for (const [option, commandName, op] of MOCK_OPTION_OPS) {
