@@ -23,6 +23,7 @@ import {
 import type { Services } from '@wdio/types';
 import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
+import { clearClassMocks } from './classMock.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
@@ -500,6 +501,18 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     }
     this.#logCaptureManagers = [];
     clearPuppeteerSessions();
+  }
+
+  async onReload(_oldSessionId: string, newSessionId: string) {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(this.browser, (owner) => {
+      if (owner.sessionId === newSessionId) {
+        mockStore.clearOwner(owner);
+        clearClassMocks(owner);
+      }
+    });
   }
 
   async afterSession() {

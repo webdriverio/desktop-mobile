@@ -44,6 +44,10 @@ export class ElectronServiceMockStore {
     return true;
   }
 
+  clearOwner(owner: MockOwner): void {
+    this.#mocksByOwner.delete(owner);
+  }
+
   clear(): void {
     this.#mocksByOwner.clear();
   }

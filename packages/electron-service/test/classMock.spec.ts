@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClassMock } from '../src/classMock.js';
 import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
+import ElectronWorkerService from '../src/service.js';
 
 let mockExecute: Mock;
 
@@ -394,17 +395,42 @@ describe('createClassMock()', () => {
       expect(await createClassMock('Tray', instance)).toBe(instanceTray);
     });
 
+    it('only drops mocks for the reloaded multiremote instance', async () => {
+      const first = { sessionId: 'new' } as WebdriverIO.Browser;
+      const second = { sessionId: 'other' } as WebdriverIO.Browser;
+      const mock = await createClassMock('Tray');
+      mockStore.setMock(first, mock.setImage);
+      mockStore.setMock(second, mock.setImage);
+      const worker = new ElectronWorkerService({}, {});
+      worker.browser = {
+        isMultiremote: true,
+        instances: ['first', 'second'],
+        getInstance: (name: string) => (name === 'first' ? first : second),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+      await worker.onReload('old', 'new');
+
+      expect(mockStore.getMocks(first)).toEqual([]);
+      expect(mockStore.getMock(second, 'electron.Tray.setImage')).toBe(mock.setImage);
+    });
+
     it('should create a new mock after the session is reloaded', async () => {
       const session = globalThis.browser as { sessionId: string };
       session.sessionId = 'first';
       const mockTray = await createClassMock('Tray');
       session.sessionId = 'second';
+      const worker = new ElectronWorkerService({}, {});
+      worker.browser = globalThis.browser;
+      await worker.onReload('first', 'second');
+      expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
       for (const key of ['originalApi', '__protoOriginals', '__electronClassMocks']) {
         delete (globalThis as Record<string, unknown>)[key];
       }
       MockTray.prototype.setImage = realSetImage;
       mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
 
+      await mockTray.mockRestore();
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
       const again = await createClassMock('Tray');
 
       expect(again).not.toBe(mockTray);
