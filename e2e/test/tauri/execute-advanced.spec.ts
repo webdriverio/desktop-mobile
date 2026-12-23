@@ -52,6 +52,10 @@ describe('Tauri Execute - Advanced Patterns', () => {
   });
 
   it('should run a script that throws only once', async () => {
+    await browser.tauri.execute(() => {
+      (window as unknown as { throwingRuns?: number }).throwingRuns = 0;
+    });
+
     await expect(
       browser.tauri.execute(() => {
         const page = window as unknown as { throwingRuns?: number };
