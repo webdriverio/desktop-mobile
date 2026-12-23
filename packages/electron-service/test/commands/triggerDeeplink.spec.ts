@@ -133,28 +133,15 @@ describe('appendUserDataDir', () => {
 describe('getPlatformCommand', () => {
   describe('Windows (win32)', () => {
     it('should return correct command for Windows', () => {
-      const result = getPlatformCommand('myapp://test', 'win32', 'C:\\app.exe');
+      const result = getPlatformCommand('myapp://test', 'win32');
       expect(result).toEqual({
         command: 'rundll32.exe',
         args: ['url.dll,FileProtocolHandler', 'myapp://test'],
       });
     });
 
-    it('should throw error if appBinaryPath is missing', () => {
-      expect(() => getPlatformCommand('myapp://test', 'win32')).toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-          'Please set appBinaryPath in your wdio:electronServiceOptions.',
-      );
-    });
-
-    it('should throw error if appBinaryPath is undefined', () => {
-      expect(() => getPlatformCommand('myapp://test', 'win32', undefined)).toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows.',
-      );
-    });
-
     it('should handle URLs with query parameters', () => {
-      const result = getPlatformCommand('myapp://test?foo=bar&userData=/tmp/data', 'win32', 'C:\\app.exe');
+      const result = getPlatformCommand('myapp://test?foo=bar&userData=/tmp/data', 'win32');
       expect(result.args).toContain('myapp://test?foo=bar&userData=/tmp/data');
     });
   });
@@ -169,7 +156,7 @@ describe('getPlatformCommand', () => {
     });
 
     it('should not require appBinaryPath for macOS', () => {
-      const result = getPlatformCommand('myapp://test', 'darwin', undefined);
+      const result = getPlatformCommand('myapp://test', 'darwin');
       expect(result.command).toBe('open');
     });
 
@@ -189,7 +176,7 @@ describe('getPlatformCommand', () => {
     });
 
     it('should not require appBinaryPath for Linux', () => {
-      const result = getPlatformCommand('myapp://test', 'linux', undefined);
+      const result = getPlatformCommand('myapp://test', 'linux');
       expect(result.command).toBe('gio');
     });
 
@@ -341,11 +328,15 @@ describe('triggerDeeplink', () => {
       restorePlatform();
     });
 
-    it('should throw error if appBinaryPath is missing on Windows', async () => {
+    it('should trigger the deeplink on Windows without appBinaryPath (auto-detected binary)', async () => {
       mockContext.globalOptions = {};
 
-      await expect(triggerDeeplink.call(mockContext, 'myapp://test')).rejects.toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows',
+      await expect(triggerDeeplink.call(mockContext, 'myapp://test')).resolves.toBeUndefined();
+
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'rundll32.exe',
+        ['url.dll,FileProtocolHandler', expect.stringContaining('myapp://test')],
+        expect.any(Object),
       );
     });
 
