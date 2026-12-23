@@ -128,7 +128,7 @@ describe('createMock', () => {
     // and createMock is called again for the same target.
     first.close();
     const second = fakeBridge();
-    const remock = await createMock('greet', second.bridge, store);
+    const remock = await createMock('greet', second.bridge, store, { resetExisting: false });
 
     const rejections: unknown[] = [];
     const onRejection = (err: unknown) => rejections.push(err);
@@ -196,7 +196,7 @@ describe('createMock', () => {
 
     first.close();
     const second = fakeBridge();
-    const remock = await createMock('greet', second.bridge, store);
+    const remock = await createMock('greet', second.bridge, store, { resetExisting: false });
     expect((remock as unknown as { _vitestFn: unknown })._vitestFn).toBe(vitestFn);
   });
 });
@@ -258,6 +258,22 @@ describe('createMock call data', () => {
     expect(mock.mock.calls.slice(0, 2)).toStrictEqual([[{ a: 1 }], [{ a: 1 }]]);
     // Reading every path rather than every object would double the size per level
     expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(5_000);
+  });
+
+  it('should reset the existing mock when re-mocking the same target', async () => {
+    const store = new ReactNativeMockStore();
+    const { bridge, ctx } = realmBridge({ greet: () => 'orig' });
+    const first = await createMock('greet', bridge, store);
+    await first.mockReturnValue(7);
+    const greet = ctx.greet as () => unknown;
+    greet();
+    await first.update();
+    const second = await createMock('greet', bridge, store);
+    expect(second).toBe(first);
+    await second.update();
+    expect(second.mock.calls).toHaveLength(0);
+    expect(greet()).toBeUndefined();
+    expect(second.getMockName()).toBe('reactNative.greet');
   });
 });
 

@@ -2,8 +2,8 @@
 //!
 //! Dioxus 0.7 windows have no built-in label concept — each is identified by
 //! a [`WindowId`] from `tao`. The bridge auto-labels windows in creation
-//! order so `@wdio/dioxus-service` can route `switchWindow('main')` /
-//! `switchWindow('window-1')` calls without any user wiring:
+//! order so `@wdio/dioxus-service` can list windows and check `switchWindow()`
+//! labels without any user wiring:
 //!
 //! | Order | Label       |
 //! |-------|-------------|

@@ -144,6 +144,8 @@ jobs:
 
   floor-deps:
     name: Tauri floor [${{ matrix.label }}]
+    # Not on releasekit's standing PR (ci.standingPr.branch).
+    if: ${{ github.head_ref != 'release/next' || github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:

@@ -436,7 +436,7 @@ In builds that register it, the plugin also adds `window.__wdio_element_events` 
 
 ### Requirements
 
-- Tauri v2.10+
+- Tauri v2.13+
 - The `embedded` provider in use (the default; or set `driverProvider: 'embedded'` explicitly)
 
 ### Installation

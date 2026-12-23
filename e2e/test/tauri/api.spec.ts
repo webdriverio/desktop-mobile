@@ -133,7 +133,7 @@ describe('Tauri API', () => {
           await unlisten?.();
         });
       } finally {
-        await browser.tauri.restoreAllMocks('plugin:event|');
+        await browser.tauri.restoreAllMocks('plugin:event|*');
       }
     });
 

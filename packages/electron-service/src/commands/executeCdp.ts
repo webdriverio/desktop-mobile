@@ -1,10 +1,10 @@
 import * as babelParser from '@babel/parser';
 import { runOnEachInstance } from '@wdio/native-core';
-import { createLogger, isMultiremote } from '@wdio/native-utils';
+import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
-import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { isFunctionSource, startsWithFunctionKeyword, wrapStringScriptBody } from '@wdio/native-utils';
 import { parse, print } from 'recast';
 import type { ElectronCdpBridge } from '../bridge';
 import mockStore from '../mockStore.js';
@@ -76,31 +76,17 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     executionError = new Error(message);
   }
 
-  await syncMockStatus(browser, args);
-
   if (executionError) {
+    // Throw the script's error; a failed read only warns.
+    await syncMockStatus(browser, args).catch((error) =>
+      log.warn(`Mock update failed after the script threw: ${errorMessage(error)}`),
+    );
     throw executionError;
   }
 
-  return result.result.value as ReturnValue;
-}
+  await syncMockStatus(browser, args);
 
-function startsWithFunctionKeyword(script: string): boolean {
-  let i = 0;
-  while (i < script.length) {
-    if (/\s/.test(script[i])) {
-      i++;
-    } else if (script.startsWith('//', i)) {
-      const end = script.slice(i).search(/[\n\r\u2028\u2029]/);
-      i = end === -1 ? script.length : i + end;
-    } else if (script.startsWith('/*', i)) {
-      const end = script.indexOf('*/', i + 2);
-      i = end === -1 ? script.length : end + 2;
-    } else {
-      break;
-    }
-  }
-  return /^(?:async\s+)?function\b/.test(script.slice(i));
+  return result.result.value as ReturnValue;
 }
 
 function wrapStringScriptForCdp(script: string): string {
@@ -110,7 +96,12 @@ function wrapStringScriptForCdp(script: string): string {
 async function syncMockStatus(browser: WebdriverIO.Browser, args: unknown[]) {
   const mocks = mockStore.getMocks(browser);
   if (mocks.length > 0 && !isInternalCommand(args)) {
-    await Promise.all(mocks.map(async ([_mockId, mock]) => mock.update()));
+    // Settle every update before throwing, so no read lands after the command has rejected
+    const results = await Promise.allSettled(mocks.map(([, mock]) => mock.update()));
+    const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `Mock updates failed: ${failures.map(errorMessage).join('; ')}`);
+    }
   }
 }
 

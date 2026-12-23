@@ -88,6 +88,15 @@ describe('Electron APIs using Multiremote', () => {
     await browserB.electron.restoreAllMocks();
   });
 
+  it('should throw when a mock is created on the root', async () => {
+    await expect(multiRemoteBrowser.electron.mock('app', 'getName')).rejects.toThrow(/multiremote root/);
+    await expect(multiRemoteBrowser.electron.mockAll('app')).rejects.toThrow(/multiremote root/);
+    expect(await multiRemoteBrowser.electron.execute((electron) => electron.app.getName())).toEqual([
+      getExpectedAppName(),
+      getExpectedAppName(),
+    ]);
+  });
+
   // Only browserA sets restoreMocks, so before the second test only its mock is restored.
   describe("each instance's restoreMocks", () => {
     it('should mock an API in both instances', async () => {

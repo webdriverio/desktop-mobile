@@ -59,7 +59,7 @@ const href = await browser.dioxus.execute('window.location.href');
 
 ### `browser.dioxus.mock(command)`
 
-Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior.
+Mock a specific Dioxus backend command. Returns a `DioxusMock` object for configuring the mock behavior. Calling it again for a command that's already mocked resets the existing mock and returns it, and puts it back in the page if a reload or navigation removed it.
 
 **Parameters:**
 
@@ -78,7 +78,7 @@ const content = await browser.dioxus.execute(({ invoke }) => invoke('read_file')
 expect(content).toBe('mocked file content');
 ```
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').dioxus.mock('read_file')` and `browser.getInstance('app2').dioxus.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance.
+**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').dioxus.mock('read_file')` and `browser.getInstance('app2').dioxus.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` throws: create a mock on each instance instead.
 
 ---
 
@@ -117,13 +117,13 @@ function clearIfMock(value: unknown) {
 
 ---
 
-### `browser.dioxus.clearAllMocks(commandPrefix?)`
+### `browser.dioxus.clearAllMocks(target?)`
 
 Clear all mock call history and reset results, but keep the mock implementations in place. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with command names starting with this prefix will be cleared
+- `target` (string, optional) - Clear only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -133,31 +133,43 @@ Clear all mock call history and reset results, but keep the mock implementations
 // Clear all mocks
 await browser.dioxus.clearAllMocks();
 
-// Clear only clipboard-related mocks
-await browser.dioxus.clearAllMocks('clipboard');
+// Clear only the mocks of commands that start with read_
+await browser.dioxus.clearAllMocks('read_*');
+```
+
+#### Targets
+
+A target names a command, such as `'read_file'`. A target without a `*` matches only the command of that name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`. Every other character matches literally.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
+
+```typescript
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('read_*');
+});
 ```
 
 ---
 
-### `browser.dioxus.resetAllMocks(commandPrefix?)`
+### `browser.dioxus.resetAllMocks(target?)`
 
 Reset all mocks to their initial state (clears implementations and call history). In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are reset
+- `target` (string, optional) - Reset only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `browser.dioxus.restoreAllMocks(commandPrefix?)`
+### `browser.dioxus.restoreAllMocks(target?)`
 
 Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
 
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are restored
+- `target` (string, optional) - Restore only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
@@ -172,7 +184,7 @@ await browser.dioxus.restoreAllMocks();
 
 ### `browser.dioxus.switchWindow(label)`
 
-Switch the active Dioxus window for subsequent operations. Changes the window that `browser.dioxus.execute()` and other Dioxus-specific operations target.
+Switch the session to the window labelled `label`. The embedded driver can't switch windows yet ([#722](https://github.com/webdriverio/desktop-mobile/issues/722)), so this throws for any window but the session's own.
 
 **Parameters:**
 
@@ -183,19 +195,16 @@ Switch the active Dioxus window for subsequent operations. Changes the window th
 **Example:**
 
 ```typescript
-// Switch to the second window the app opened
-await browser.dioxus.switchWindow('window-1');
-
-// Now executes in that window
-const data = await browser.dioxus.execute(({ invoke }) => invoke('get_settings'));
-
-// Switch back to main window
+// The session's own window: resolves
 await browser.dioxus.switchWindow('main');
+
+// Another window: the embedded driver throws
+await expect(browser.dioxus.switchWindow('window-1')).rejects.toThrow();
 ```
 
 **Note:** The window label must exist in your Dioxus app. Use `browser.dioxus.listWindows()` to get available labels.
 
-**Multiremote:** On the root, `switchWindow` switches every instance to the window. If any instance fails, for example because it has no window with that label, the others still switch, and it rejects with an error naming each instance that failed.
+**Multiremote:** On the root, `switchWindow` runs on every instance. If any instance fails, for example because it has no window with that label or the embedded driver can't move it there, the others still run, and it rejects with an error naming each instance that failed.
 
 ---
 
@@ -440,8 +449,10 @@ Initialize the Dioxus service in standalone mode. Use this when you want to mana
 
 **Parameters:**
 
-- `capabilities` (Capabilities) - WebdriverIO capabilities with Dioxus options
-- `globalOptions?` (DioxusServiceGlobalOptions & StandaloneSessionOptions) - Global service and standalone session options
+- `capabilities` (`DioxusCapabilities`) - The session's capabilities, typically built with [`createDioxusCapabilities()`](#createdioxuscapabilitiesoptions)
+- `globalOptions?` (`DioxusServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `dioxusDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `'wdio:dioxusServiceOptions'` in the capabilities take precedence over them, as in a WebdriverIO config.
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.dioxus.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 
@@ -469,19 +480,20 @@ End a standalone session. Use it instead of `browser.deleteSession()`: it runs t
 
 **Returns:** `Promise<void>`
 
-### `createDioxusCapabilities(appBinaryPath, options?)`
+### `createDioxusCapabilities(options)`
 
-Build a capability for `startWdioSession`.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
 
-- `appBinaryPath` (string) - Path to the app's debug binary
-- `options?` - `appArgs`, `driverProvider`, `embeddedPort`, `captureBackendLogs` and `captureFrontendLogs`
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`. Leave out `dioxusDriverPath`, `dioxusDriverPort`, `autoInstallDioxusDriver` and `autoDownloadEdgeDriver`, which only apply globally.
 
 **Returns:** `DioxusCapabilities`
 
 ```typescript
-const browser = await startWdioSession(createDioxusCapabilities('./target/debug/my_app', { appArgs: ['--test'] }));
+const browser = await startWdioSession(
+  createDioxusCapabilities({ appBinaryPath: './target/debug/my_app', appArgs: ['--test'] }),
+);
 ```
 
 ---

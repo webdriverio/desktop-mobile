@@ -13,7 +13,7 @@
   "engines": {
     "node": ">=24.11.0"
   },
-  "packageManager": "pnpm@12.15.0+sha512.b3951d6d6ff4a9f13dc7cf56cd28d2b8eb37dbcc9c68e52e1e1191873ea9f82a017287ab50baadc5ccc494f036c67c0e47eb13608c2fa36f47711b61ea128e61",
+  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9",
   "scripts": {
     "build": "turbo run build --filter=./packages/* --filter=./e2e",
     "build:electron": "turbo run build --filter=@wdio/electron-service --filter=@wdio/native-cdp-bridge --filter=@wdio/native-types --filter=@wdio/native-utils --filter=@wdio/bundler",
@@ -86,7 +86,7 @@
     "@biomejs/biome": "2.6.9",
     "@inquirer/prompts": "^8.8.1",
     "@octokit/rest": "^22.0.1",
-    "@releasekit/release": "^0.48.0",
+    "@releasekit/release": "^0.49.0",
     "@types/node": "^26.6.11",
     "@types/shelljs": "^0.10.0",
     "@typescript-eslint/parser": "^8.74.0",

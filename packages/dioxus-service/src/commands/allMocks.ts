@@ -1,21 +1,7 @@
-// Mock-lifecycle helpers — clear/reset/restore across every mock the
-// service has created. Each is filterable by `prefix` so multi-suite
-// runs can isolate to e.g. all `dioxus.fs.*` mocks.
-
 import { forEachInstance } from '@wdio/native-core';
-import { errorMessage, isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { errorMessage, isMultiremote, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
 import mockStore, { type MockOwner } from '../mockStore.js';
-
-function matchesPrefix(name: string, prefix?: string): boolean {
-  if (!prefix) {
-    return true;
-  }
-  // Outer mocks are named `dioxus.<command>` (see mock.ts). Match against
-  // both the bare command and the prefixed form so callers can pass either.
-  const stripped = name.startsWith('dioxus.') ? name.slice('dioxus.'.length) : name;
-  return name.startsWith(prefix) || stripped.startsWith(prefix);
-}
 
 export interface MockOwnerTarget {
   name?: string;
@@ -23,7 +9,6 @@ export interface MockOwnerTarget {
   caps?: WebdriverIO.Capabilities;
 }
 
-// A multiremote root covers every instance's mocks, then the mocks created on the root itself.
 export async function getMockOwners(browser: MockOwner, capabilities?: unknown): Promise<MockOwnerTarget[]> {
   if (!isMultiremote(browser)) {
     return [{ owner: browser }];
@@ -36,18 +21,18 @@ export async function getMockOwners(browser: MockOwner, capabilities?: unknown):
     },
     capabilities,
   );
-  return [...targets, { name: 'the multiremote root', owner: browser }];
+  return targets;
 }
 
 export async function runOnMockOwners(
   commandName: string,
-  targets: Array<MockOwnerTarget & { prefix?: string }>,
+  targets: Array<MockOwnerTarget & { target?: string }>,
   op: MockLifecycleOp,
 ): Promise<void> {
   const failures: Array<{ name?: string; error: unknown }> = [];
-  for (const { name, owner, prefix } of targets) {
+  for (const { name, owner, target } of targets) {
     try {
-      await runBulkMockOp(mockStore.getMocks(owner), op, { matches: (mockName) => matchesPrefix(mockName, prefix) });
+      await runBulkMockOp(mockStore.getMocks(owner), op, { matches: targetMatcher(target, 'dioxus') });
     } catch (error) {
       failures.push({ name, error });
     }
@@ -74,26 +59,26 @@ async function runOnMocks(
   commandName: string,
   browser: MockOwner,
   op: MockLifecycleOp,
-  prefix: string | undefined,
+  target: string | undefined,
 ): Promise<void> {
   const targets = await getMockOwners(browser);
   await runOnMockOwners(
     commandName,
-    targets.map((target) => ({ ...target, prefix })),
+    targets.map((owner) => ({ ...owner, target })),
     op,
   );
 }
 
-export async function clearAllMocks(browser: MockOwner, prefix?: string): Promise<void> {
-  await runOnMocks('clearAllMocks', browser, 'mockClear', prefix);
+export async function clearAllMocks(browser: MockOwner, target?: string): Promise<void> {
+  await runOnMocks('clearAllMocks', browser, 'mockClear', target);
 }
 
-export async function resetAllMocks(browser: MockOwner, prefix?: string): Promise<void> {
-  await runOnMocks('resetAllMocks', browser, 'mockReset', prefix);
+export async function resetAllMocks(browser: MockOwner, target?: string): Promise<void> {
+  await runOnMocks('resetAllMocks', browser, 'mockReset', target);
 }
 
-export async function restoreAllMocks(browser: MockOwner, prefix?: string): Promise<void> {
-  await runOnMocks('restoreAllMocks', browser, 'mockRestore', prefix);
+export async function restoreAllMocks(browser: MockOwner, target?: string): Promise<void> {
+  await runOnMocks('restoreAllMocks', browser, 'mockRestore', target);
 }
 
 /**

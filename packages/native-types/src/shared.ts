@@ -158,7 +158,7 @@ export interface LogCaptureConfig {
 }
 
 /**
- * Mock lifecycle configuration - shared between Electron and Tauri services
+ * Options that clean up every mock before each test, in every service.
  */
 export interface MockLifecycleConfig {
   /**
@@ -168,35 +168,17 @@ export interface MockLifecycleConfig {
    */
   clearMocks?: boolean;
   /**
-   * Optional prefix to filter which mocks to clear before each test.
-   * Only used when clearMocks is true.
-   * @default undefined
-   */
-  clearMocksPrefix?: string;
-  /**
    * If true, all mocks will be reset (implementation + history) before each test.
    * Equivalent to calling `resetAllMocks()` before each test.
    * @default false
    */
   resetMocks?: boolean;
   /**
-   * Optional prefix to filter which mocks to reset before each test.
-   * Only used when resetMocks is true.
-   * @default undefined
-   */
-  resetMocksPrefix?: string;
-  /**
    * If true, all mocks will be restored to their original implementations before each test.
    * Equivalent to calling `restoreAllMocks()` before each test.
    * @default false
    */
   restoreMocks?: boolean;
-  /**
-   * Optional prefix to filter which mocks to restore before each test.
-   * Only used when restoreMocks is true.
-   * @default undefined
-   */
-  restoreMocksPrefix?: string;
 }
 
 /**

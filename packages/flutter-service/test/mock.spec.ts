@@ -180,4 +180,17 @@ describe('createFlutterMock', () => {
     await rewired.mockReturnValue('b');
     expect(second.calls.some(([method]) => method === 'ext.wdio.setMock')).toBe(true);
   });
+
+  it('should reset the existing mock when re-mocking the same target', async () => {
+    const store = new FlutterMockStore();
+    const { client, calls } = makeClient();
+    const first = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
+    await first.mockReturnValue('a');
+    await first.update();
+    const second = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
+    expect(second).toBe(first);
+    expect(second.mock.calls).toHaveLength(0);
+    expect(second.getMockName()).toBe('flutter.Svc.m');
+    expect(calls.some(([method, params]) => method === 'ext.wdio.resetMock' && params.target === 'Svc.m')).toBe(true);
+  });
 });
