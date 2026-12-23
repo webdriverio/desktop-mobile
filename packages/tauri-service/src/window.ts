@@ -314,11 +314,11 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
 }
 
 // External handles are opaque. Move the session before asking the plugin for the new window's label.
-async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<boolean> {
+async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
   const handles = await browser.getWindowHandles();
   try {
     if (handles.includes(await browser.getWindowHandle())) {
-      return false;
+      return undefined;
     }
   } catch (error) {
     if (!(error instanceof Error) || !/no such window/i.test(String(error))) {
@@ -332,9 +332,13 @@ async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<bool
       continue;
     }
     await followSessionWindow(browser, handle);
-    return true;
+    try {
+      return await readWindowStates(browser);
+    } catch {
+      // This window can't answer either (for example, it is still loading); try the next one.
+    }
   }
-  return false;
+  return undefined;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
@@ -342,8 +346,9 @@ async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowStat
     return await readWindowStates(browser);
   } catch (error) {
     if (getSessionProvider(browser) !== 'embedded') {
-      if (await recoverExternalWindow(browser)) {
-        return readWindowStates(browser);
+      const states = await recoverExternalWindow(browser);
+      if (states) {
+        return states;
       }
       throw error;
     }

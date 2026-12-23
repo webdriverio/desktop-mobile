@@ -715,6 +715,31 @@ describe('window management', () => {
         expect(browser.tauri.execute).toHaveBeenCalledTimes(2);
       });
 
+      it.each(['external', 'crabnebula'] as const)(
+        'keeps trying handles when a window on %s cannot answer',
+        async (provider) => {
+          const browser = createClosedWindowBrowser(provider);
+          setSessionProvider(browser, provider);
+          setCurrentWindowLabel(browser, 'splash');
+          browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+          browser.executeAsyncScript = vi.fn().mockResolvedValue('editor');
+          vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-denied', 'uuid-editor']);
+          vi.mocked(browser.switchToWindow).mockResolvedValue(undefined);
+          vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+          vi.mocked(browser.tauri.execute)
+            .mockReset()
+            .mockRejectedValueOnce(new Error("Window 'splash' not found. Available: [main]"))
+            .mockRejectedValueOnce(new Error('wdio.get_window_states not allowed on this window'))
+            .mockResolvedValue([{ label: 'editor', title: 'Main Window', is_visible: true, is_focused: true }]);
+
+          await ensureActiveWindowFocus(browser, 'getTitle');
+
+          expect(browser.switchToWindow).toHaveBeenNthCalledWith(1, 'uuid-denied');
+          expect(browser.switchToWindow).toHaveBeenLastCalledWith('uuid-editor');
+          expect(getCurrentWindowLabel(browser)).toBe('editor');
+        },
+      );
+
       it('should read the window states from a window that is still open', async () => {
         const mockBrowser = createClosedWindowBrowser('closed-states');
         setCurrentWindowLabel(mockBrowser, 'splash');
