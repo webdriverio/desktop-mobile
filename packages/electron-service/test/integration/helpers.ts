@@ -27,6 +27,12 @@ export interface FakeBrowser {
   url: ReturnType<typeof vi.fn>;
   execute: ReturnType<typeof vi.fn>;
   overwriteCommand: ReturnType<typeof vi.fn>;
+  /** Mirrors webdriverio's browser.isBidi — gates the BiDi preload path in browser mode. */
+  isBidi: boolean;
+  /** Mirrors the BiDi script.addPreloadScript command; resolves with a fake preload id. */
+  scriptAddPreloadScript: ReturnType<typeof vi.fn>;
+  /** Mirrors the BiDi script.removePreloadScript command. */
+  scriptRemovePreloadScript: ReturnType<typeof vi.fn>;
   electron: Record<string, unknown>;
   overrides: Map<string, OverrideFn>;
   /**
@@ -38,11 +44,14 @@ export interface FakeBrowser {
   triggerCommand: (name: string, ownerBrowser?: WebdriverIO.Browser) => Promise<unknown>;
 }
 
-export function createFakeBrowser(): FakeBrowser {
+export function createFakeBrowser({ isBidi = false }: { isBidi?: boolean } = {}): FakeBrowser {
   const overrides = new Map<string, OverrideFn>();
   const browser = {
     url: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn().mockResolvedValue(undefined),
+    isBidi,
+    scriptAddPreloadScript: vi.fn().mockResolvedValue({ script: 'preload-id' }),
+    scriptRemovePreloadScript: vi.fn().mockResolvedValue(undefined),
     overwriteCommand: vi.fn((name: string, fn: OverrideFn, options?: unknown) => {
       // overwriteCommand rejects a boolean third argument.
       if (typeof options === 'boolean') {
@@ -79,15 +88,18 @@ export interface FakeMultiremoteBrowser extends FakeBrowser {
 }
 
 /** A multiremote root and its instances, each requested with the given capabilities. */
-export function createFakeMultiremoteBrowser(instanceCaps: Record<string, WebdriverIO.Capabilities>): {
+export function createFakeMultiremoteBrowser(
+  instanceCaps: Record<string, WebdriverIO.Capabilities>,
+  { isBidi = false }: { isBidi?: boolean } = {},
+): {
   root: FakeMultiremoteBrowser;
   instances: Map<string, FakeBrowser>;
 } {
   const instances = new Map<string, FakeBrowser>();
   for (const [name, caps] of Object.entries(instanceCaps)) {
-    instances.set(name, Object.assign(createFakeBrowser(), { requestedCapabilities: caps }));
+    instances.set(name, Object.assign(createFakeBrowser({ isBidi }), { requestedCapabilities: caps }));
   }
-  const root = Object.assign(createFakeBrowser(), {
+  const root = Object.assign(createFakeBrowser({ isBidi }), {
     isMultiremote: true as const,
     instances: [...instances.keys()],
     getInstance: (name: string) => {
