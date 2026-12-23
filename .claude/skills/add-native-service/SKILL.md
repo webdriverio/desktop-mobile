@@ -284,7 +284,7 @@ src/
 - Mirror the closest sibling's `package.json` exactly (exports, scripts, devDeps, peerDeps): CDP → clone `@wdio/electron-service`; Wry → clone `@wdio/tauri-service`; **Mobile → clone `@wdio/react-native-service`**. Always depend on `@wdio/native-core`, `@wdio/native-spy`, `@wdio/native-types`, `@wdio/native-utils` as workspace deps. **Only Tier-1 mobile** (an eval-channel framework — e.g. RN/Hermes) adds `@wdio/native-cdp-bridge`; a **Tier-2** framework (Dart-VM/Flutter) never constructs a `CdpBridge` (its eval channel is the Dart VM Service, not CDP), and must **drop that dep** when cloning RN. **Mobile: do NOT add `@wdio/appium-service` as a package dep** — it's composed at the runner (`services: ['appium', '<framework>']`) and stays an e2e devDependency.
 - `vitest.integration.config.ts` MUST set `fileParallelism: false` + 30s timeout + `setupFiles: ['test/integration/setup.ts']`.
 - `tsconfig.json` extends `../../tsconfig.base.json`, out `./dist`, root `./src`.
-- `index.ts`: `export { default as launcher } from './launcher.js'`, `export { default } from './service.js'`, plus session helpers and public types. Import `'@wdio/native-types'` for side-effect module augmentation.
+- `index.ts`: `export { default as launcher } from './launcher.js'`, `export { default } from './service.js'`, plus session helpers and public types. Import `'@wdio/native-types'` for side-effect module augmentation. Export the same names as the siblings: the session trio, `<Framework>Capabilities`, `<Framework>ServiceOptions` and `<Framework>ServiceGlobalOptions`. Nothing checks this in CI, so compare against a sibling's `index.ts` by hand.
 
 **`launcher.ts`** extends `BaseLauncher`; implement `onPrepare` / `onComplete`. Throw a platform-specific `SevereServiceError` when a platform/provider combination is known-unsupportable (per spike). Handle browser mode (skip binary/driver setup).
 
@@ -318,7 +318,7 @@ src/
 - Files: `test/<module>.spec.ts` (unit), `test/integration/<module>.integration.spec.ts` (integration).
 - Mock at the **`@wdio/native-core` boundary**, not local module boundaries, when a service module is a thin wrapper around core — otherwise the mock never reaches the real spawn/IO. Map-backed in-memory fake; see `packages/tauri-service/test/driverPool.spec.ts`.
 - Rust: inline `#[cfg(test)] mod tests` with `should_*` names.
-- Minimum at Phase 1 commit: `test/index.spec.ts` (export shape), `test/errors.spec.ts`, `test/launcher.spec.ts` (platform × provider matrix incl. every `SevereServiceError` throw).
+- Minimum at Phase 1 commit: `test/errors.spec.ts`, `test/launcher.spec.ts` (platform × provider matrix incl. every `SevereServiceError` throw).
 - **Mobile** (`@wdio/react-native-service/test/` is the reference): the launcher matrix is **platform × automationName** (Android→UiAutomator2, iOS→XCUITest, unsupported→`SevereServiceError`); test the device pool's fairness/release (round-robin, more-workers-than-devices warning); and unit-test the Tier-1 mock script-builders as the **JS expressions they emit**, not in-realm behaviour (the realm semantics are only exercised E2E against a live Metro/Hermes target).
 - Coverage ≥80% (per `AGENTS.md`); thin-wrapper packages may declare an exception in `vitest.config.ts` with a comment explaining why.
 
@@ -482,6 +482,7 @@ The 6-PR split, mirroring the tables above:
 - [ ] `pnpm --filter @wdio/<framework>-service test:unit` green (all `it('should …')`)
 - [ ] `pnpm --filter @wdio/<framework>-service test:coverage` ≥ 80%
 - [ ] No regressions: `@wdio/tauri-service`, `@wdio/electron-service`, `@wdio/dioxus-service`, `@wdio/native-core` unit suites
+- [ ] `src/index.ts` exports the same names as the siblings' (see Phase 1 → `index.ts`)
 - [ ] (Wry) `cargo check` + `cargo test` green for each new crate; no `packages/*/target/` staged
 - [ ] (Ship) package-test fixture is *wired* — `test-package.ts` case + `detect-changes` gate + a CI job that runs green, not just the fixture committed (#387)
 - [ ] Every ✅ in the service README / feature table is backed by a CI-gated E2E that *proves the behaviour* (not a smoke test), or is explicitly marked "pending #N" — don't dress a smoke-test as a ✅
