@@ -547,6 +547,34 @@ describe('Tauri Mocking', () => {
         const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
         expect(content).toBe('default');
       });
+
+      it('should reject with the callback error and restore the implementation', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockReturnValue('default');
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => {
+              throw new Error('callback error');
+            },
+          ),
+        ).rejects.toMatchObject({ message: 'callback error' });
+        const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
+        expect(content).toBe('default');
+      });
+
+      it('should reject with a plain error once the command is no longer mocked', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockRestore();
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => undefined,
+          ),
+        ).rejects.toThrow(/^read_clipboard is not mocked in this window$/);
+      });
     });
 
     describe('mock.calls', () => {
