@@ -17,7 +17,7 @@ function makeElectronBrowser(electron: Record<string, unknown>) {
 const accessor: MockAccessor = { kind: 'api', apiName: 'app', funcName: 'getName' };
 
 describe('nativeMockSync', () => {
-  it('reads only new calls on subsequent syncs and returns unchanged when idle', async () => {
+  it('should read only new calls on subsequent syncs and return unchanged when idle', async () => {
     const inner = spyFn((x: string) => `res:${x}`);
     const outer = spyFn();
     const browser = makeElectronBrowser({ app: { getName: inner } });
@@ -49,7 +49,7 @@ describe('nativeMockSync', () => {
     expect(outer.mock.results.map((r) => r.value)).toStrictEqual(['res:first', 'res:second']);
   });
 
-  it('re-reads from the first still-pending promise and advances once it settles', async () => {
+  it('should re-read from the first still-pending promise and advance once it settles', async () => {
     let resolvePending!: (v: string) => void;
     const pendingPromise = new Promise<string>((resolve) => {
       resolvePending = resolve;
@@ -87,7 +87,7 @@ describe('nativeMockSync', () => {
     expect(idle.ok && idle.value.unchanged).toBe(true);
   });
 
-  it('falls back to a full read when the inner mock shrinks or resets to the same count', async () => {
+  it('should fall back to a full read when the inner mock shrinks or resets to the same count', async () => {
     const inner = spyFn((x: string) => x);
     const outer = spyFn();
     const browser = makeElectronBrowser({ app: { getName: inner } });
@@ -125,7 +125,7 @@ describe('nativeMockSync', () => {
     expect(outer.mock.calls).toStrictEqual([['shrunk']]);
   });
 
-  it('keeps the synced calls when the app replaces the spy', async () => {
+  it('should keep the synced calls when the app replaces the spy', async () => {
     const inner = spyFn((x: string) => x);
     const outer = spyFn();
     const app: Record<string, unknown> = { getName: inner };
@@ -140,7 +140,7 @@ describe('nativeMockSync', () => {
     expect(outer.mock.calls).toStrictEqual([['first']]);
   });
 
-  it('ignores a stale incremental slice if the outer mock was cleared in flight', () => {
+  it('should ignore a stale incremental slice if the outer mock was cleared in flight', () => {
     const outer = spyFn();
     applyAppCalls(outer, outer.withImplementation.bind(outer), {
       start: 2,
