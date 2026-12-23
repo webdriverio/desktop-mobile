@@ -1,7 +1,7 @@
 import { fn as spyFn } from '@wdio/native-spy';
 import { describe, expect, it, vi } from 'vitest';
-import type { MockAccessor } from '../src/mockFactory.js';
-import { applyAppCalls, getNativeReadCursor, readNativeMocks } from '../src/nativeMockSync.js';
+import type { MockAccessor, MockApplyData } from '../src/mockFactory.js';
+import { applyAppCalls, getNativeReadCursor, readNativeMocks, updateNativeMock } from '../src/nativeMockSync.js';
 
 function makeElectronBrowser(electron: Record<string, unknown>) {
   return {
@@ -123,6 +123,21 @@ describe('nativeMockSync', () => {
     expect(shrunk.value.reset).toBe(true);
     applyAppCalls(outer, outer.withImplementation.bind(outer), shrunk.value);
     expect(outer.mock.calls).toStrictEqual([['shrunk']]);
+  });
+
+  it('keeps the synced calls when the app replaces the spy', async () => {
+    const inner = spyFn((x: string) => x);
+    const outer = spyFn();
+    const app: Record<string, unknown> = { getName: inner };
+    const browser = makeElectronBrowser({ app });
+    const applyCalls = (data: MockApplyData) => applyAppCalls(outer, outer.withImplementation.bind(outer), data);
+
+    inner('first');
+    await updateNativeMock(browser, 'm', accessor, applyCalls, outer);
+    app.getName = () => 'plain';
+    await updateNativeMock(browser, 'm', accessor, applyCalls, outer);
+
+    expect(outer.mock.calls).toStrictEqual([['first']]);
   });
 
   it('ignores a stale incremental slice if the outer mock was cleared in flight', () => {
