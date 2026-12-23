@@ -78,7 +78,7 @@
     "@wdio/tauri-service": "workspace:*",
     "@wdio/visual-service": "catalog:default",
     "electron": "catalog:default",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "webdriverio": "catalog:default"
   },
   "devDependencies": {
