@@ -149,9 +149,14 @@ export async function readNativeMocks(
                 };
               }
             | undefined;
-          const allCalls = target?.mock?.calls ?? [];
-          const allResults = target?.mock?.results ?? [];
-          const allOrder = target?.mock?.invocationCallOrder ?? [];
+          // The app may have replaced the spy, so keep the calls already synced.
+          if (!target?.mock) {
+            out[id] = { calls: [], results: [], unchanged: true };
+            continue;
+          }
+          const allCalls = target.mock.calls ?? [];
+          const allResults = target.mock.results ?? [];
+          const allOrder = target.mock.invocationCallOrder ?? [];
           const total = allCalls.length;
           const hasOrder = allOrder.length === total;
 
