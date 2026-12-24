@@ -27,38 +27,17 @@ jobs:
     with:
       os: "ubuntu-latest"
 
-  bench:
-    name: Bench c=${{ matrix.concurrency }} run ${{ matrix.run }}
+  # No `secrets: inherit`, so the remote cache is off, as on a fork PR.
+  verify:
+    name: Verify uncached ${{ matrix.run }}
     needs: [build]
-    runs-on: macos-15-intel
-    timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Leaves macOS runners free for other PRs.
-      max-parallel: 4
       matrix:
         run: [1, 2, 3]
-        concurrency: [1, 2, 3, 10]
-    steps:
-      - name: 👷 Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: 🛠️ Setup Development Environment
-        uses: ./.github/workflows/actions/setup-workspace
-        with:
-          node-version: "24"
-
-      - name: 📦 Download Build Artifacts
-        uses: ./.github/workflows/actions/download-archive
-        with:
-          name: wdio-desktop-mobile
-          path: wdio-desktop-mobile-build
-          filename: artifact.zip
-          cache_key_prefix: wdio-desktop-build
-          exact_cache_key: ${{ needs.build.outputs.cache_key }}
-
-      - name: 🧪 Execute Unit and Integration Tests
-        shell: bash
-        run: |
-          sysctl -n hw.ncpu
-          pnpm run test:unit test:integration --only --force --continue --concurrency=${{ matrix.concurrency }}
+    uses: ./.github/workflows/_ci-unit.reusable.yml
+    with:
+      os: macos-15-intel
+      build_id: ${{ needs.build.outputs.build_id }}
+      artifact_size: ${{ needs.build.outputs.artifact_size }}
+      cache_key: ${{ needs.build.outputs.cache_key }}
