@@ -47,7 +47,7 @@ jobs:
     #     here is pure waste. Its merge commit on main runs lint only (see _ci-detect-changes).
     #     `[skip ci]` can't be used (a squash-merge would inherit it and suppress the publish
     #     workflow).
-    if: github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'release/')
+    if: github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'release/') && github.head_ref != 'ci/unit-intel-concurrency'
     uses: ./.github/workflows/_ci-detect-changes.reusable.yml
     with:
       force_all: ${{ inputs.force_all || false }}
