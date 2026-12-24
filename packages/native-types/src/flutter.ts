@@ -20,7 +20,7 @@ import type {
  * Same converged Vitest-like shape as the other services. The *inner* mechanism
  * differs (the app opts in via the `wdio_flutter` Dart contract — `ext.wdio.*`
  * service extensions over the Dart VM Service). The surface is the same, without the methods
- * that would need a JavaScript function to run in Dart.
+ * whose result can't be sent to the app as JSON.
  */
 export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
   mockReturnValue(obj: unknown): Promise<FlutterMock>;

@@ -6,7 +6,7 @@ import { discoverServices } from '../scripts/detect-changes.ts';
 
 const REPO_ROOT = new URL('../', import.meta.url);
 
-// Every service except Flutter, whose Dart apps can't run a JavaScript function.
+// Every service except Flutter, whose mocks can only return values sent as JSON.
 const JAVASCRIPT_SERVICES = ['dioxus', 'electrobun', 'electron', 'react-native', 'tauri'];
 
 /** Methods that belong to only some services, because of how their frameworks work. */
