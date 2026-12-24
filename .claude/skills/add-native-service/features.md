@@ -16,11 +16,11 @@ So the default answer to "should this service have feature X?" is **yes, with th
 | `switchWindow` / `listWindows` | every desktop service |
 | `switchContext` / `listContexts` | every mobile service |
 | `emitEvent(...)` | where the framework has an event bus the test can reach |
-| `mockAll(apiName)` / class mock | extension, for object-API frameworks (Electron) |
+| `mockAll(apiName)` / class mock | extension, for object-API frameworks (Electron, React Native) |
 
 The window and context names are the one deliberate naming difference: desktop services switch windows, and mobile services switch Appium contexts (`NATIVE_APP` ↔ `WEBVIEW_*`).
 
-[`test/scripts/service-parity.ts`](../../../test/scripts/service-parity.ts) records which of these features, plus log capture, browser mode, standalone sessions and multiremote, each service covers. For each one it names E2E specs that a required CI job runs, an open issue for what's missing, or why the framework has no such concept. `pnpm test:scripts` fails when a service or feature has no entry, or when CI doesn't run a listed spec. Don't copy per-service status into this file.
+[`test/scripts/service-api-parity.spec.ts`](../../../test/scripts/service-api-parity.spec.ts) compares the services' `ServiceAPI` and `MockInstance` interfaces in `@wdio/native-types`, and lists the methods that only some services have. `pnpm test:scripts` fails when a method is missing from a service without being listed, or is listed but no longer missing. It compares method names only, so options, behaviour and E2E coverage still need checking by hand.
 
 A gap in another service isn't a template. Electron follows the active window instead of offering `switchWindow`/`listWindows`, and Dioxus's embedded driver can't switch windows; a new desktop service should do both.
 

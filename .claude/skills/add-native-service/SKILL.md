@@ -485,7 +485,7 @@ The 6-PR split, mirroring the tables above:
 - [ ] `src/index.ts` exports the same names as the siblings' (see Phase 1 → `index.ts`)
 - [ ] (Wry) `cargo check` + `cargo test` green for each new crate; no `packages/*/target/` staged
 - [ ] (Ship) package-test fixture is *wired* — `test-package.ts` case + `detect-changes` gate + a CI job that runs green, not just the fixture committed (#387)
-- [ ] Every standard feature has an entry in `test/scripts/service-parity.ts`, and `pnpm test:scripts` passes. A gap needs an open issue, and a maintainer's agreement before you defer it
+- [ ] Every standard feature in [features.md](features.md), multiremote and standalone sessions included, either has an E2E spec that a required CI job runs, or has an open issue and a maintainer's agreement to defer it
 - [ ] Every ✅ in the service README / feature table is backed by a CI-gated E2E that *proves the behaviour* (not a smoke test), or is explicitly marked "pending #N" — don't dress a smoke-test as a ✅
 
 ## Reference implementations (worked examples by archetype)
