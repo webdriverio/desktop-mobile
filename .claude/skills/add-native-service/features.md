@@ -20,7 +20,7 @@ So the default answer to "should this service have feature X?" is **yes, with th
 
 The window and context names are the one deliberate naming difference: desktop services switch windows, and mobile services switch Appium contexts (`NATIVE_APP` ↔ `WEBVIEW_*`).
 
-[`test/scripts/service-api-parity.spec.ts`](../../../test/scripts/service-api-parity.spec.ts) compares the method names in the services' `ServiceAPI` and `MockInstance` interfaces, and lists the methods that only some services have. Options, behaviour and E2E coverage still need checking by hand.
+[`test/service-api-parity.spec.ts`](../../../test/service-api-parity.spec.ts) compares the method names in the services' `ServiceAPI` and `MockInstance` interfaces, and lists the methods that only some services have. Options, behaviour and E2E coverage still need checking by hand.
 
 A gap in another service isn't a template. Electron follows the active window instead of offering `switchWindow`/`listWindows`, and Dioxus's embedded driver can't switch windows; a new desktop service should implement `switchWindow` and `listWindows` fully.
 

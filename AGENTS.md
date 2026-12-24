@@ -12,7 +12,7 @@ Guidance for coding agents working in this repo: the commands to run, the checks
 
 ## Before you push
 
-Husky runs Biome and ESLint on staged files when you commit. When you push, it runs the typecheck and the package tests above. If you skip the hooks, run those checks yourself for what you changed. CI also runs `pnpm test:scripts`, which the hook doesn't. New logic needs unit tests.
+Husky runs Biome and ESLint on staged files when you commit. When you push, it runs the typecheck and the package tests above. If you skip the hooks, run those checks yourself for what you changed. CI also runs `pnpm test:scripts`, which the hook doesn't. New logic needs unit tests: a package's go in the package, those for `scripts/` in `test/scripts/`, and checks across the repo in `test/`.
 
 ## Gotchas
 

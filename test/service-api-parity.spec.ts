@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { discoverServices } from '../../scripts/detect-changes.ts';
+import { discoverServices } from '../scripts/detect-changes.ts';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 
 /** Methods that belong to only some services, because of how their frameworks work. */
 const FRAMEWORK_SPECIFIC: Record<string, string[]> = {
