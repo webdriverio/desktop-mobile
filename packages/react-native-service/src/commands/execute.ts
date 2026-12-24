@@ -110,7 +110,7 @@ export async function evaluateInRealm<ReturnValue>(
  * Run a function, or a string of code, in the app's Hermes realm and return its
  * (JSON-serialisable) result. A function, or a string holding a function's source,
  * gets `globalThis` and the inlined args; any other string runs through
- * `wrapStringScript`, with the inlined args in `arguments`.
+ * `wrapStringScript`.
  */
 export async function executeScript<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
