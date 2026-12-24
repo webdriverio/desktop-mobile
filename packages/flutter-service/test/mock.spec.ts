@@ -129,6 +129,14 @@ describe('createFlutterMock', () => {
     await expect(mock.mockImplementation(() => undefined)).rejects.toThrow(/not supported/);
   });
 
+  it('should reject withImplementation without running the callback', async () => {
+    const { client } = makeClient();
+    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
+    const callback = vi.fn();
+    await expect(mock.withImplementation(() => undefined, callback)).rejects.toThrow(/not supported/);
+    expect(callback).not.toHaveBeenCalled();
+  });
+
   it('mockRestore should remove the mock from the store', async () => {
     const { client } = makeClient();
     const store = new FlutterMockStore();
