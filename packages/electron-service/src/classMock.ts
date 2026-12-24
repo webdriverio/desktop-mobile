@@ -68,7 +68,7 @@ async function createPrototypeMock(
   setMockSyncHooks(mock, { accessor, applyCalls });
 
   mock.update = async () => {
-    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
+    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls, outerMock);
     return mock;
   };
 
@@ -233,7 +233,13 @@ export async function createClassMock(
   setMockSyncHooks(constructorMock, { accessor: constructorAccessor, applyCalls: applyConstructorCalls });
 
   constructorMock.update = async () => {
-    await updateNativeMock(browserToUse, constructorMock.getMockName(), constructorAccessor, applyConstructorCalls);
+    await updateNativeMock(
+      browserToUse,
+      constructorMock.getMockName(),
+      constructorAccessor,
+      applyConstructorCalls,
+      constructorOuterMock,
+    );
     return constructorMock;
   };
 

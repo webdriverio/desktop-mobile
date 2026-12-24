@@ -75,7 +75,7 @@ import { waitUntilWindowAvailable } from '@wdio/native-utils';
 import { execute as executeCommand, executeWithElementRefs } from '../src/commands/execute.js';
 import { restoreAllMocks, runOnMockTargets } from '../src/commands/mock.js';
 import { triggerDeeplink } from '../src/commands/triggerDeeplink.js';
-import { createMock as createTauriMock, type MockBatchHooks, setMockBatchHooks } from '../src/mock.js';
+import { createMock as createTauriMock, type MockSyncHooks, setMockSyncHooks } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import TauriWorkerService from '../src/service.js';
 import type { TauriCapabilities, TauriServiceOptions } from '../src/types.js';
@@ -112,12 +112,12 @@ function createMockBrowser(overrides: Record<string, unknown> = {}): WebdriverIO
 
 function batchMock(
   browser: WebdriverIO.Browser,
-  accessor: MockBatchHooks['accessor'],
-  applyCalls: MockBatchHooks['applyCalls'],
+  accessor: MockSyncHooks['accessor'],
+  applyCalls: MockSyncHooks['applyCalls'],
   mock: Partial<TauriMock['mock']> = { calls: [], results: [], invocationCallOrder: [] },
 ): TauriMock {
   const batchable = { mock } as unknown as TauriMock;
-  setMockBatchHooks(batchable, { browser, accessor, applyCalls });
+  setMockSyncHooks(batchable, { browser, accessor, applyCalls });
   return batchable;
 }
 
