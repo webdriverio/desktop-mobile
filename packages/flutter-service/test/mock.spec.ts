@@ -129,7 +129,7 @@ describe('createFlutterMock', () => {
     await expect(mock.mockImplementation(() => undefined)).rejects.toThrow(/not supported/);
   });
 
-  it('withImplementation should reject without running the callback', async () => {
+  it('should reject withImplementation without running the callback', async () => {
     const { client } = makeClient();
     const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
     const callback = vi.fn();
