@@ -79,5 +79,6 @@ jobs:
       # Run unit and integration tests using Turbo
       # The --only flag ensures we only run tests for the packages that have changed
       - name: 🧪 Execute Unit and Integration Tests
-        run: pnpm run test:unit test:integration --only
+        # Uncached runs, as on fork PRs, overload the Intel runner at Turbo's default concurrency.
+        run: pnpm run test:unit test:integration --only ${{ inputs.os == 'macos-15-intel' && '--concurrency=2' || '' }}
         shell: bash
