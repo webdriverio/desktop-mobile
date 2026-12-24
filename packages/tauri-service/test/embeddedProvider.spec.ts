@@ -377,6 +377,36 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    { statusPollTimeout: 1200, expectedMs: 1200 },
+    { statusPollTimeout: 8000, expectedMs: 8000 },
+    { statusPollTimeout: undefined, expectedMs: 5000 },
+  ])(
+    'aborts a stalled startup /status request after $expectedMs ms when statusPollTimeout is $statusPollTimeout',
+    async ({ statusPollTimeout, expectedMs }) => {
+      const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
+      let firstSignal: AbortSignal | undefined;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          firstSignal = signal;
+          return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          });
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ value: { ready: true } }) });
+
+      const result = startEmbeddedDriver('/app', [], 4445, { statusPollTimeout });
+      await vi.advanceTimersByTimeAsync(expectedMs - 1);
+      expect(firstSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(firstSignal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(500);
+      await result;
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it('stops polling immediately when the child exits during startup', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     const requests = stallFetch();

@@ -71,8 +71,8 @@ vi.mock('../src/crabnebulaBackend.js', () => ({
 import { existsSync } from 'node:fs';
 import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { SevereServiceError } from 'webdriverio';
-import { startTestRunnerBackend } from '../src/crabnebulaBackend.js';
-import { ensureTauriDriver } from '../src/driverManager.js';
+import { startTestRunnerBackend, waitTestRunnerBackendReady } from '../src/crabnebulaBackend.js';
+import { ensureTauriDriver, findTestRunnerBackend } from '../src/driverManager.js';
 import { ensureMsEdgeDriver } from '../src/edgeDriverManager.js';
 import { checkEmbeddedServerAlive, startEmbeddedDriver } from '../src/embeddedProvider.js';
 import TauriLaunchService from '../src/launcher.js';
@@ -454,6 +454,49 @@ describe('app env', () => {
         ['b', 'b', 'http://127.0.0.1:3002'],
         ['a', 'a', 'http://127.0.0.1:3000'],
         ['b', 'b', 'http://127.0.0.1:3002'],
+      ]);
+    });
+
+    it('should leave multiremote drivers and user backends alone when crabnebulaManageBackend is false', async () => {
+      const capabilities = {
+        a: { capabilities: appCap({ env: { REMOTE_WEBDRIVER_URL: 'http://user:9001' } }) },
+        b: { capabilities: appCap({ env: { REMOTE_WEBDRIVER_URL: 'http://user:9002' } }) },
+      };
+      const launcher = createLauncher({ driverProvider: 'crabnebula', crabnebulaManageBackend: false });
+      await launcher.onPrepare({ maxInstances: 1 }, capabilities);
+
+      await launcher.onWorkerEnd('0-0');
+
+      expect(findTestRunnerBackend).not.toHaveBeenCalled();
+      expect(startTestRunnerBackend).not.toHaveBeenCalled();
+      expect(waitTestRunnerBackendReady).not.toHaveBeenCalled();
+      expect(driverStarts(launcher).map((start) => [start.identifier, driverEnv(start).REMOTE_WEBDRIVER_URL])).toEqual([
+        ['a', 'http://user:9001'],
+        ['b', 'http://user:9002'],
+      ]);
+    });
+
+    it('should only start and cycle backends for multiremote instances that manage them', async () => {
+      const capabilities = {
+        a: {
+          capabilities: appCap({ crabnebulaManageBackend: false, env: { REMOTE_WEBDRIVER_URL: 'http://user:9001' } }),
+        },
+        b: { capabilities: appCap() },
+      };
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+      await launcher.onPrepare({ maxInstances: 1 }, capabilities);
+
+      await launcher.onWorkerEnd('0-0');
+
+      expect(findTestRunnerBackend).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(startTestRunnerBackend).mock.calls.map(([opts]) => [opts.instanceId, opts.port])).toEqual([
+        ['b', 3002],
+        ['b', 3002],
+      ]);
+      expect(driverStarts(launcher).map((start) => [start.identifier, driverEnv(start).REMOTE_WEBDRIVER_URL])).toEqual([
+        ['a', 'http://user:9001'],
+        ['b', 'http://127.0.0.1:3002'],
+        ['b', 'http://127.0.0.1:3002'],
       ]);
     });
   });
