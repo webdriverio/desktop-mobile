@@ -144,6 +144,7 @@ export async function createFlutterMock(
   mock.mockImplementation = () => Promise.reject(notSupported(target, 'mockImplementation'));
   mock.mockImplementationOnce = () => Promise.reject(notSupported(target, 'mockImplementationOnce'));
   mock.mockReturnThis = () => Promise.reject(notSupported(target, 'mockReturnThis'));
+  mock.withImplementation = () => Promise.reject(notSupported(target, 'withImplementation'));
 
   mock.mockClear = async () => {
     // Mirror the clear to the outer mock only after the inner VM clear succeeds. If the inner call

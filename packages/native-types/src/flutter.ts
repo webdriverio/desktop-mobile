@@ -34,6 +34,7 @@ export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
   mockReset(): Promise<FlutterMock>;
   mockRestore(): Promise<FlutterMock>;
   mockReturnThis(): Promise<FlutterMock>;
+  withImplementation<ReturnValue>(implFn: AbstractFn, callbackFn: () => ReturnValue): Promise<Awaited<ReturnValue>>;
   mockName(name: string): FlutterMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
