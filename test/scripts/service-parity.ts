@@ -94,7 +94,10 @@ export const SERVICE_PARITY: Record<string, Record<Feature, Coverage>> = {
   'react-native': {
     execute: { specs: ['react-native/execute.spec.ts'] },
     mocking: { specs: ['react-native/mocking.spec.ts'] },
-    windows: { specs: ['react-native/contexts.spec.ts'] },
+    windows: {
+      specs: ['react-native/contexts.spec.ts'],
+      gap: { issue: 1308, missing: 'switchContext() is untested, because the fixture app has only the native context' },
+    },
     deeplink: { gap: { issue: 457, missing: "The test checks only that triggerDeeplink() doesn't throw, outside CI" } },
     emitEvent: { specs: ['react-native/logging.spec.ts'] },
     logging: {

@@ -36,17 +36,20 @@ function runsInRequiredJob(service: string, spec: string): boolean {
       new RegExp(`run: pnpm e2e:${service}-browser$`, 'm').test(browserModeWorkflow)
     );
   }
-  return requiredJobs
-    .filter((job) => new RegExp(`/_ci-e2e-${service}[.-]`).test(job.uses ?? ''))
-    .some((job) => {
-      const testType = job.with?.['test-type'];
-      // Electron's workflow has no test-type input: e2e/scripts/run-matrix.ts runs every type.
-      if (testType === undefined) {
-        return true;
-      }
-      const matrix = job.strategy?.matrix?.['test-type'];
-      return (Array.isArray(matrix) ? matrix : [testType]).includes(testTypeOf(spec));
-    });
+  const serviceJobs = requiredJobs.filter((job) => new RegExp(`/_ci-e2e-${service}[.-]`).test(job.uses ?? ''));
+  // Electron's workflow has no test-type input: e2e/scripts/run-matrix.ts runs every type.
+  if (service === 'electron') {
+    return serviceJobs.length > 0;
+  }
+  return serviceJobs.some((job) => {
+    const matrix = job.strategy?.matrix?.['test-type'];
+    const testType = job.with?.['test-type'];
+    // The other workflows default test-type to standard.
+    if (testType === undefined) {
+      return testTypeOf(spec) === 'standard';
+    }
+    return (Array.isArray(matrix) ? matrix : [testType]).includes(testTypeOf(spec));
+  });
 }
 
 const specs = Object.entries(SERVICE_PARITY).flatMap(([service, features]) =>
