@@ -60,14 +60,14 @@ tracked, and the deferral rule (cost-gate vs upstream-block) is in SKILL.md.
   and **no auto-spawned Appium** (bring-your-own, external at `:4723`). Both are deliberate divergences of
   the standalone contract from the runner path (single-device, bring-your-own-Appium).
 
-## Device pool (parallel workers / multiremote)
+## Device pool (parallel workers)
 
 `DeviceManager` (`deviceManager.ts`) distributes a configured `devices` list across workers:
 - **Monotonic cursor.** Allocate from a `#nextIndex++ % devices.length`, **NOT** from
   `claimed.size` — `size` shrinks on `release()` and would re-hand a freed index to a new worker
   while an earlier one still holds it.
 - One device per worker. Multiremote needs a distinct device per instance, so N per worker, which
-  the pool doesn't do yet: every instance gets the same device (#446). Don't treat that as done.
+  the pool doesn't do yet: every instance gets the same device (#446).
 - Empty/unconfigured pool = **no-op**: the cap is used as-is and Appium picks the device.
 - `applyToCapability(cap, device, platform)` sets `appium:udid` (Android emulator serial) or
   `appium:avd` (AVD name) on Android, and `appium:udid` (from `iOSUdid`) on iOS.
@@ -163,8 +163,7 @@ contract in the app/fixture). See features.md → "Mocking — the two-tier doct
 
 The converged multi-window surface, reinterpreted: mobile "windows" are **Appium contexts**
 (`NATIVE_APP` ↔ `WEBVIEW_*`). `listContexts` = `getContexts()` normalised to id strings (Appium 2 returns
-plain strings *or* `{ id }` objects); `switchContext` = Appium's `switchContext`. The names differ from
-the desktop services' `switchWindow`/`listWindows` on purpose.
+plain strings *or* `{ id }` objects); `switchContext` = Appium's `switchContext`.
 
 ## Deeplink
 

@@ -17,7 +17,7 @@ const FRAMEWORK_SPECIFIC: Record<string, string[]> = {
   'browser.windowHandle': ['electron'],
 };
 
-/** Methods that a service still has to add. Each needs an open issue. */
+/** Methods that a service still has to add. */
 const GAPS: Record<string, { in: string[]; issue: number }> = {
   'browser.listWindows': { in: ['dioxus', 'electrobun', 'tauri'], issue: 1308 },
   'browser.switchWindow': { in: ['dioxus', 'electrobun', 'tauri'], issue: 1308 },
