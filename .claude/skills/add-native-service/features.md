@@ -6,22 +6,23 @@ So the default answer to "should this service have feature X?" is **yes, with th
 
 ## The standard `browser.<framework>.*` surface
 
-| Method | Standard? | Electron | Tauri | Dioxus | React Native |
-|---|---|---|---|---|---|
-| `execute(script, …args)` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `mock(target)` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `clearAllMocks` / `resetAllMocks` / `restoreAllMocks` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `isMockFunction` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `triggerDeeplink(url)` | ✅ every service | ✅ | ✅ | ✅ | ✅ |
-| `switchWindow` / `listWindows` | ✅ standard multi-window API | ⚠️ gap¹ | ✅ | ⚠️ gap⁵ | ✅ contexts³ |
-| `emitEvent(...)` | ✅ where an event bus exists | ✅ | ✅ | ⚠️ gap² | ✅ ⁴ |
-| `mockAll(apiName)` / class mock | extension (object-API frameworks) | ✅ | — | — | — |
+| Method | Which services |
+|---|---|
+| `execute(script, …args)` | every service |
+| `mock(target)` | every service |
+| `clearAllMocks` / `resetAllMocks` / `restoreAllMocks` | every service |
+| `isMockFunction` | every service |
+| `triggerDeeplink(url)` | every service |
+| `switchWindow` / `listWindows` | every desktop service |
+| `switchContext` / `listContexts` | every mobile service |
+| `emitEvent(...)` | where the framework has an event bus the test can reach |
+| `mockAll(apiName)` / class mock | extension, for object-API frameworks (Electron) |
 
-¹ Electron currently exposes `windowHandle` + automatic window focus instead of `switchWindow`/`listWindows`. Treat this as a **known divergence to converge**, not a template — a new multi-window service should implement `switchWindow`/`listWindows` (the Wry standard).
-² Dioxus has no event bus today, so it omits `emitEvent`. Documented gap, not a deliberate exclusion.
-³ React Native realises `switchWindow`/`listWindows` over **Appium contexts** (`NATIVE_APP` ↔ `WEBVIEW_*`) — the cleanly-converged form of the same surface Electron still diverges from. Same API, mobile semantics.
-⁴ React Native's `emitEvent` drives RN's `DeviceEventEmitter` over the Hermes JS-realm bridge.
-⁵ Dioxus's embedded driver can't switch windows: every window takes scripts from one queue, so `switchWindow` throws for any window but the session's own. `listWindows` works.
+The window and context names are the one deliberate naming difference: desktop services switch windows, and mobile services switch Appium contexts (`NATIVE_APP` ↔ `WEBVIEW_*`).
+
+[`test/scripts/service-parity.ts`](../../../test/scripts/service-parity.ts) records which of these features, plus log capture, browser mode, standalone sessions and multiremote, each service covers. For each one it names E2E specs that a required CI job runs, an open issue for what's missing, or why the framework has no such concept. `pnpm test:scripts` fails when a service or feature has no entry, or when CI doesn't run a listed spec. Don't copy per-service status into this file.
+
+A gap in another service isn't a template. Electron follows the active window instead of offering `switchWindow`/`listWindows`, and Dioxus's embedded driver can't switch windows; a new desktop service should do both.
 
 ## Mocking — the two-tier doctrine
 
@@ -34,12 +35,12 @@ Mocking is always the **same Vitest-like surface** (`mock`, `clearAllMocks`, `re
 
 ## Mobile reinterpretations of the standard surface
 
-Mobile ships the **same** Tier-1 standard surface, re-expressed in Appium terms (none of these is a new idiom — match the existing method/option names):
+Mobile ships the **same** Tier-1 standard surface, re-expressed in Appium terms (apart from the context names, match the existing method/option names):
 
-- **`switchWindow` / `listWindows` = Appium contexts.** `getContexts()` (normalised to id strings — Appium 2 returns plain strings *or* `{ id }` objects) and `switchContext`, over `NATIVE_APP` ↔ `WEBVIEW_*`. The mobile realisation of the multi-window surface.
+- **`switchContext` / `listContexts` = Appium contexts.** `getContexts()` (normalised to id strings — Appium 2 returns plain strings *or* `{ id }` objects) and `switchContext`, over `NATIVE_APP` ↔ `WEBVIEW_*`. The mobile realisation of the multi-window surface.
 - **`triggerDeeplink` = `mobile: deepLink`** (both drivers, since Appium 2) reading `appium:appPackage`/`appium:bundleId`; Android falls back to `mobile: shell` `am start` where the driver lacks `mobile: deepLink`. Contrast the desktop OS-protocol spawn (`rundll32`/`open`/`xdg-open`) — mobile does not use it.
 - **Log capture = two channels, two gates.** `captureBackendLogs` gates the native device logs (`getLogs('logcat'|'syslog')`, drained per-`afterTest` so lines attribute to the test). `captureFrontendLogs` gates the JS console over CDP `Runtime.consoleAPICalled`. Each has its own level option, as on desktop.
-- **Multiremote + per-worker parallelism = a device pool.** Where Wry services give each worker its own driver/port via `PortManager`/`DriverPool`, mobile claims one device per worker round-robin from a configured pool (`DeviceManager`). Per-worker parallelism (the device pool) *is* real; full multi-device **multiremote** — N distinct devices per worker with per-instance realm routing — is a first-ship gap (#446).
+- **Per-worker parallelism = a device pool. Multiremote needs more than that.** Where Wry services give each worker its own driver/port via `PortManager`/`DriverPool`, mobile claims one device per worker round-robin from a configured pool (`DeviceManager`). That covers parallel workers only. **Multiremote** needs N distinct devices in one worker, with `execute` and `mock` routed per instance. React Native and Flutter don't have it yet (#446), so don't copy them here: a new mobile service has to build it, or record the gap.
 - **Find/tap is NOT uniform across mobile** (the one place mobile *doesn't* converge cleanly). A **native-widget** framework (RN) surfaces `testID` as `accessibilityId`/`resource-id`, so standard `browser.$` just works and the service adds nothing. A **self-rendered** framework (Flutter) paints a canvas its widgets don't reach the native a11y tree from — find/tap goes through the framework's own finder protocol (Flutter: `ByValueKey`/`ByText` in the `FLUTTER` context), and `getText` needs normalising (iOS `value` vs Android `text`). This is the Step 0 "sub-axis 1" split; the service may absorb the finder/context boilerplate but the mechanism stays framework-specific.
 
 ## Tier 1 — Standard surface (implement the same shape in every service)

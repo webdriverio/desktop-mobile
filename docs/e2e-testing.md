@@ -54,3 +54,5 @@ The Electron and Tauri suites run through `e2e/scripts/run-matrix.ts`, which rea
 ## Adding E2E Tests
 
 Put the spec in `e2e/test/<framework>/` and shared helpers in `e2e/lib/`. A suite's standard run picks up every spec in that directory, and its variants take theirs from subdirectories such as `multiremote/`. A change to `e2e/lib/` runs every service's E2E in CI.
+
+If the spec adds or closes a gap in a feature the services share, update that feature's entry in [`service-parity.ts`](../test/scripts/service-parity.ts). CI fails if the entry lists a spec that no required job runs.
