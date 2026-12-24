@@ -4631,7 +4631,7 @@ dependencies = [
 
 [[package]]
 name = "wdio-dioxus-embedded-driver"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "dioxus-desktop",

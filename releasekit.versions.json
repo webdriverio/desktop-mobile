@@ -11,13 +11,13 @@
   },
   "packages/dioxus-embedded-driver": {
     "name": "wdio-dioxus-embedded-driver",
-    "version": "2.0.0",
-    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/dioxus-service": {
     "name": "@wdio/dioxus-service",
-    "version": "2.0.0",
-    "at": "cc63b1b17b8613518687f8bbf8e5d1f51600c98c"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/dioxus-wdio": {
     "name": "wdio-dioxus",
@@ -26,28 +26,28 @@
   },
   "packages/electrobun-service": {
     "name": "@wdio/electrobun-service",
-    "version": "0.4.0",
-    "at": "60c192e174883e9d6ee97081cfdc5d4547b2dbe5"
+    "version": "0.5.0",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/electron-service": {
     "name": "@wdio/electron-service",
-    "version": "11.0.0",
-    "at": "3a3c2319231929e116914a18ca0df29b7fac92ad"
+    "version": "11.1.0",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/flutter-service": {
     "name": "@wdio/flutter-service",
-    "version": "1.0.0-next.8",
-    "at": "acb583edce45bd47dc01cbfa36160215847d5502"
+    "version": "1.0.0-next.9",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/native-cdp-bridge": {
     "name": "@wdio/native-cdp-bridge",
-    "version": "2.0.0",
-    "at": "3a3c2319231929e116914a18ca0df29b7fac92ad"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/native-core": {
     "name": "@wdio/native-core",
-    "version": "2.0.0",
-    "at": "3a3c2319231929e116914a18ca0df29b7fac92ad"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/native-mobile-core": {
     "name": "@wdio/native-mobile-core",
@@ -65,18 +65,18 @@
   },
   "packages/native-types": {
     "name": "@wdio/native-types",
-    "version": "3.0.0",
-    "at": "3a3c2319231929e116914a18ca0df29b7fac92ad"
+    "version": "3.1.0",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/native-utils": {
     "name": "@wdio/native-utils",
-    "version": "3.0.0",
-    "at": "3a3c2319231929e116914a18ca0df29b7fac92ad"
+    "version": "3.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/react-native-service": {
     "name": "@wdio/react-native-service",
-    "version": "1.0.0-next.7",
-    "at": "acb583edce45bd47dc01cbfa36160215847d5502"
+    "version": "1.0.0-next.8",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/tauri-plugin": {
     "name": "@wdio/tauri-plugin",
@@ -85,12 +85,12 @@
   },
   "packages/tauri-plugin-webdriver": {
     "name": "tauri-plugin-wdio-webdriver",
-    "version": "2.0.0",
-    "at": "f4b4795c1a21ab1f8668440d361f4a93df02ba8a"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   },
   "packages/tauri-service": {
     "name": "@wdio/tauri-service",
-    "version": "2.0.0",
-    "at": "f4b4795c1a21ab1f8668440d361f4a93df02ba8a"
+    "version": "2.0.1",
+    "at": "d62c9f27bafbd3e465d10d80860827893fbbb01d"
   }
 }

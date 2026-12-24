@@ -5,6 +5,174 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [@wdio/dioxus-service@2.0.1] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-dioxus-service@v2.0.0...wdio-dioxus-service@v2.0.1)
+
+### Changed
+
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+### Fixed
+
+- **tauri,dioxus**: share one re-registration between concurrent mock() calls (PR [#1250](https://github.com/webdriverio/desktop-mobile/pull/1250) · closes [#1222](https://github.com/webdriverio/desktop-mobile/issues/1222))
+- keep standalone log files separate across concurrent sessions (PR [#1285](https://github.com/webdriverio/desktop-mobile/pull/1285))
+- **tauri,dioxus**: guard repeat mockRestore against removing a newer mock (PR [#1271](https://github.com/webdriverio/desktop-mobile/pull/1271))
+
+## [wdio-dioxus-embedded-driver@2.0.1] - 2026-12-24
+
+### Changed
+
+- move repo-wide checks out of test/scripts (\#1312)
+
+## [@wdio/tauri-service@2.0.1] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-tauri-service@v2.0.0...wdio-tauri-service@v2.0.1)
+
+### Changed
+
+- move repo-wide checks out of test/scripts (PR [#1312](https://github.com/webdriverio/desktop-mobile/pull/1312))
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+### Fixed
+
+- **tauri,dioxus**: share one re-registration between concurrent mock() calls (PR [#1250](https://github.com/webdriverio/desktop-mobile/pull/1250) · closes [#1222](https://github.com/webdriverio/desktop-mobile/issues/1222))
+- **tauri**: run a script that throws once on the external providers, and reject with its own error (PR [#1293](https://github.com/webdriverio/desktop-mobile/pull/1293))
+- keep standalone log files separate across concurrent sessions (PR [#1285](https://github.com/webdriverio/desktop-mobile/pull/1285))
+- **tauri,dioxus**: guard repeat mockRestore against removing a newer mock (PR [#1271](https://github.com/webdriverio/desktop-mobile/pull/1271))
+- **tauri**: use unique worker id per standalone session (PR [#1199](https://github.com/webdriverio/desktop-mobile/pull/1199))
+
+## [tauri-plugin-wdio-webdriver@2.0.1] - 2026-12-24
+
+### Changed
+
+- move repo-wide checks out of test/scripts (\#1312)
+
+## [@wdio/flutter-service@1.0.0-next.9] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-flutter-service@v1.0.0-next.8...wdio-flutter-service@v1.0.0-next.9)
+
+### Changed
+
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+### Fixed
+
+- **flutter**: drop the unsupported mock methods from the types (PR [#1313](https://github.com/webdriverio/desktop-mobile/pull/1313))
+- **flutter**: reject withImplementation() instead of ignoring it in the app (PR [#1310](https://github.com/webdriverio/desktop-mobile/pull/1310))
+
+## [@wdio/electrobun-service@0.5.0] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electrobun-service@v0.4.0...wdio-electrobun-service@v0.5.0)
+
+### Added
+
+- **electrobun**: add mock.withImplementation (PR [#1163](https://github.com/webdriverio/desktop-mobile/pull/1163))
+
+### Changed
+
+- move repo-wide checks out of test/scripts (PR [#1312](https://github.com/webdriverio/desktop-mobile/pull/1312))
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+### Fixed
+
+- **electrobun-service**: pass positional arguments to string scripts in execute() (PR [#1192](https://github.com/webdriverio/desktop-mobile/pull/1192))
+
+## [@wdio/electron-service@11.1.0] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electron-service@v11.0.0...wdio-electron-service@v11.1.0)
+
+### Added
+
+- **electron**: support path-string targets in isMockFunction (PR [#1211](https://github.com/webdriverio/desktop-mobile/pull/1211))
+
+### Changed
+
+- **electron-service**: share startsWithFunctionKeyword from native-utils (PR [#1193](https://github.com/webdriverio/desktop-mobile/pull/1193))
+
+### Fixed
+
+- keep standalone log files separate across concurrent sessions (PR [#1285](https://github.com/webdriverio/desktop-mobile/pull/1285))
+
+## [@wdio/native-cdp-bridge@2.0.1] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-cdp-bridge@v2.0.0...wdio-native-cdp-bridge@v2.0.1)
+
+### Changed
+
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+## [@wdio/native-core@2.0.1] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-core@v2.0.0...wdio-native-core@v2.0.1)
+
+### Fixed
+
+- keep standalone log files separate across concurrent sessions (PR [#1285](https://github.com/webdriverio/desktop-mobile/pull/1285))
+- **native-core**: kill full process tree on Windows for all drivers (PR [#1202](https://github.com/webdriverio/desktop-mobile/pull/1202))
+
+## [@wdio/native-types@3.1.0] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-types@v3.0.0...wdio-native-types@v3.1.0)
+
+### Added
+
+- **electrobun**: add mock.withImplementation (PR [#1163](https://github.com/webdriverio/desktop-mobile/pull/1163))
+- **electron**: support path-string targets in isMockFunction (PR [#1211](https://github.com/webdriverio/desktop-mobile/pull/1211))
+
+### Fixed
+
+- **flutter**: drop the unsupported mock methods from the types (PR [#1313](https://github.com/webdriverio/desktop-mobile/pull/1313))
+- **flutter**: reject withImplementation() instead of ignoring it in the app (PR [#1310](https://github.com/webdriverio/desktop-mobile/pull/1310))
+
+## [@wdio/native-utils@3.0.1] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-native-utils@v3.0.0...wdio-native-utils@v3.0.1)
+
+### Changed
+
+- **electron-service**: share startsWithFunctionKeyword from native-utils (PR [#1193](https://github.com/webdriverio/desktop-mobile/pull/1193))
+
+## [@wdio/react-native-service@1.0.0-next.8] - 2026-12-24
+
+[Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-react-native-service@v1.0.0-next.7...wdio-react-native-service@v1.0.0-next.8)
+
+### Changed
+
+- drop the per-package export specs (PR [#1177](https://github.com/webdriverio/desktop-mobile/pull/1177))
+
+## Project-wide changes - 2026-12-24
+
+### Changed
+
+- check that the services have the same methods (PR [#1309](https://github.com/webdriverio/desktop-mobile/pull/1309))
+- **tauri**: fail on Windows processes that outlive the E2E tests (PR [#1286](https://github.com/webdriverio/desktop-mobile/pull/1286))
+- upgrade pnpm to v12.30.1 (PR [#1284](https://github.com/webdriverio/desktop-mobile/pull/1284))
+- render GitHub release bodies from a release-notes template (PR [#1283](https://github.com/webdriverio/desktop-mobile/pull/1283))
+- skip the GitHub release for \@wdio/dioxus-bridge (PR [#1282](https://github.com/webdriverio/desktop-mobile/pull/1282))
+- update releasekit.config.json
+- run the standing-PR publish through the releasekit CLI (PR [#1280](https://github.com/webdriverio/desktop-mobile/pull/1280))
+- turn on the standing PR's per-package channel toggles (PR [#1278](https://github.com/webdriverio/desktop-mobile/pull/1278))
+- retry a failed standing-PR publish with the release:retry label (PR [#1275](https://github.com/webdriverio/desktop-mobile/pull/1275))
+- disable release notes contributors
+- skip the Tauri floor check on the standing release PR (PR [#1273](https://github.com/webdriverio/desktop-mobile/pull/1273))
+
+### Fixed
+
+- **scripts**: only group webdriverio monorepo packages in update-catalogs (PR [#1186](https://github.com/webdriverio/desktop-mobile/pull/1186))
+
+### Dependencies & version bumps
+
+- **deps**: bump dart-lang/setup-dart in / (PR [#1297](https://github.com/webdriverio/desktop-mobile/pull/1297))
+- **deps**: bump github/codeql-action/init in / (PR [#1298](https://github.com/webdriverio/desktop-mobile/pull/1298))
+- **deps**: bump github/codeql-action/analyze in / (PR [#1299](https://github.com/webdriverio/desktop-mobile/pull/1299))
+- **deps**: bump github/codeql-action/upload-sarif in / (PR [#1300](https://github.com/webdriverio/desktop-mobile/pull/1300))
+- **deps**: bump actions/setup-node in / (PR [#1220](https://github.com/webdriverio/desktop-mobile/pull/1220))
+- **deps**: bump cargo-bins/cargo-binstall in / (PR [#1256](https://github.com/webdriverio/desktop-mobile/pull/1256))
+- **deps**: bump github/codeql-action/analyze in / (PR [#1258](https://github.com/webdriverio/desktop-mobile/pull/1258))
+- **deps**: bump github/codeql-action/init in /
+- **deps**: bump github/codeql-action/upload-sarif in / (PR [#1259](https://github.com/webdriverio/desktop-mobile/pull/1259))
+
 ## [@wdio/electrobun-service@0.4.0] - 2026-12-19
 
 [Full Changelog](https://github.com/webdriverio/desktop-mobile/compare/wdio-electrobun-service@v0.3.1...wdio-electrobun-service@v0.4.0)
