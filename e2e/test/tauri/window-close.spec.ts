@@ -30,4 +30,18 @@ describe('closing the window the session is in', () => {
     await mock.update();
     expect(mock).toHaveBeenCalledTimes(1);
   });
+
+  it('should run scripts in a window that closed and opened again with the same label', async () => {
+    const inMain = withExecuteOptions({ windowLabel: 'main' });
+    const inTransient = withExecuteOptions({ windowLabel: 'transient' });
+
+    for (let opened = 0; opened < 2; opened++) {
+      await browser.tauri.execute(({ core }) => core.invoke('open_transient_window'), inMain);
+      await browser.waitUntil(
+        async () => (await browser.tauri.execute(() => document.title, inTransient)) === 'Transient Window',
+      );
+      await browser.tauri.execute(({ core }) => core.invoke('close_transient_window'), inMain);
+      await browser.waitUntil(async () => !(await browser.tauri.listWindows()).includes('transient'));
+    }
+  });
 });
