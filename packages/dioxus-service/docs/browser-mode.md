@@ -192,15 +192,15 @@ Navigating with `browser.url()` empties the page's mocks. Your mock objects stay
 
 ## Limitations
 
-| Feature                                      | Browser Mode                                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------------------- |
-| `browser.dioxus.execute()`                   | Throws: there's no app or bridge                                                 |
-| `browser.dioxus.triggerDeeplink()`           | Throws: there's no app to receive it                                             |
-| `browser.dioxus.switchWindow()`              | Throws: there's only the page's window                                           |
-| `browser.dioxus.listWindows()`               | Throws, as `switchWindow()` does                                                 |
-| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process                                            |
-| Frontend log capture (`captureFrontendLogs`) | Not available ([#939](https://github.com/webdriverio/desktop-mobile/issues/939)) |
-| `mock.withImplementation()`                  | Its callback's `invoke` answers only mocked commands                             |
+| Feature                                      | Browser Mode                                         |
+| -------------------------------------------- | ---------------------------------------------------- |
+| `browser.dioxus.execute()`                   | Throws: there's no app or bridge                     |
+| `browser.dioxus.triggerDeeplink()`           | Throws: there's no app to receive it                 |
+| `browser.dioxus.switchWindow()`              | Throws: there's only the page's window               |
+| `browser.dioxus.listWindows()`               | Throws, as `switchWindow()` does                     |
+| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process                |
+| Frontend log capture (`captureFrontendLogs`) | Not available: it reads the app's output             |
+| `mock.withImplementation()`                  | Its callback's `invoke` answers only mocked commands |
 
 ## Multiremote
 
