@@ -33,6 +33,26 @@ describe('Execute Async Script (embedded)', () => {
     });
   });
 
+  describe('a script that navigates', () => {
+    after(async () => {
+      await browser.waitUntil(
+        async () => (await browser.execute('return document.readyState === "complete"')) === true,
+      );
+    });
+
+    it('should fail once the page has gone, without waiting for the script timeout', async () => {
+      const { script } = await browser.getTimeouts();
+      const started = Date.now();
+
+      await expect(browser.execute('location.reload(); return new Promise(function () {});')).rejects.toMatchObject({
+        name: 'javascript error',
+        message: expect.stringContaining('navigated'),
+      });
+
+      expect(Date.now() - started).toBeLessThan((script as number) / 2);
+    });
+  });
+
   describe('executeAsyncScript', () => {
     it('should return the value the script passes to done', async () => {
       const result = await browser.executeAsyncScript(
