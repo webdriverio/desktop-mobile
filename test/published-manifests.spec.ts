@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 const ENGINES_NODE = '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1';
 const WDIO_PEER_RANGE = '^9.33.0 || ^10.2.0';
 
-const PACKAGES_DIR = fileURLToPath(new URL('../../packages/', import.meta.url));
+const PACKAGES_DIR = fileURLToPath(new URL('../packages/', import.meta.url));
 
 interface Manifest {
   name: string;

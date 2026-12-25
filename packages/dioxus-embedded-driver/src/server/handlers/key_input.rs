@@ -12,7 +12,7 @@ use super::element::ELEMENT_EVENTS_JS;
 
 // The non-test functions below `key_script` are copies of tauri-plugin-wdio-webdriver's
 // key_input.rs, since a published crate can only include its own files.
-// test/scripts/key-tables.spec.ts checks the copies match. `element_events_script` isn't a copy:
+// test/key-tables.spec.ts checks the copies match. `element_events_script` isn't a copy:
 // only Tauri's checks for missing helpers.
 
 /// JS dispatching one keydown or keyup of a WebDriver key value and running its default action,

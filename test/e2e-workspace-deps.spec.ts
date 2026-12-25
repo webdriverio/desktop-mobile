@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, REPO_ROOT), 'utf8'));
 
 const workspacePackages = new Set(
