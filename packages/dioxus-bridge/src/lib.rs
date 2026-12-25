@@ -69,7 +69,11 @@ fn bridge_url() -> &'static str {
   // On Windows, Wry serves custom protocols as `http://{scheme}.*`, and
   // WebView2 rejects a `fetch('wdio://invoke')`, so guest-js reads the URL
   // from `window.__WDIO_BRIDGE_URL__`.
-  if cfg!(target_os = "windows") { "http://wdio.invoke/" } else { "wdio://invoke" }
+  if cfg!(target_os = "windows") {
+    "http://wdio.invoke/"
+  } else {
+    "wdio://invoke"
+  }
 }
 
 /// Installs the bridge into a Dioxus [`Config`]: registers the `wdio://`
