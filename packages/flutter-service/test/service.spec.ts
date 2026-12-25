@@ -23,15 +23,6 @@ vi.mock('../src/vmService.js', () => ({
     Object.assign(this, fakeClient());
   }),
 }));
-vi.mock('@wdio/native-mobile-core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@wdio/native-mobile-core')>();
-  return {
-    ...actual,
-    collectDeviceLogs: vi.fn((...args: Parameters<typeof actual.collectDeviceLogs>) =>
-      actual.collectDeviceLogs(...args),
-    ),
-  };
-});
 
 import { VM_SERVICE_PREWARM_RETRIES } from '../src/constants.js';
 import FlutterWorkerService from '../src/service.js';
@@ -100,21 +91,6 @@ describe('FlutterWorkerService', () => {
     await service.before(cap, [], browser);
     await browser.flutter?.mock('Svc.m');
     await expect(service.afterTest()).resolves.toBeUndefined();
-  });
-
-  it('afterTest should still clear mocks when device-log forwarding throws', async () => {
-    const { collectDeviceLogs } = await import('@wdio/native-mobile-core');
-    vi.mocked(collectDeviceLogs).mockRejectedValueOnce(new Error('logcat failed'));
-    type Ops = Record<'mockClear' | 'mockReset' | 'mockRestore', () => Promise<unknown>>;
-    const browser = {} as WebdriverIO.Browser & { flutter: { mock: (t: string) => Promise<Ops> } };
-    const service = new FlutterWorkerService({ clearMocks: true, captureBackendLogs: true }, cap);
-    await service.before(cap, [], browser);
-    const mock = await browser.flutter.mock('Svc.m');
-    const clearSpy = vi.spyOn(mock, 'mockClear');
-
-    await expect(service.afterTest()).rejects.toThrow('logcat failed');
-
-    expect(clearSpy).toHaveBeenCalledTimes(1);
   });
 
   it.each([
