@@ -2,13 +2,6 @@ import { browser, expect } from '@wdio/globals';
 import { withExecuteOptions } from '@wdio/tauri-service';
 
 describe('closing the window the session is in', () => {
-  before(function () {
-    // Workaround for #1247; drop once the external providers recover
-    if (process.env.DRIVER_PROVIDER !== 'embedded') {
-      this.skip();
-    }
-  });
-
   it('should move the session and its scripts to a window still open', async () => {
     await browser.tauri.execute(({ core }) => core.invoke('open_transient_window'));
     // Focus recovery takes the session to the only window shown

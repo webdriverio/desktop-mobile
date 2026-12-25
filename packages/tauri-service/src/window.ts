@@ -313,22 +313,52 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
   return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
 }
 
-// Other windows to ask when the label's window can't answer. Embedded only, where a handle is a label.
-async function otherOpenWindows(browser: WebdriverIO.Browser): Promise<string[]> {
-  if (getSessionProvider(browser) !== 'embedded') {
-    return [];
+// External handles are opaque. Move the session before asking the plugin for the new window's label.
+async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
+  const handles = await browser.getWindowHandles();
+  try {
+    if (handles.includes(await browser.getWindowHandle())) {
+      return undefined;
+    }
+  } catch (error) {
+    if (!(error instanceof Error) || !/no such window/i.test(String(error))) {
+      throw error;
+    }
   }
-  const label = getCurrentWindowLabel(browser);
-  return (await browser.getWindowHandles()).filter((handle) => handle !== label);
+  for (const handle of handles) {
+    try {
+      await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
+    } catch {
+      continue;
+    }
+    await followSessionWindow(browser, handle);
+    try {
+      return await readWindowStates(browser);
+    } catch {
+      // This window can't answer either (for example, it is still loading); try the next one.
+    }
+  }
+  return undefined;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
   try {
     return await readWindowStates(browser);
   } catch (error) {
+    if (getSessionProvider(browser) !== 'embedded') {
+      const states = await recoverExternalWindow(browser);
+      if (states) {
+        return states;
+      }
+      throw error;
+    }
     let lastError = error;
     // A window can't answer when it has closed, is still loading or is outside the app's capabilities
-    for (const openWindow of await otherOpenWindows(browser).catch(() => [])) {
+    const label = getCurrentWindowLabel(browser);
+    for (const openWindow of await browser.getWindowHandles().catch(() => [])) {
+      if (openWindow === label) {
+        continue;
+      }
       try {
         return await readWindowStates(browser, openWindow);
       } catch (retryError) {
