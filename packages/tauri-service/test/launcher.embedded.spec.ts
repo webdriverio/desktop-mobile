@@ -273,6 +273,9 @@ describe('onWorkerStart — embedded health check guard', () => {
   });
 
   describe('multiremote', () => {
+    beforeEach(() => mockPlatform('linux'));
+    afterEach(restorePlatform);
+
     const multiremoteCaps = () => ({
       browserA: { capabilities: { 'tauri:options': { application: APP_BINARY } } },
       browserB: { capabilities: { 'tauri:options': { application: APP_BINARY } } },
