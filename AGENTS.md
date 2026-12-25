@@ -28,7 +28,7 @@ Husky runs Biome and ESLint on staged files when you commit. When you push, it r
 - Each service has a launcher (`launcher.ts`) and a worker (`service.ts`), which WDIO runs in separate processes. The launcher finds binaries, allocates ports, starts drivers and edits capabilities. It has no `browser`, and throws `SevereServiceError` to stop the run. The worker adds the `browser.<framework>` API and manages mocks.
 - A mock has two halves: an inner mock in the app, from `@wdio/native-spy`, and an outer, Vitest-compatible mock in the test process. Call data is serialized to JSON and syncs one way, from inner to outer. See [docs/architecture/mock-architecture.md](./docs/architecture/mock-architecture.md).
 - The services share one API surface, multiremote included, so a feature added to one service takes the same shape as in the others. [features.md](./.claude/skills/add-native-service/features.md) has the standard.
-- To add a service, follow the [add-native-service skill](./.claude/skills/add-native-service/SKILL.md).
+- To add a service, follow the [add-native-service skill](./.claude/skills/add-native-service/SKILL.md). To take a change from one service to the others, or to check a single-service PR, follow the [extend-feature-across-services skill](./.claude/skills/extend-feature-across-services/SKILL.md).
 - [docs/architecture/](./docs/architecture/README.md) has a file per shared pattern, such as port allocation, driver lifecycle and cross-platform processes. [docs/adr/](./docs/adr/) records decisions.
 
 ## Code conventions the linters don't check
