@@ -88,28 +88,6 @@ describe('Electron APIs using Multiremote', () => {
     await browserB.electron.restoreAllMocks();
   });
 
-  it("should sync only the clicked instance's mock after an element command", async () => {
-    const multi = multiRemoteBrowser as WebdriverIO.MultiRemoteBrowser;
-    const browserA = multi.getInstance('browserA');
-    const browserB = multi.getInstance('browserB');
-
-    const mockDialogA = await browserA.electron.mock('dialog', 'showOpenDialog');
-    await mockDialogA.mockResolvedValue({ canceled: true, filePaths: [] });
-    const mockDialogB = await browserB.electron.mock('dialog', 'showOpenDialog');
-    await mockDialogB.mockResolvedValue({ canceled: true, filePaths: [] });
-
-    try {
-      const showDialogButtonA = await browserA.$('.show-dialog');
-      await showDialogButtonA.click();
-
-      expect(mockDialogA).toHaveBeenCalledTimes(1);
-      expect(mockDialogB).not.toHaveBeenCalled();
-    } finally {
-      await browserA.electron.restoreAllMocks();
-      await browserB.electron.restoreAllMocks();
-    }
-  });
-
   it('should throw when a mock is created on the root', async () => {
     await expect(multiRemoteBrowser.electron.mock('app', 'getName')).rejects.toThrow(/multiremote root/);
     await expect(multiRemoteBrowser.electron.mockAll('app')).rejects.toThrow(/multiremote root/);

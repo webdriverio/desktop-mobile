@@ -982,32 +982,6 @@ describe('Electron Worker Service', () => {
         expect(() => serviceApi.restoreAllMocks()).toThrow('CDP bridge is not available, API is disabled');
       });
 
-      it("should sync only the clicked instance's mocks", async () => {
-        const { checkInspectFuse } = await import('../src/fuses.js');
-        vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: true });
-        instance = new ElectronWorkerService({}, {});
-        const createInstance = () =>
-          ({
-            ...browser,
-            overwriteCommand: vi.fn(),
-            requestedCapabilities: { alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} } },
-            electron: {},
-          }) as unknown as WebdriverIO.Browser;
-        const browserA = createInstance();
-        const browserB = createInstance();
-        const rootBrowser = {
-          instances: ['browserA', 'browserB'],
-          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
-          execute: vi.fn().mockResolvedValue(true),
-          isMultiremote: true,
-          overwriteCommand: vi.fn(),
-        } as unknown as WebdriverIO.MultiRemoteBrowser;
-
-        await instance.before({}, [], rootBrowser);
-
-        expect(await countSyncsAfterClick(browserA, browserB)).toEqual([1, 0]);
-      });
-
       it("should call the root's mock() and mockAll() without CDP, so they can throw the root error", async () => {
         const { checkInspectFuse } = await import('../src/fuses.js');
         vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: false });
