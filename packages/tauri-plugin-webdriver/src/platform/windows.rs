@@ -28,7 +28,7 @@ use windows_core::BOOL;
 
 use crate::platform::alert_state::{AlertState, AlertStateManager, AlertType, PendingAlert};
 use crate::platform::{
-  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId,
+  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId, ModifierState,
   PlatformExecutor, PrintOptions,
 };
 use crate::server::response::WebDriverErrorResponse;
@@ -214,6 +214,86 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
       Err(_) => Err(WebDriverErrorResponse::script_timeout()),
     }
   }
+
+  /// Call a Chrome DevTools Protocol method against the `WebView2` (e.g. `Input.dispatchKeyEvent`),
+  /// serialized on `ScriptExecutionLocks` like `evaluate_js`.
+  async fn call_cdp_method(
+    &self,
+    method: &str,
+    params_json: &str,
+  ) -> Result<(), WebDriverErrorResponse> {
+    let locks = self.window.state::<ScriptExecutionLocks>();
+    let lock = locks.get(self.window.label());
+    let _guard = lock.lock().await;
+
+    let (tx, rx) = oneshot::channel();
+    let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
+    let method_owned = method.to_string();
+    let params_owned = params_json.to_string();
+
+    let result = self.window.with_webview({
+      let tx = tx.clone();
+      move |webview| unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+
+        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+          let method_hstring = HSTRING::from(&method_owned);
+          let params_hstring = HSTRING::from(&params_owned);
+
+          let done = tx.clone();
+          let handler =
+            CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _json| {
+              if let Ok(mut guard) = done.lock() {
+                if let Some(tx) = guard.take() {
+                  let _ = tx.send(result.map_err(|e| format!("CDP method failed: {e:?}")));
+                }
+              }
+              Ok(())
+            }));
+
+          if let Err(e) = webview2.CallDevToolsProtocolMethod(
+            PCWSTR(method_hstring.as_ptr()),
+            PCWSTR(params_hstring.as_ptr()),
+            &handler,
+          ) {
+            tracing::error!("CallDevToolsProtocolMethod '{method_owned}' failed: {e:?}");
+            if let Ok(mut guard) = tx.lock() {
+              if let Some(tx) = guard.take() {
+                let _ = tx.send(Err(format!("CallDevToolsProtocolMethod failed: {e:?}")));
+              }
+            }
+          }
+        } else {
+          tracing::error!("Failed to get CoreWebView2 for CDP call");
+          if let Ok(mut guard) = tx.lock() {
+            if let Some(tx) = guard.take() {
+              let _ = tx.send(Err("Failed to get CoreWebView2".to_string()));
+            }
+          }
+        }
+      }
+    });
+
+    if let Err(e) = result {
+      tracing::error!("with_webview failed for CDP call: {e}");
+      if let Ok(mut guard) = tx.lock() {
+        if let Some(tx) = guard.take() {
+          let _ = tx.send(Err(e.to_string()));
+        }
+      }
+    }
+
+    let timeout = std::time::Duration::from_millis(self.timeouts.script_ms);
+    match tokio::time::timeout(timeout, rx).await {
+      Ok(Ok(Ok(()))) => Ok(()),
+      Ok(Ok(Err(error))) => Err(WebDriverErrorResponse::unknown_error(&error)),
+      Ok(Err(_)) => {
+        tracing::error!("Channel closed unexpectedly during CDP call");
+        Err(WebDriverErrorResponse::unknown_error("Channel closed"))
+      }
+      Err(_) => Err(WebDriverErrorResponse::script_timeout()),
+    }
+  }
 }
 
 /// Registers `WebView2` handlers when a webview is created, and turns on focus emulation if a
@@ -322,6 +402,24 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let lock = locks.get(self.window.label());
     let _guard = lock.lock().await;
     self.evaluate_js_inner(script, &self.frame_context).await
+  }
+
+  // =========================================================================
+  // Keyboard input: CDP at top level (trusted); a switched-into frame falls back to the JS path
+  // because CDP Input.dispatchKeyEvent takes no frame parameter.
+  // =========================================================================
+
+  async fn dispatch_key_event(
+    &self,
+    key: &str,
+    is_down: bool,
+    modifiers: &ModifierState,
+  ) -> Result<(), WebDriverErrorResponse> {
+    if !self.frame_context.is_empty() {
+      return self.dispatch_key_event_js(key, is_down, modifiers).await;
+    }
+    let event = crate::platform::key_input::to_cdp_key_event(key, is_down, modifiers);
+    self.call_cdp_method("Input.dispatchKeyEvent", &event.to_params_json()).await
   }
 
   // =========================================================================

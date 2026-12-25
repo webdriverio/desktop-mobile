@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { browser, expect } from '@wdio/globals';
 import { Key } from 'webdriverio';
 import '@wdio/native-types';
@@ -243,8 +244,11 @@ describe('special keys (embedded)', () => {
     await browser.$('#fresh-checkbox').click();
     await browser.keys(Key.Space);
     expect(await browser.$('#fresh-checkbox').getValue()).toBe('on');
-    await browser.execute('document.querySelector("#fresh-file").focus();');
-    expect(await errorOf(browser.keys(Key.Space))).toBeUndefined();
+    // On Windows the key is trusted, so it opens the file picker, which blocks the page.
+    if (process.platform !== 'win32') {
+      await browser.execute('document.querySelector("#fresh-file").focus();');
+      expect(await errorOf(browser.keys(Key.Space))).toBeUndefined();
+    }
     expect((await errorOf(browser.$('#fresh-file').addValue('/tmp/upload.txt')))?.message).toMatch(/file input/);
   });
 
