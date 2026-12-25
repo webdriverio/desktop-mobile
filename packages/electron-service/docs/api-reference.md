@@ -332,13 +332,12 @@ browser.electron.triggerDeeplink(url: string): Promise<void>
 
 **Throws:**
 
-| Error   | Condition                                                 |
-| ------- | --------------------------------------------------------- |
-| `Error` | If `appBinaryPath` is not configured (Windows/Linux only) |
-| `Error` | If the URL is invalid or malformed                        |
-| `Error` | If the URL uses http/https/file protocols                 |
-| `Error` | If the platform is unsupported                            |
-| `Error` | If the command to trigger the deeplink fails              |
+| Error   | Condition                                    |
+| ------- | -------------------------------------------- |
+| `Error` | If the URL is invalid or malformed           |
+| `Error` | If the URL uses http/https/file protocols    |
+| `Error` | If the platform is unsupported               |
+| `Error` | If the command to trigger the deeplink fails |
 
 **Example:**
 

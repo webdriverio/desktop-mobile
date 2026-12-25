@@ -84,14 +84,13 @@ export function appendUserDataDir(url: string, userDataDir: string): string {
  *
  * @param url - The deeplink URL to trigger
  * @param platform - The platform (win32, darwin, linux)
- * @param appBinaryPath - The path to the app binary (required for Windows)
  * @returns Command and arguments for child_process.spawn
- * @throws Error if platform is unsupported or required parameters are missing
+ * @throws Error if the platform is unsupported
  *
  * @example
  * ```ts
  * // Windows
- * getPlatformCommand('myapp://test', 'win32', 'C:\\app.exe');
+ * getPlatformCommand('myapp://test', 'win32');
  * // Returns { command: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', 'myapp://test'] }
  *
  * // macOS
@@ -103,19 +102,9 @@ export function appendUserDataDir(url: string, userDataDir: string): string {
  * // Returns { command: 'gio', args: ['open', 'myapp://test'] }
  * ```
  */
-export function getPlatformCommand(
-  url: string,
-  platform: string,
-  appBinaryPath?: string,
-): { command: string; args: string[] } {
+export function getPlatformCommand(url: string, platform: string): { command: string; args: string[] } {
   switch (platform) {
     case 'win32':
-      if (!appBinaryPath) {
-        throw new Error(
-          'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-            'Please set appBinaryPath in your wdio:electronServiceOptions.',
-        );
-      }
       // Windows: Use rundll32 to trigger the deeplink via ShellExecuteEx
       // This avoids cmd.exe shell interpretation of URL metacharacters (e.g. &)
       return {
@@ -212,7 +201,6 @@ export async function executeDeeplinkCommand(command: string, args: string[]): P
  * @param this - Service context with access to browser and options
  * @param url - The deeplink URL to trigger (e.g., 'myapp://open?path=/test')
  * @returns A promise that resolves when the deeplink has been triggered
- * @throws Error if appBinaryPath is not configured (Windows only)
  * @throws Error if the URL is invalid or uses http/https/file protocols
  * @throws Error on macOS when two multiremote instances run the same app
  *
@@ -287,7 +275,7 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
   }
 
   // Generate the OS-specific command to trigger the deeplink
-  const { command, args } = getPlatformCommand(finalUrl, platform, appBinaryPath);
+  const { command, args } = getPlatformCommand(finalUrl, platform);
   log.debug(`Executing deeplink command: ${command} ${args.join(' ')}`);
 
   // Execute the command (fire-and-forget, runs in background)

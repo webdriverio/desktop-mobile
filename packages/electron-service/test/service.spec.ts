@@ -2138,11 +2138,12 @@ describe('Electron Worker Service', () => {
           browserB: createInstance({}, ['--user-data-dir=/data/b']),
         });
         await instance.before({}, [], root);
+        mockSpawn.mockReturnValueOnce({ on: vi.fn(), unref: vi.fn() }).mockImplementationOnce(() => {
+          throw new Error('spawn failed');
+        });
 
         await expect(root.electron.triggerDeeplink('myapp://open')).rejects.toMatchObject({
-          message:
-            'triggerDeeplink failed on browserB: triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-            'Please set appBinaryPath in your wdio:electronServiceOptions.',
+          message: 'triggerDeeplink failed on browserB: Failed to trigger deeplink: spawn failed',
         });
       });
 
