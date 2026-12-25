@@ -1,6 +1,6 @@
 {
   "name": "@wdio/native-utils",
-  "version": "3.0.0-next.0",
+  "version": "3.0.0",
   "description": "Utilities for WebdriverIO Native Desktop Services",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/native-utils",
   "license": "MIT",
@@ -48,6 +48,7 @@
     "lint": "biome check ."
   },
   "dependencies": {
+    "@wdio/native-types": "workspace:*",
     "debug": "^4.4.3",
     "esbuild": "^0.28.2",
     "find-up-simple": "^1.0.1",
@@ -74,15 +75,14 @@
   "devDependencies": {
     "@repo/test-utils": "workspace:*",
     "@types/debug": "^4.1.12",
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "@wdio/bundler": "workspace:*",
     "@wdio/logger": "catalog:default",
-    "@wdio/native-types": "workspace:*",
     "shx": "^0.4.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "webdriverio": "catalog:default"
   },
   "files": [

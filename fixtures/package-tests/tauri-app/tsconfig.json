@@ -13,6 +13,7 @@
     "tsBuildInfoFile": "./dist/.tsbuildinfo",
     "types": [
       "node",
+      "@wdio/tauri-service",
       "@wdio/globals"
     ]
   },

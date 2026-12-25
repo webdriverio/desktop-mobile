@@ -49,12 +49,12 @@ async function focusedId() {
 }
 
 // A field that logs its events with its value, and a button to move focus to.
-async function fillChangeScratch({ initialValue = '', inShadowHost = false } = {}) {
+async function fillChangeScratch({ initialValue = '', inShadowHost = false, type = 'text' } = {}) {
   await fillScratch(
     `scratch.innerHTML = '<div id="fresh-host"></div><button id="fresh-other">other</button>';
     var host = document.querySelector("#fresh-host");
     var parent = ${inShadowHost ? 'host.attachShadow({ mode: "open", delegatesFocus: true })' : 'host'};
-    parent.innerHTML = '<input id="fresh-field" value="${initialValue}">';
+    parent.innerHTML = '<input id="fresh-field" type="${type}" value="${initialValue}">';
     window.__fieldEvents = [];
     for (var type of ["input", "change", "blur"]) {
       parent.querySelector("#fresh-field").addEventListener(type, function (ev) {
@@ -420,6 +420,27 @@ describe('special keys (embedded)', () => {
     ]);
   });
 
+  it('should drop letters typed into a number input, firing input only for the digits, as Chrome does', async () => {
+    await fillChangeScratch({ initialValue: '12', type: 'number' });
+    const field = browser.$('#fresh-field');
+    await field.click();
+    await browser.keys(['a', '3']);
+    await field.addValue('x4');
+    expect(await field.getValue()).toBe('1234');
+    expect(await fieldEvents()).toEqual(['input 123', 'input 1234']);
+  });
+
+  it('should owe no change when a keydown handler cancels the key Send Keys presses, as Chrome does', async () => {
+    await fillChangeScratch({ initialValue: 'old' });
+    await browser.execute(
+      'document.querySelector("#fresh-field").addEventListener("keydown", function (ev) { ev.preventDefault(); });',
+    );
+    await browser.$('#fresh-field').addValue(Key.Backspace);
+    await browser.execute('document.querySelector("#fresh-field").value = "y";');
+    await browser.$('#fresh-other').click();
+    expect(await fieldEvents()).toEqual(['blur y']);
+  });
+
   it('should fire change before blur when a click moves focus', async () => {
     await fillChangeScratch();
     const field = browser.$('#fresh-field');
@@ -677,18 +698,47 @@ describe('special keys (embedded)', () => {
     expect(await fieldEvents()).toEqual(['input x', 'input ', 'blur ']);
   });
 
-  it('should clear with input, then change, then blur', async () => {
+  it('should clear with change, then blur, and no input, as chromedriver does', async () => {
     await fillChangeScratch({ initialValue: 'old' });
     await browser.$('#fresh-field').clearValue();
-    expect(await fieldEvents()).toEqual(['input ', 'change ', 'blur ']);
+    expect(await fieldEvents()).toEqual(['change ', 'blur ']);
+  });
+
+  it("should empty a number input showing text it can't parse and leave it focused, with no change, as chromedriver does", async () => {
+    await fillChangeScratch();
+    await fillScratch(`scratch.insertAdjacentHTML("beforeend", '<input id="fresh-number" type="number">');`);
+    // Send Keys sets `value`, so only an editing command can leave unparseable text in a number input.
+    await browser.execute(
+      `var number = document.querySelector("#fresh-number");
+      number.focus();
+      document.execCommand("insertText", false, "1e");
+      for (var type of ["input", "change", "blur"]) {
+        number.addEventListener(type, function (ev) { window.__fieldEvents.push(ev.type + " number"); });
+      }`,
+    );
+    const badInput = 'return document.querySelector("#fresh-number").validity.badInput';
+    expect(await browser.execute(badInput)).toBe(true);
+    await browser.$('#fresh-number').clearValue();
+    expect(await browser.execute(badInput)).toBe(false);
+    expect(await fieldEvents()).toEqual([]);
+    expect(await focusedId()).toBe('fresh-number');
+  });
+
+  it('should fire the change a field owes when clearing an empty number input, then leave that input focused, as chromedriver does', async () => {
+    await fillChangeScratch();
+    await fillScratch(`scratch.insertAdjacentHTML("beforeend", '<input id="fresh-number" type="number">');`);
+    await browser.$('#fresh-field').addValue('x');
+    await browser.$('#fresh-number').clearValue();
+    expect(await fieldEvents()).toEqual(['input x', 'change x', 'blur x']);
+    expect(await focusedId()).toBe('fresh-number');
   });
 
   it('should fire the change resulting from setValue when focus leaves', async () => {
     await fillChangeScratch({ initialValue: '1' });
     await browser.$('#fresh-field').setValue('2');
-    expect(await fieldEvents()).toEqual(['input ', 'change ', 'blur ', 'input 2']);
+    expect(await fieldEvents()).toEqual(['change ', 'blur ', 'input 2']);
     await browser.$('#fresh-other').click();
-    expect(await fieldEvents()).toEqual(['input ', 'change ', 'blur ', 'input 2', 'change 2', 'blur 2']);
+    expect(await fieldEvents()).toEqual(['change ', 'blur ', 'input 2', 'change 2', 'blur 2']);
   });
 
   it('should fire change on Enter in an input, and not again when focus leaves', async () => {
@@ -703,9 +753,9 @@ describe('special keys (embedded)', () => {
     await fillChangeScratch({ initialValue: '1' });
     await browser.$('#fresh-field').setValue('2');
     await browser.keys(Key.Enter);
-    expect(await fieldEvents()).toEqual(['input ', 'change ', 'blur ', 'input 2', 'change 2']);
+    expect(await fieldEvents()).toEqual(['change ', 'blur ', 'input 2', 'change 2']);
     await browser.$('#fresh-other').click();
-    expect(await fieldEvents()).toEqual(['input ', 'change ', 'blur ', 'input 2', 'change 2', 'blur 2']);
+    expect(await fieldEvents()).toEqual(['change ', 'blur ', 'input 2', 'change 2', 'blur 2']);
   });
 
   it("should click the form's default button on Enter in an input, after its change, as Chrome does", async () => {

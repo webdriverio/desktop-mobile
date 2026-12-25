@@ -1,7 +1,9 @@
 import {
+  type LauncherCapabilities,
   mixedModesError,
   nonChromeBrowserNameError,
   resolveDevServerUrls,
+  sharedInstanceCapsError,
   startManagedDevServer,
 } from '@wdio/native-core';
 import type {
@@ -145,8 +147,9 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           (multiremoteOption) => (multiremoteOption as Capabilities.WithRequestedCapabilities).capabilities,
         );
 
-    // Extract all Electron capabilities once — handles both standard and W3C alwaysMatch format
-    const caps = capsList.flatMap((cap) => getElectronCapabilities(cap) as WebdriverIO.Capabilities);
+    // Extract all Electron capabilities once — handles both standard and W3C alwaysMatch format.
+    // A config can list one cap object twice; preparing it twice would append its appArgs twice.
+    const caps = [...new Set(capsList.flatMap((cap) => getElectronCapabilities(cap) as WebdriverIO.Capabilities))];
 
     // Determine and validate run mode across all Electron capabilities
     const modes = caps.map((cap) => {
@@ -237,6 +240,14 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
       log.info('Browser mode enabled — skipping Electron binary and CDP bridge setup');
       return;
     }
+
+    const sharedCapsError = sharedInstanceCapsError(
+      capabilities as LauncherCapabilities<Capabilities.RequestedStandaloneCapabilities>,
+      (cap) => getElectronCapabilities(cap)[0],
+    );
+    if (sharedCapsError) {
+      throw new SevereServiceError(sharedCapsError);
+    }
     const pkg =
       (await readPackageUp({ cwd: this.#projectRoot })) ||
       ({ packageJson: { dependencies: {}, devDependencies: {} }, path: '' } as NormalizedReadResult);
@@ -277,10 +288,13 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           throw invalidElectronVersionError;
         }
 
+        const existingChromeArgs = cap['goog:chromeOptions']?.args;
+        const defaultAppArgs =
+          Array.isArray(existingChromeArgs) && existingChromeArgs.includes('--no-sandbox') ? [] : ['--no-sandbox'];
         let {
           appBinaryPath,
           appEntryPoint,
-          appArgs = ['--no-sandbox'],
+          appArgs = defaultAppArgs,
           apparmorAutoInstall: capApparmorAutoInstall,
           electronBuilderConfig,
         } = Object.assign({}, this.#globalOptions, cap[CUSTOM_CAPABILITY_NAME]);

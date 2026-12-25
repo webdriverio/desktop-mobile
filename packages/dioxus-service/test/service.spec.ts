@@ -4,6 +4,7 @@ import { triggerDeeplink } from '../src/commands/triggerDeeplink.js';
 import mockStore from '../src/mockStore.js';
 import DioxusWorkerService from '../src/service.js';
 import type { DioxusServiceOptions } from '../src/types.js';
+import { clearWindowState, getCurrentWindowLabel } from '../src/window.js';
 import { createFakeMultiremote } from './commands/multiremoteFakes.js';
 
 vi.mock('../src/commands/triggerDeeplink.js', () => ({ triggerDeeplink: vi.fn().mockResolvedValue(undefined) }));
@@ -48,9 +49,9 @@ type Installed = {
   dioxus: {
     execute: (s: string | (() => unknown)) => Promise<unknown>;
     mock: (command: string) => Promise<unknown>;
-    clearAllMocks: (prefix?: string) => Promise<void>;
-    resetAllMocks: (prefix?: string) => Promise<void>;
-    restoreAllMocks: (prefix?: string) => Promise<void>;
+    clearAllMocks: (target?: string) => Promise<void>;
+    resetAllMocks: (target?: string) => Promise<void>;
+    restoreAllMocks: (target?: string) => Promise<void>;
     isMockFunction: (x: unknown) => boolean;
     switchWindow: (label: string) => Promise<void>;
     listWindows: () => Promise<string[]>;
@@ -61,6 +62,7 @@ type Installed = {
 describe('DioxusWorkerService', () => {
   afterEach(() => {
     mockStore.clear();
+    clearWindowState();
   });
 
   it('should install browser.dioxus on before()', async () => {
@@ -216,13 +218,13 @@ describe('DioxusWorkerService', () => {
       { option: 'clearMocks', method: 'mockClear' },
       { option: 'resetMocks', method: 'mockReset' },
       { option: 'restoreMocks', method: 'mockRestore' },
-    ] as const)('should run $method on the mocks matching the prefix with $option', async ({ option, method }) => {
-      const { service, fsRead, netFetch } = await setUp({ [option]: true, [`${option}Prefix`]: 'fs' });
+    ] as const)('should run $method on every mock with $option', async ({ option, method }) => {
+      const { service, fsRead, netFetch } = await setUp({ [option]: true });
 
       await service.beforeTest({}, {});
 
       expect(fsRead[method]).toHaveBeenCalledOnce();
-      expect(netFetch[method]).not.toHaveBeenCalled();
+      expect(netFetch[method]).toHaveBeenCalledOnce();
     });
 
     it('should read the options from wdio:dioxusServiceOptions', async () => {
@@ -265,7 +267,7 @@ describe('DioxusWorkerService', () => {
       });
       await service.before({}, [], fakes.root);
       const dioxusOf = (browser: unknown) => (browser as Installed).dioxus as InstanceApi;
-      const mocks = [fakes.browserA, fakes.browserB, fakes.root].map((owner) => {
+      const mocks = [fakes.browserA, fakes.browserB].map((owner) => {
         const mock = fakeMock('dioxus.greet');
         mockStore.setMock(owner, mock);
         return mock;
@@ -275,7 +277,7 @@ describe('DioxusWorkerService', () => {
 
     it("should bind each instance's bulk ops to that instance's mocks", async () => {
       const { fakes, dioxusOf, mocks } = await setUp();
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await dioxusOf(fakes.browserA).restoreAllMocks();
       await dioxusOf(fakes.browserB).clearAllMocks();
@@ -284,8 +286,6 @@ describe('DioxusWorkerService', () => {
       expect(mockB.mockRestore).not.toHaveBeenCalled();
       expect(mockB.mockClear).toHaveBeenCalledOnce();
       expect(mockA.mockClear).not.toHaveBeenCalled();
-      expect(rootMock.mockRestore).not.toHaveBeenCalled();
-      expect(rootMock.mockClear).not.toHaveBeenCalled();
     });
 
     it("should cover every instance's mocks from the root's bulk ops", async () => {
@@ -317,6 +317,78 @@ describe('DioxusWorkerService', () => {
       await expect(dioxusOf(fakes.root).execute(() => 'a')).resolves.toEqual(['a', undefined]);
     });
 
+    it("should resolve with each instance's window labels from listWindows on the root, in instance order", async () => {
+      const { fakes, dioxusOf } = await setUp();
+      vi.mocked(fakes.browserA.execute).mockResolvedValueOnce({ __wdio_value__: ['main'] });
+      vi.mocked(fakes.browserB.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
+
+      await expect(dioxusOf(fakes.root).listWindows()).resolves.toEqual([['main'], ['main', 'window-1']]);
+      expect(fakes.root.execute).not.toHaveBeenCalled();
+    });
+
+    it('should reject naming the instance listWindows failed on, from the root', async () => {
+      const { fakes, dioxusOf } = await setUp();
+      vi.mocked(fakes.browserA.execute).mockResolvedValueOnce({ __wdio_value__: ['main'] });
+      vi.mocked(fakes.browserB.execute).mockRejectedValueOnce(new Error('session gone'));
+
+      await expect(dioxusOf(fakes.root).listWindows()).rejects.toMatchObject({
+        message: 'listWindows failed on browserB: session gone',
+      });
+    });
+
+    it('should reject naming the instance that has no window with the label, after the others resolve', async () => {
+      const { fakes, dioxusOf } = await setUp();
+      vi.mocked(fakes.browserA.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
+      vi.mocked(fakes.browserB.execute).mockResolvedValueOnce({ __wdio_value__: ['main'] });
+      Object.assign(fakes.browserA, {
+        getWindowHandle: vi.fn().mockResolvedValue('window-1'),
+        getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
+      });
+
+      await expect(dioxusOf(fakes.root).switchWindow('window-1')).rejects.toMatchObject({
+        message:
+          'switchWindow(\'window-1\') failed on browserB: [@wdio/dioxus-service] window label "window-1" not found. Available: main',
+      });
+      expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
+    });
+
+    it('should resolve switchWindow on the root when every instance is in that window', async () => {
+      const { fakes, dioxusOf } = await setUp();
+      for (const instance of [fakes.browserA, fakes.browserB]) {
+        vi.mocked(instance.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
+        Object.assign(instance, {
+          getWindowHandle: vi.fn().mockResolvedValue('window-1'),
+          getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
+        });
+      }
+
+      await dioxusOf(fakes.root).switchWindow('window-1');
+
+      for (const instance of [fakes.browserA, fakes.browserB]) {
+        expect(getCurrentWindowLabel(instance)).toBe('window-1');
+      }
+    });
+
+    it("should reject switchWindow on the root naming the instance the embedded driver can't switch", async () => {
+      const { fakes, dioxusOf } = await setUp();
+      for (const [instance, current] of [
+        [fakes.browserA, 'window-1'],
+        [fakes.browserB, 'main'],
+      ] as const) {
+        vi.mocked(instance.execute).mockResolvedValueOnce({ __wdio_value__: ['main', 'window-1'] });
+        Object.assign(instance, {
+          getWindowHandle: vi.fn().mockResolvedValue(current),
+          getWindowHandles: vi.fn().mockResolvedValue(['main', 'window-1']),
+        });
+      }
+
+      await expect(dioxusOf(fakes.root).switchWindow('window-1')).rejects.toMatchObject({
+        message: `switchWindow('window-1') failed on browserB: [@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
+      });
+      expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
+      expect(getCurrentWindowLabel(fakes.browserB)).toBe('main');
+    });
+
     it("should run the configured ops on every instance's mocks before each test", async () => {
       const { service, mocks } = await setUp({ restoreMocks: true });
 
@@ -329,38 +401,22 @@ describe('DioxusWorkerService', () => {
 
     it("should apply an instance's own options to that instance's mocks only", async () => {
       const { service, mocks } = await setUp({}, { browserA: { restoreMocks: true } });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await service.beforeTest({}, {});
 
       expect(mockA.mockRestore).toHaveBeenCalledOnce();
       expect(mockB.mockRestore).not.toHaveBeenCalled();
-      expect(rootMock.mockRestore).not.toHaveBeenCalled();
     });
 
     it("should let an instance's false override the service's true", async () => {
       const { service, mocks } = await setUp({ resetMocks: true }, { browserB: { resetMocks: false } });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
 
       await service.beforeTest({}, {});
 
       expect(mockA.mockReset).toHaveBeenCalledOnce();
       expect(mockB.mockReset).not.toHaveBeenCalled();
-      expect(rootMock.mockReset).toHaveBeenCalledOnce();
-    });
-
-    it("should use an instance's own prefix, and the service's where the instance sets none", async () => {
-      const { service, mocks } = await setUp(
-        { clearMocks: true, clearMocksPrefix: 'fs' },
-        { browserA: { clearMocksPrefix: 'gr' }, browserB: { clearMocks: true } },
-      );
-      const [mockA, mockB, rootMock] = mocks;
-
-      await service.beforeTest({}, {});
-
-      expect(mockA.mockClear).toHaveBeenCalledOnce();
-      expect(mockB.mockClear).not.toHaveBeenCalled();
-      expect(rootMock.mockClear).not.toHaveBeenCalled();
     });
 
     it("should read an instance's options from the capabilities its session requested", async () => {
@@ -378,14 +434,13 @@ describe('DioxusWorkerService', () => {
 
     it('should name each instance whose mocks failed, after running the others', async () => {
       const { service, mocks } = await setUp({ restoreMocks: true });
-      const [mockA, mockB, rootMock] = mocks;
+      const [mockA, mockB] = mocks;
       mockA.mockRestore.mockRejectedValueOnce(new Error('restore failed'));
 
       await expect(service.beforeTest({}, {})).rejects.toMatchObject({
         message: 'restoreAllMocks failed on browserA: mockRestore failed: dioxus.greet: restore failed',
       });
       expect(mockB.mockRestore).toHaveBeenCalledOnce();
-      expect(rootMock.mockRestore).toHaveBeenCalledOnce();
     });
 
     describe('instancesShareApp', () => {
@@ -554,6 +609,31 @@ describe('DioxusWorkerService', () => {
         message: 'browser.dioxus.triggerDeeplink() is not supported in browser mode.',
       });
       expect(triggerDeeplink).not.toHaveBeenCalled();
+    });
+
+    it('should reject execute(), switchWindow() and listWindows() with browser-mode errors', async () => {
+      const browser = makeBrowserModeBrowser();
+      const service = new DioxusWorkerService(
+        { mode: 'browser', devServerUrl: 'http://localhost:3000' } as unknown,
+        {},
+      );
+      await service.before({}, [], browser);
+      vi.mocked(browser.execute).mockClear();
+
+      const dioxus = (browser as unknown as Installed).dioxus;
+      await expect(dioxus.execute('return 1')).rejects.toMatchObject({
+        message:
+          'browser.dioxus.execute() is not supported in browser mode. Use browser.execute() for frontend code or browser.dioxus.mock() to intercept Dioxus commands.',
+      });
+      await expect(dioxus.switchWindow('main')).rejects.toMatchObject({
+        message:
+          'browser.dioxus.switchWindow() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+      });
+      await expect(dioxus.listWindows()).rejects.toMatchObject({
+        message:
+          'browser.dioxus.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+      });
+      expect(browser.execute).not.toHaveBeenCalled();
     });
 
     it('should still install browser.dioxus in browser mode', async () => {

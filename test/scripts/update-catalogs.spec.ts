@@ -52,7 +52,11 @@ describe('followWebdriverio', () => {
     isUpToDate: currentVersion === latestVersion,
     updateType: getUpdateType(currentVersion, latestVersion),
   });
-  const published = (time: Record<string, string>) => ({ time, versions: Object.keys(time) });
+  const published = (time: Record<string, string>) => ({
+    time,
+    versions: Object.keys(time),
+    repository: { url: 'git+https://github.com/webdriverio/webdriverio.git' },
+  });
 
   it("should move the packages that published webdriverio's version to webdriverio's pick", () => {
     const infos = [
@@ -72,6 +76,66 @@ describe('followWebdriverio', () => {
       ['@wdio/cli', '10.2.0-alpha.101'],
       ['@wdio/visual-service', '11.1.0'],
     ]);
+  });
+
+  it("should leave a package from another repository alone even if it published webdriverio's version", () => {
+    const infos = [
+      info('webdriverio', '10.2.0', '10.3.0'),
+      info('@wdio/cli', '10.2.0', '10.2.0'),
+      info('@wdio/visual-service', '11.1.0', '11.1.0'),
+    ];
+    const packuments = new Map([
+      ['webdriverio', published({ '10.2.0': old, '10.3.0': old })],
+      ['@wdio/cli', published({ '10.2.0': old, '10.3.0': old })],
+      [
+        '@wdio/visual-service',
+        {
+          ...published({ '10.2.0': old, '11.1.0': old }),
+          repository: { url: 'https://github.com/webdriverio/visual-testing.git' },
+        },
+      ],
+    ]);
+
+    expect(followWebdriverio(infos, packuments, now, day)).toBeUndefined();
+    expect(infos.map((pkg) => [pkg.name, pkg.latestVersion])).toEqual([
+      ['webdriverio', '10.3.0'],
+      ['@wdio/cli', '10.3.0'],
+      ['@wdio/visual-service', '11.1.0'],
+    ]);
+  });
+
+  const followWithRepository = (repository: { url?: string } | string | undefined) => {
+    const infos = [info('webdriverio', '10.2.0', '10.3.0'), info('@wdio/cli', '10.2.0', '10.2.0')];
+    const packuments = new Map([
+      ['webdriverio', published({ '10.2.0': old, '10.3.0': old })],
+      ['@wdio/cli', { ...published({ '10.2.0': old, '10.3.0': old }), repository }],
+    ]);
+    followWebdriverio(infos, packuments, now, day);
+    return infos[1].latestVersion;
+  };
+
+  it.each([
+    { url: 'git+https://github.com/webdriverio/webdriverio.git' },
+    { url: 'https://github.com/WebdriverIO/webdriverio/' },
+    { url: 'git+ssh://git@github.com/webdriverio/webdriverio.git#main' },
+    { url: 'git@github.com:webdriverio/webdriverio.git' },
+    { url: 'https://www.github.com/webdriverio/webdriverio/tree/main/packages/wdio-cli' },
+    'github:webdriverio/webdriverio',
+    'webdriverio/webdriverio',
+    undefined,
+    {},
+    { url: 'https://example.com/wdio.git' },
+  ])('should group a package whose repository is %j', (repository) => {
+    expect(followWithRepository(repository)).toBe('10.3.0');
+  });
+
+  it.each([
+    { url: 'https://github.com/webdriverio/visual-testing.git' },
+    'github:webdriverio/visual-testing',
+    { url: 'https://github.com/webdriverio/webdriverio-extras.git' },
+    { url: 'https://github.com/someone/webdriverio.git' },
+  ])('should leave out a package whose repository is %j', (repository) => {
+    expect(followWithRepository(repository)).toBe('10.2.0');
   });
 
   it("should keep them all and say which is missing when one hasn't published webdriverio's pick", () => {

@@ -2,7 +2,7 @@ name: Fork Risk Scan
 
 # Static supply-chain risk scan on every fork PR — its findings inform the maintainer review. Runs NO
 # PR code: the scanner is the trusted base-branch copy and reads the fork's files via the GitHub API.
-# Findings go to the private Security tab, not a public status, so a prober learns nothing. See CONTRIBUTING.md.
+# Findings go to the private Security tab, not a public status, so a prober learns nothing. See .github/workflows/README.md.
 
 on:
   pull_request_target:
@@ -28,10 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout base (trusted scanner)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -45,7 +45,7 @@ jobs:
       - name: Upload SARIF to Code Scanning
         id: sarif
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: fork-risk-scan.sarif
           category: fork-risk

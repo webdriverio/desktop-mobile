@@ -98,11 +98,12 @@ switch (envContext.testType) {
     specs = ['./test/tauri/standalone/*.spec.ts'];
     break;
   case 'window':
-    // Window tests - only window-specific functionality
-    specs = ['./test/tauri/window.spec.ts'];
+    // Window tests - only window-specific functionality. They share one app, so they run one at a time, with the
+    // spec that closes a window last.
+    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
+    maxInstances = 1;
     break;
   case 'deeplink':
-    // Deeplink tests require single-instance mode and sequential execution
     specs = ['./test/tauri/deeplink.spec.ts'];
     maxInstances = 1;
     break;
@@ -115,9 +116,9 @@ switch (envContext.testType) {
     maxInstances = 1;
     // Exclude:
     // - window tests (require splash)
-    // - deeplink tests (require single-instance)
+    // - deeplink tests (run on their own)
     // - tauri-driver-only tests (*.tauri-driver.spec.ts, not applicable to the embedded driver)
-    exclude = ['./test/tauri/window.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.tauri-driver.spec.ts'];
+    exclude = ['./test/tauri/window*.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.tauri-driver.spec.ts'];
     // Note: logging.embedded.spec.ts is included to document the limitation
     break;
 }
@@ -125,7 +126,6 @@ switch (envContext.testType) {
 // Configure capabilities
 type TauriCapability = {
   browserName?: 'tauri';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'tauri:options': {
     application: string;
     args?: string[];
@@ -172,7 +172,6 @@ if (envContext.isMultiremote) {
     browserA: {
       capabilities: {
         browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
         'tauri:options': {
           application: appBinaryPath,
         },
@@ -195,7 +194,6 @@ if (envContext.isMultiremote) {
     browserB: {
       capabilities: {
         browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
         'tauri:options': {
           application: appBinaryPath,
           args: ['--browser=B'],
@@ -217,18 +215,11 @@ if (envContext.isMultiremote) {
     },
   };
 } else {
-  const baseEnv: Record<string, string> = {};
-  if (envContext.isSplashEnabled) {
-    baseEnv.ENABLE_SPLASH_WINDOW = 'true';
-  }
-  if (envContext.testType === 'deeplink') {
-    baseEnv.ENABLE_SINGLE_INSTANCE = 'true';
-  }
-
+  // No ENABLE_SINGLE_INSTANCE on deeplink runs. Without the plugin, a triggerDeeplink() that wrongly opens the URL
+  // through the OS starts a second app on Linux and Windows instead of reaching this one, so the deeplink specs fail.
   capabilities = [
     {
       browserName: 'tauri',
-      'wdio:enforceWebDriverClassic': true,
       'tauri:options': {
         application: appBinaryPath,
       },

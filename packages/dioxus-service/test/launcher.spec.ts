@@ -226,6 +226,25 @@ describe('DioxusLaunchService', () => {
 
       await expect(launcher.onPrepare(baseConfig, caps)).rejects.toThrow(/'external' is not supported on Linux/);
     });
+
+    it('should enforce classic WebDriver in native mode and preserve an explicit user value', async () => {
+      mockPlatform('linux');
+      const launcher = new DioxusLaunchService(
+        { driverProvider: 'embedded', appBinaryPath: '/app/dioxus-app' } as DioxusServiceGlobalOptions,
+        {} as DioxusCapabilities,
+        baseConfig,
+      );
+      const defaultCap = { browserName: 'dioxus' } as DioxusCapabilities;
+      const explicitCap = {
+        browserName: 'dioxus',
+        'wdio:enforceWebDriverClassic': false,
+      } as DioxusCapabilities;
+
+      await launcher.onPrepare(baseConfig, [defaultCap, explicitCap]);
+
+      expect((defaultCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect((explicitCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+    });
   });
 
   describe('driverProvider per capability', () => {

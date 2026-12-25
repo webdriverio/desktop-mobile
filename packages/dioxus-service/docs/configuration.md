@@ -37,13 +37,13 @@ appBinaryPath: './target/dx/my_app/release/linux/app/my_app',  // release build 
 
 **Default:** none. A capability's `'dioxus:options'.application` takes precedence over it, and one of the two must be set.
 
-**Note:** For testing, always use a debug build (`dx build --desktop` without `--release`) so the driver and bridge are compiled in. See [Finding Your Binary Path](#finding-your-binary-path) for the location on each platform. Other examples on this page use `./target/debug/my_app` for brevity; that's where `cargo build` puts the binary, which only works for apps that don't load files with `asset!()`.
+**Note:** For testing, always use a debug build (`dx build --desktop` without `--release`) so the driver and bridge are compiled in. The examples on this page use the Linux path; [App Setup](./app-setup.md#step-3-build-in-debug-mode) lists the path on each platform.
 
 ---
 
 ### `appArgs` (string[], optional)
 
-Command-line arguments to pass to the Dioxus application when launching. Each array element is a separate argument — no shell parsing is applied.
+Command-line arguments to pass to the Dioxus application when launching. Each element is one argument, passed as is, with no shell parsing.
 
 A capability's `'dioxus:options'.args` replaces this list, even when it's empty.
 
@@ -77,20 +77,6 @@ embeddedPort: 4445;
 
 ---
 
-### `statusPollTimeout` (number, optional)
-
-Timeout in milliseconds for the `/status` endpoint poll during embedded WebDriver server startup. Increase this in slow CI environments where a healthy-but-busy server may miss the default deadline.
-
-**Example:**
-
-```typescript
-statusPollTimeout: 5000;
-```
-
-**Default:** `2000`
-
----
-
 ### `startTimeout` (number, optional)
 
 Timeout in milliseconds for the Dioxus app to start and become ready.
@@ -117,13 +103,11 @@ windowLabel: 'window-1'; // Start in the second window the app opens
 
 **Default:** the first window to open (`main`)
 
-**Note:** Override at runtime with `browser.dioxus.switchWindow(label)`.
-
 ---
 
 ### `captureBackendLogs` (boolean, optional)
 
-Capture logs from the Dioxus backend (Rust code) and forward them to WebdriverIO's logger.
+Capture what the app writes to stdout and stderr, such as its Rust logs, into the log file.
 
 **Example:**
 
@@ -139,7 +123,7 @@ captureBackendLogs: true;
 
 ### `captureFrontendLogs` (boolean, optional)
 
-Capture console logs from the frontend (JavaScript/TypeScript in the webview).
+Capture the webview's `console.*` calls, which the bridge forwards through the app's stdout.
 
 **Example:**
 
@@ -185,6 +169,20 @@ frontendLogLevel: 'debug';
 
 ---
 
+### `logDir` (string, optional)
+
+Directory to write captured logs to in standalone mode, when `captureBackendLogs` or `captureFrontendLogs` is on. The test runner ignores it and writes to WebdriverIO's `outputDir`, or `logs/` in the working directory if that isn't set.
+
+**Example:**
+
+```typescript
+logDir: './test-logs';
+```
+
+**Default:** `undefined`
+
+---
+
 ### `env` (Record<string, string>, optional)
 
 Additional environment variables to pass to the Dioxus application process.
@@ -206,8 +204,8 @@ env: {
 
 Controls how the service connects to your application.
 
-- `'native'` (default) — launches your compiled Dioxus binary via the configured driver provider.
-- `'browser'` — skips all driver and binary setup; sets `browserName = 'chrome'`, navigates to `devServerUrl`, and intercepts the invoke API so Dioxus commands can be mocked without a running Rust backend.
+- `'native'`, the default, launches your Dioxus app and connects to the WebDriver server inside it.
+- `'browser'` opens `devServerUrl` in Chrome instead, and patches `invoke` so you can mock commands without the app.
 
 **Example:**
 
@@ -247,27 +245,11 @@ If `true`, all mock call history is cleared before each test. Equivalent to call
 
 ---
 
-### `clearMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are cleared. Only used when `clearMocks: true`.
-
-**Default:** `undefined`
-
----
-
 ### `resetMocks` (boolean, optional)
 
 If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.dioxus.resetAllMocks()` in a `beforeEach`.
 
 **Default:** `false`
-
----
-
-### `resetMocksPrefix` (string, optional)
-
-If set, only mocks whose command name starts with this prefix are reset. Only used when `resetMocks: true`.
-
-**Default:** `undefined`
 
 ---
 
@@ -277,15 +259,15 @@ If `true`, all mocks are restored to their original implementations before each 
 
 **Default:** `false`
 
----
+To limit one of these to some commands, call `browser.dioxus.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 
-### `restoreMocksPrefix` (string, optional)
+```typescript
+beforeEach(async () => {
+  await browser.dioxus.restoreAllMocks('read_*');
+});
+```
 
-If set, only mocks whose command name starts with this prefix are restored. Only used when `restoreMocks: true`.
-
-**Default:** `undefined`
-
-**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options, and their prefixes, from its own `wdio:dioxusServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value, which also applies to mocks created on the multiremote root.
+**Multiremote:** each instance applies the `clearMocks`, `resetMocks` and `restoreMocks` options from its own `wdio:dioxusServiceOptions` to its own mocks. An instance that doesn't set an option uses the service-level value.
 
 ---
 
@@ -300,7 +282,7 @@ capabilities: [
   {
     browserName: 'dioxus',
     'dioxus:options': {
-      application: './target/debug/my_app',
+      application: './target/dx/my_app/debug/linux/app/my_app',
     },
   },
 ];
@@ -313,7 +295,7 @@ capabilities: [
   {
     browserName: 'dioxus',
     'dioxus:options': {
-      application: './target/debug/my_app',
+      application: './target/dx/my_app/debug/linux/app/my_app',
       args: ['--debug'],
     },
     'wdio:dioxusServiceOptions': {
@@ -336,15 +318,19 @@ capabilities: [
 ```typescript
 capabilities: {
   app1: {
-    browserName: 'dioxus',
-    'dioxus:options': {
-      application: './target/debug/my_app'
+    capabilities: {
+      browserName: 'dioxus',
+      'dioxus:options': {
+        application: './target/dx/my_app/debug/linux/app/my_app'
+      }
     }
   },
   app2: {
-    browserName: 'dioxus',
-    'dioxus:options': {
-      application: './target/debug/my_app'
+    capabilities: {
+      browserName: 'dioxus',
+      'dioxus:options': {
+        application: './target/dx/my_app/debug/linux/app/my_app'
+      }
     }
   }
 }
@@ -363,11 +349,8 @@ export const config = {
     [
       '@wdio/dioxus-service',
       {
-        appBinaryPath: './target/debug/my_app',
-        appArgs: [],
         embeddedPort: 4445,
         startTimeout: 60000,
-        statusPollTimeout: 2000,
         captureBackendLogs: true,
         captureFrontendLogs: true,
         backendLogLevel: 'debug',
@@ -383,7 +366,7 @@ export const config = {
     {
       browserName: 'dioxus',
       'dioxus:options': {
-        application: './target/debug/my_app',
+        application: './target/dx/my_app/debug/linux/app/my_app',
       },
     },
   ],
@@ -403,38 +386,6 @@ export const config = {
   reporters: ['spec'],
 };
 ```
-
-## Platform-Specific Configuration
-
-The configuration is the same on every platform; only the binary path differs. See [Finding Your Binary Path](#finding-your-binary-path).
-
-## Finding Your Binary Path
-
-Build with `dx` rather than `cargo build`: `dx` bundles the files your app loads with `asset!()`, and a plain `cargo build` binary can't load them. `dx` prints the bundle path when the build finishes.
-
-### Debug Build (for testing)
-
-```bash
-dx build --desktop
-```
-
-Binary locations:
-
-- Windows: `target\dx\my_app\debug\windows\app\my_app.exe`
-- Linux: `target/dx/my_app/debug/linux/app/my_app`
-- macOS: `target/dx/my_app/debug/macos/MyApp.app/Contents/MacOS/my_app`
-
-### Release Build (for production — driver and bridge compiled out)
-
-```bash
-dx build --desktop --release
-```
-
-Binary locations: as above, with `release` in place of `debug`.
-
-**Always use a debug build for testing** so the driver and bridge code is present.
-
-If your app doesn't use `asset!()`, `cargo build` also works; its binary is at `target/debug/my_app` (`target\debug\my_app.exe` on Windows).
 
 ## See Also
 

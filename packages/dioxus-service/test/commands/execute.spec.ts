@@ -24,6 +24,22 @@ describe('execute command', () => {
     expect(result).toBe('result');
   });
 
+  it('should call string function sources with dx and the positional args', async () => {
+    const run = async (script: string, ...args: unknown[]): Promise<unknown> => {
+      const browser = browserStub();
+      await execute(browser, script, ...args);
+      const [wrapped, ...forwarded] = vi.mocked(browser.execute).mock.calls[0] as [string, ...unknown[]];
+      expect(forwarded).toEqual([]);
+      const dx = { invoke: (_cmd: string, n: number) => n + 1 };
+      return new Function('window', wrapped)({ __WDIO_DIOXUS__: dx });
+    };
+
+    expect(await run('(dx, n) => dx.invoke("echo", n)', 41)).toBe(42);
+    expect(await run('dx => dx.invoke("echo", 41)')).toBe(42);
+    expect(await run('// note\nfunction (dx, n) { return dx.invoke("echo", n); }', 41)).toBe(42);
+    expect(await run('async (dx) => dx.invoke("echo", 41) // done')).toBe(42);
+  });
+
   it('should wrap a function script with the dx-injection scaffold', async () => {
     const browser = browserStub('value');
 
@@ -137,14 +153,34 @@ describe('execute on the multiremote root', () => {
     expect(browserB.execute).toHaveBeenCalledWith('return 1', 'arg');
   });
 
-  it('should reject when the script fails in an instance', async () => {
+  it('should reject naming the instance the script failed in, with its error as the cause', async () => {
     const { root, browserA, browserB } = createFakeMultiremote();
+    const cause = new Error('script error');
     vi.mocked(browserA.execute).mockResolvedValue('a');
-    vi.mocked(browserB.execute).mockRejectedValue(new Error('script error'));
+    vi.mocked(browserB.execute).mockRejectedValue(cause);
 
     await expect(execute(root as unknown as WebdriverIO.Browser, 'return 1')).rejects.toMatchObject({
-      message: 'script error',
+      message: 'execute failed on browserB: script error',
+      cause,
     });
+  });
+
+  it('should wait for every instance and name each one the script failed in', async () => {
+    const { root, browserA, browserB } = createFakeMultiremote();
+    const slow = Promise.withResolvers<never>();
+    vi.mocked(browserA.execute).mockRejectedValue(new Error('a broke'));
+    vi.mocked(browserB.execute).mockReturnValue(slow.promise);
+    const onRejected = vi.fn();
+    const result = execute(root as unknown as WebdriverIO.Browser, 'return 1').catch(onRejected);
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(onRejected).not.toHaveBeenCalled();
+    slow.reject(new Error('b broke'));
+    await result;
+
+    const error = onRejected.mock.calls[0][0] as AggregateError;
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(error.message).toBe('execute failed on browserA: a broke; browserB: b broke');
   });
 });
 

@@ -367,7 +367,6 @@ async function runTests(): Promise<void> {
   console.log(`🔍 Debug: Starting test execution at ${new Date().toISOString()}`);
   console.log(`🔍 Debug: Node.js version: ${process.version}`);
   console.log(`🔍 Debug: Platform: ${process.platform} ${process.arch}`);
-  console.log(`🔍 Debug: Process arguments: ${process.argv.join(' ')}`);
 
   try {
     console.log(`🔍 Debug: Parsing environment context...`);
@@ -502,130 +501,6 @@ async function runTests(): Promise<void> {
   }
 }
 
-/**
- * Parse command line arguments
- */
-function parseCommandLineArgs(): void {
-  const args = process.argv.slice(2);
-
-  for (const arg of args) {
-    if (arg === '--help' || arg === '-h') {
-      printUsage();
-      process.exit(0);
-    }
-
-    if (arg === '--debug') {
-      process.env.WDIO_MATRIX_DEBUG = 'true';
-      continue;
-    }
-
-    if (arg === '--verbose') {
-      process.env.WDIO_VERBOSE = 'true';
-      continue;
-    }
-
-    const match = arg.match(/^--([^=]+)=(.+)$/);
-    if (match) {
-      const [, key, value] = match;
-      switch (key) {
-        case 'framework':
-          process.env.FRAMEWORK = value;
-          console.log(`Set FRAMEWORK=${value} from command line`);
-          break;
-        case 'app':
-          process.env.APP = value;
-          console.log(`Set APP=${value} from command line`);
-          break;
-        case 'module-type':
-        case 'modules':
-          // MODULE_TYPE is deprecated for E2E tests (ESM only)
-          // Kept for backward compatibility but not used
-          console.log(`⚠️  MODULE_TYPE is deprecated for E2E tests (ESM only). Ignoring: ${value}`);
-          break;
-        case 'test-type':
-        case 'tests':
-          process.env.TEST_TYPE = value;
-          console.log(`Set TEST_TYPE=${value} from command line`);
-          break;
-        case 'binary':
-          process.env.BINARY = value;
-          console.log(`Set BINARY=${value} from command line`);
-          break;
-        case 'mac-universal':
-          process.env.MAC_UNIVERSAL = value;
-          console.log(`Set MAC_UNIVERSAL=${value} from command line`);
-          break;
-        case 'concurrency':
-          process.env.CONCURRENCY = value;
-          console.log(`Set CONCURRENCY=${value} from command line`);
-          break;
-        default:
-          console.log(`Unknown argument: ${arg}`);
-      }
-    }
-  }
-}
-
-/**
- * Print usage information
- */
-function printUsage(): void {
-  console.log(`
-🚀 WebdriverIO Desktop & Mobile E2E Test Matrix
-
-USAGE:
-  tsx scripts/run-matrix.ts [options]
-
-FILTERING OPTIONS:
-  --framework=<framework>   Run tests for specific framework(s): electron, tauri
-  --app=<app>              Run tests for specific app(s): builder, forge, script, basic, advanced
-  --module-type=<type>      Run tests for specific module type(s): cjs, esm
-  --test-type=<type>       Run tests for specific test type(s): standard, window, multiremote, standalone
-  --binary=<true|false>     Run binary or script tests
-  --mac-universal=<true>    Run Mac Universal build tests (Electron builder/forge only)
-
-EXECUTION OPTIONS:
-  --concurrency=<n>         Number of tests to run concurrently (default: 1)
-  --debug                   Enable debug output
-  --verbose                 Enable verbose WDIO output
-  --help, -h               Show this help message
-
-EXAMPLES:
-  # Run full test matrix (all combinations)
-  tsx scripts/run-matrix.ts
-
-  # Run only Electron tests
-  tsx scripts/run-matrix.ts --framework=electron
-
-  # Run only Tauri tests
-  tsx scripts/run-matrix.ts --framework=tauri
-
-  # Run only builder tests
-  tsx scripts/run-matrix.ts --app=builder
-
-  # Run only basic Tauri tests
-  tsx scripts/run-matrix.ts --framework=tauri --app=basic
-
-  # Run only ESM tests
-  tsx scripts/run-matrix.ts --module-type=esm
-
-  # Run only window tests for forge platform
-  tsx scripts/run-matrix.ts --framework=electron --app=forge --test-type=window
-
-  # Run tests with higher concurrency
-  tsx scripts/run-matrix.ts --concurrency=3
-
-  # CI mode - run specific combination (set via environment)
-  FRAMEWORK=electron APP=builder tsx scripts/run-matrix.ts
-
-ENVIRONMENT VARIABLES:
-  All command-line options can also be set via environment variables:
-  FRAMEWORK, APP, TEST_TYPE, BINARY, MAC_UNIVERSAL, CONCURRENCY
-
-  Note: MODULE_TYPE is deprecated for E2E tests (ESM only). CJS/ESM testing is done in package tests.
-`);
-}
-
 // Main execution
 async function main(): Promise<void> {
   // Prevent duplicate execution
@@ -636,11 +511,6 @@ async function main(): Promise<void> {
   process.env.WDIO_MATRIX_EXECUTING = 'true';
 
   console.log('🚀 WebdriverIO Desktop & Mobile E2E Test Matrix');
-  console.log('Arguments:', process.argv.slice(2));
-
-  // Parse command line arguments
-  parseCommandLineArgs();
-
   // Run tests
   await runTests();
 }

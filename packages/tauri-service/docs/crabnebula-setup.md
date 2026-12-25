@@ -39,7 +39,7 @@ For most users, the **embedded provider** (via `tauri-plugin-wdio-webdriver`) is
 
 ### Linux Only
 
-- **WebKitWebDriver** installed (see [Linux Installation](#linux-installation))
+- **WebKitWebDriver** installed (see [Linux Installation](#step-2-linux-installation))
 
 ### macOS Only
 
@@ -414,7 +414,7 @@ services: [
 
 ### Manual Backend Management (macOS)
 
-If you prefer to manage the backend yourself:
+This doesn't work yet: the service starts its own backend even with `crabnebulaManageBackend: false`, and first stops whatever holds the backend's port, including a backend you started ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)). Once that's fixed, you'll manage the backend yourself like this:
 
 ```typescript
 services: [
@@ -502,15 +502,15 @@ export const config = {
 
 ## Comparison: Driver Providers
 
-| Feature         | `external` | `crabnebula` | `embedded` |
-| --------------- | ---------- | ------------ | ---------- |
-| Windows         | ✅         | ✅           | ✅         |
-| Linux           | ✅         | ✅           | ✅         |
-| macOS           | ❌         | ✅           | ✅         |
-| External driver | Yes        | Yes          | No         |
-| API key         | No         | macOS only   | No         |
-| Plugin required | No         | macOS only   | Yes        |
-| Cost            | Free       | Subscription | Free       |
+| Feature         | `external`          | `crabnebula`                                                | `embedded`                                            |
+| --------------- | ------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
+| Windows         | ✅                  | ✅                                                          | ✅                                                    |
+| Linux           | ✅                  | ✅                                                          | ✅                                                    |
+| macOS           | ❌                  | ✅                                                          | ✅                                                    |
+| External driver | Yes                 | Yes                                                         | No                                                    |
+| API key         | No                  | macOS only                                                  | No                                                    |
+| Plugin required | `tauri-plugin-wdio` | `tauri-plugin-wdio`, and `tauri-plugin-automation` on macOS | `tauri-plugin-wdio` and `tauri-plugin-wdio-webdriver` |
+| Cost            | Free                | Subscription                                                | Free                                                  |
 
 **Recommendation**: Use `embedded` for the simplest cross-platform setup. Use `crabnebula` if you already have a subscription or need specific features.
 

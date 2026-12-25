@@ -29,20 +29,13 @@ await browser.electron.execute(
 
 ...which results in the application displaying the following alert:
 
-![Execute Demo](../.github/assets/execute-demo.png "Execute Demo")
+![Execute Demo](https://raw.githubusercontent.com/webdriverio-community/wdio-electron-service/49d03fbd559a67c9c1ed056b5f8175832684952d/.github/assets/execute-demo.png "Execute Demo")
 
 **Note:** The first argument of the function is always the default export of the `electron` package that contains the [Electron API](https://www.electronjs.org/docs/latest/api/app).
 
 ### How It Works
 
-The service uses the Chrome DevTools Protocol (CDP) to communicate with your Electron application's main process. This provides a reliable and efficient way to:
-
-- Execute JavaScript code in the main process context
-- Access all Electron APIs
-- Mock Electron APIs for testing
-- Handle multiple windows and processes
-
-No additional setup or imports are required in your Electron application - the service automatically connects to your app when it starts.
+The service connects to your app's main process over the Chrome DevTools Protocol when the app starts. Your app needs no extra setup or imports, but it does need the `EnableNodeCliInspectArguments` fuse; see [Troubleshooting](./troubleshooting.md#cdp-bridge-cannot-be-initialized-enablenodecliinspectarguments-fuse-is-disabled).
 
 ---
 
@@ -90,17 +83,14 @@ const mockTray = await browser.electron.mock('Tray');
 await mockTray.setTitle.mockReturnValue(undefined);
 await mockTray.setToolTip.mockReturnValue(undefined);
 
-// Track constructor calls
-const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
-expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
-
-// Test instance method calls
+// Track constructor and instance method calls
 await browser.electron.execute((electron) => {
   const tray = new electron.Tray('/path/to/icon.png');
   tray.setTitle('My App');
   tray.setToolTip('Click for menu');
 });
 
+expect(mockTray.__constructor).toHaveBeenCalledWith('/path/to/icon.png');
 expect(mockTray.setTitle).toHaveBeenCalledWith('My App');
 expect(mockTray.setToolTip).toHaveBeenCalledWith('Click for menu');
 ```
@@ -135,14 +125,12 @@ await mockGetFileIcon.mockResolvedValue('mocked icon data');
 You can provide custom implementations for mocks:
 
 ```ts
-const mockGetName = await browser.electron.mock('app', 'getName');
+const mockGetPath = await browser.electron.mock('app', 'getPath');
 
-await mockGetName.mockImplementation((customName) => {
-  return customName || 'default name';
-});
+await mockGetPath.mockImplementation((name) => `/tmp/test/${name}`);
 
-const result = await browser.electron.execute((electron) => electron.app.getName('custom'));
-expect(result).toBe('custom');
+const result = await browser.electron.execute((electron) => electron.app.getPath('userData'));
+expect(result).toBe('/tmp/test/userData');
 ```
 
 ### Managing Mocks
@@ -212,6 +200,8 @@ export const config = {
 };
 ```
 
+These apply to every mock. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
+
 ### Mocking in Multiremote
 
 Each multiremote instance has its own mocks. Create a mock on the instance whose app it should apply to:
@@ -225,6 +215,14 @@ await mockGetName.mockReturnValue('mocked app name');
 
 expect(await app1.electron.execute((electron) => electron.app.getName())).toBe('mocked app name');
 expect(await app2.electron.execute((electron) => electron.app.getName())).not.toBe('mocked app name');
+```
+
+`mock()` and `mockAll()` throw on the multiremote root. To mock a function in every app, create a mock on each instance:
+
+```ts
+for (const name of browser.instances) {
+  await browser.getInstance(name).electron.mock('app', 'getName');
+}
 ```
 
 `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance. Set `clearMocks`, `resetMocks` or `restoreMocks` in an instance's `wdio:electronServiceOptions` to apply it to that instance's mocks only.

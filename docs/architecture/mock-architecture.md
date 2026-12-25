@@ -28,6 +28,7 @@ Test Process (WDIO Worker)              App Process (Electron/Tauri)
 - `update()` syncs call data from inner to outer via `JSON.parse(JSON.stringify(...))`
 - JSON serialization is required due to CDP/WebDriver process boundary
 - Sync is **one-directional**: inner call data → outer mock
+- Electron replays each new call through the outer mock with a no-op implementation, which places it in the call order shared with other mocks, then copies its result from the inner mock
 - `mockImplementation`/`mockReturnValue` methods push config from outer → inner
 
 ## Serialization Layer (`@wdio/native-spy/interceptor`)
@@ -50,7 +51,7 @@ Every mock method operates on **both** inner and outer:
 - `mockReturnValue(value)` — sets on inner via execute, sets on outer
 - `mockClear()` — clears both inner and outer call history
 - `mockReset()` — resets both implementations and clears history
-- `mockRestore()` — restores original API in inner, clears outer
+- `mockRestore()` — restores original API in inner, clears outer. In browser mode there's no original API, so it unregisters the mock from the page
 
 ## Auto-Update Trigger
 

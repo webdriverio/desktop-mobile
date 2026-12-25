@@ -102,3 +102,40 @@ function capabilitiesEntry(capabilities: unknown, name: string): WebdriverIO.Cap
   const entry = (capabilities as Record<string, unknown> | undefined)?.[name];
   return isCapabilitiesEntry(entry) ? (entry.capabilities as WebdriverIO.Capabilities) : undefined;
 }
+
+/**
+ * An error message if two instances in one multiremote group share the object a launcher writes
+ * to, or undefined if none do. Launchers write each instance's debugging port to that object, so
+ * instances sharing it all get the last port and drive one app.
+ *
+ * `target` returns the object the launcher writes to, or undefined for an instance it leaves alone.
+ * It defaults to the instance's capabilities.
+ */
+export function sharedInstanceCapsError<C extends object>(
+  capabilities: LauncherCapabilities<C> | Array<Record<string, { capabilities: C }>>,
+  target: (caps: C) => object | undefined = (caps) => caps,
+): string | undefined {
+  // Each parallel multiremote group runs in its own worker, so instances only clash within a group.
+  const groups = (Array.isArray(capabilities) ? capabilities : [capabilities]) as LauncherCapabilities<C>[];
+  for (const group of groups) {
+    const names = new Map<object, string>();
+    for (const { name, caps } of normaliseInstanceCaps(group)) {
+      if (name === undefined) {
+        continue;
+      }
+      const written = target(caps);
+      if (written === undefined) {
+        continue;
+      }
+      const sharedWith = names.get(written);
+      if (sharedWith !== undefined) {
+        return (
+          `Multiremote instances "${sharedWith}" and "${name}" share one capabilities object, so they'd get the same debugging port. ` +
+          'Give each instance its own, for example `capabilities: { ...appCaps }`.'
+        );
+      }
+      names.set(written, name);
+    }
+  }
+  return undefined;
+}

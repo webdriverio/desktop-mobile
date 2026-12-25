@@ -4,7 +4,7 @@ name: WebdriverIO v9
 # - build, typecheck and unit tests on the `minimum` catalog: nightly, and on PRs that touch the packages;
 # - the Linux package tests, with the fixtures' webdriverio and @wdio/* from `minimum`: weekly, when dispatched, on
 #   a PR with the ci:wdio-v9 label, and when a label that sets up a release is added to a PR.
-# At the next WebdriverIO major, see docs/setup.md#webdriverio-majors for what to change here.
+# At the next WebdriverIO major, see docs/releasing.md#a-new-webdriverio-major for what to change here.
 
 on:
   schedule:
@@ -107,7 +107,7 @@ jobs:
       cache_key: ${{ steps.upload-archive.outputs.cache_key }}
     steps:
       - name: 👷 Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 

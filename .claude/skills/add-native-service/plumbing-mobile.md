@@ -60,14 +60,14 @@ tracked, and the deferral rule (cost-gate vs upstream-block) is in SKILL.md.
   and **no auto-spawned Appium** (bring-your-own, external at `:4723`). Both are deliberate divergences of
   the standalone contract from the runner path (single-device, bring-your-own-Appium).
 
-## Device pool (parallel workers / multiremote)
+## Device pool (parallel workers)
 
 `DeviceManager` (`deviceManager.ts`) distributes a configured `devices` list across workers:
 - **Monotonic cursor.** Allocate from a `#nextIndex++ % devices.length`, **NOT** from
   `claimed.size` — `size` shrinks on `release()` and would re-hand a freed index to a new worker
   while an earlier one still holds it.
-- One device per worker; a multiremote worker shares its one device across instances
-  (distinct-device-per-instance would need N-per-cid, not implemented).
+- One device per worker. Multiremote needs a distinct device per instance, so N per worker, which
+  the pool doesn't do yet: every instance gets the same device (#446).
 - Empty/unconfigured pool = **no-op**: the cap is used as-is and Appium picks the device.
 - `applyToCapability(cap, device, platform)` sets `appium:udid` (Android emulator serial) or
   `appium:avd` (AVD name) on Android, and `appium:udid` (from `iOSUdid`) on iOS.
@@ -159,12 +159,11 @@ webview's W3C `execute`, not CDP. Minimal new plumbing beyond context switching.
 **Yes → Tier 1** (reuse `native-spy` + a script-builder recorder). **No → Tier 2** (cooperative
 contract in the app/fixture). See features.md → "Mocking — the two-tier doctrine".
 
-## Contexts (`switchWindow` / `listWindows`)
+## Contexts (`switchContext` / `listContexts`)
 
 The converged multi-window surface, reinterpreted: mobile "windows" are **Appium contexts**
-(`NATIVE_APP` ↔ `WEBVIEW_*`). `commands/switchContext.ts`: `listWindows` = `getContexts()` normalised
-to id strings (Appium 2 returns plain strings *or* `{ id }` objects); `switchWindow` =
-`switchContext`. Same API name, mobile semantics.
+(`NATIVE_APP` ↔ `WEBVIEW_*`). `listContexts` = `getContexts()` normalised to id strings (Appium 2 returns
+plain strings *or* `{ id }` objects); `switchContext` = Appium's `switchContext`.
 
 ## Deeplink
 
@@ -177,11 +176,12 @@ spawn) — mobile does **not** use it.
 
 ## Logs
 
-Two channels, both gated on `captureBackendLogs` (`logCapture.ts`):
-1. **Native device logs** via `browser.getLogs('logcat'|'syslog')`, drained in the worker's
-   **`afterTest`** (not `after`) so each test's lines attribute to it — `getLogs` drains everything
-   since the last call.
-2. **JS console** via CDP `Runtime.consoleAPICalled` over the Hermes bridge. The listener binds to a
+Two channels, each with its own gate and level option (`logCapture.ts`):
+1. **Native device logs** (`captureBackendLogs`, `backendLogLevel`) via `browser.getLogs('logcat'|'syslog')`,
+   drained in the worker's **`afterTest`** (not `after`) so each test's lines attribute to it — `getLogs`
+   drains everything since the last call.
+2. **JS console** (`captureFrontendLogs`, `frontendLogLevel`) via CDP `Runtime.consoleAPICalled` over the
+   Hermes bridge. The listener binds to a
    **specific `CdpBridge` instance**, and there is **no dedicated reconnect hook** — so re-attach it
    in the same place you (re)connect: RN attaches once in `before` (the initial warm-up) and
    **re-attaches inside the `ensureHermes()` lazy-(re)connect guard** that the next

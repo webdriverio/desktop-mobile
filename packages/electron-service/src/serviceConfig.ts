@@ -3,26 +3,23 @@ import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
 import type { ElectronServiceGlobalOptions } from '@wdio/native-types';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 
-export type MockOptionName = 'clearMocks' | 'resetMocks' | 'restoreMocks';
+function mergeInstanceOptions(
+  base: ElectronServiceGlobalOptions,
+  caps?: WebdriverIO.Capabilities,
+): ElectronServiceGlobalOptions {
+  const options = caps?.[CUSTOM_CAPABILITY_NAME];
+  const overrides = Object.fromEntries(Object.entries(options ?? {}).filter(([, value]) => value !== undefined));
+  return { ...base, ...overrides };
+}
 
 export abstract class ServiceConfig {
   #globalOptions: ElectronServiceGlobalOptions;
   #cdpOptions: CdpBridgeOptions;
-  #clearMocks = false;
-  #resetMocks = false;
-  #restoreMocks = false;
   #browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
   #userDataDir?: string;
 
   constructor(baseOptions: ElectronServiceGlobalOptions = {}, capabilities: WebdriverIO.Capabilities) {
-    // Merge base options with capability-level options
-    // Capability-level options take precedence
-    this.#globalOptions = Object.assign({}, baseOptions, capabilities[CUSTOM_CAPABILITY_NAME]);
-
-    const { clearMocks, resetMocks, restoreMocks } = this.#globalOptions;
-    this.#clearMocks = clearMocks ?? false;
-    this.#resetMocks = resetMocks ?? false;
-    this.#restoreMocks = restoreMocks ?? false;
+    this.#globalOptions = mergeInstanceOptions(baseOptions, capabilities);
 
     this.#cdpOptions = {
       ...(this.#globalOptions.cdpBridgeTimeout && { timeout: this.#globalOptions.cdpBridgeTimeout }),
@@ -56,7 +53,8 @@ export abstract class ServiceConfig {
       return undefined;
     }
 
-    for (const arg of args) {
+    // Chromium uses the last --user-data-dir it's given
+    for (const arg of [...args].reverse()) {
       if (typeof arg === 'string' && arg.startsWith('--user-data-dir=')) {
         return arg.substring('--user-data-dir='.length);
       }
@@ -71,10 +69,7 @@ export abstract class ServiceConfig {
 
   // A multiremote worker's capabilities are the whole record, so each instance's options come from its own caps
   protected instanceOptions(instanceCaps?: WebdriverIO.Capabilities): ElectronServiceGlobalOptions {
-    const instanceOptions = Object.fromEntries(
-      Object.entries(instanceCaps?.[CUSTOM_CAPABILITY_NAME] ?? {}).filter(([, value]) => value !== undefined),
-    );
-    return { ...this.#globalOptions, ...instanceOptions };
+    return mergeInstanceOptions(this.#globalOptions, instanceCaps);
   }
 
   get browser(): WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser | undefined {
@@ -87,23 +82,6 @@ export abstract class ServiceConfig {
 
   protected get cdpOptions(): CdpBridgeOptions {
     return this.#cdpOptions;
-  }
-
-  protected get clearMocks() {
-    return this.#clearMocks;
-  }
-
-  protected get resetMocks() {
-    return this.#resetMocks;
-  }
-
-  protected get restoreMocks() {
-    return this.#restoreMocks;
-  }
-
-  protected mockOptions(instanceCaps?: WebdriverIO.Capabilities): Record<MockOptionName, boolean> {
-    const { clearMocks = false, resetMocks = false, restoreMocks = false } = this.instanceOptions(instanceCaps);
-    return { clearMocks, resetMocks, restoreMocks };
   }
 
   /**

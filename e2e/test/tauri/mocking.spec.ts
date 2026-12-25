@@ -192,6 +192,15 @@ describe('Tauri Mocking', () => {
     it('should return false when provided with a non-mocked command', async () => {
       expect(await browser.tauri.isMockFunction('non_existent_command')).toBe(false);
     });
+
+    it('should return false once the mock is restored', async () => {
+      const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(true);
+
+      await mockReadClipboard.mockRestore();
+
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(false);
+    });
   });
 
   describe('mock object functionality', () => {
@@ -537,6 +546,34 @@ describe('Tauri Mocking', () => {
         expect(result).toBe('temporary');
         const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
         expect(content).toBe('default');
+      });
+
+      it('should reject with the callback error and restore the implementation', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockReturnValue('default');
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => {
+              throw new Error('callback error');
+            },
+          ),
+        ).rejects.toMatchObject({ message: 'callback error' });
+        const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
+        expect(content).toBe('default');
+      });
+
+      it('should reject with a plain error once the command is no longer mocked', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockRestore();
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => undefined,
+          ),
+        ).rejects.toThrow(/^read_clipboard is not mocked in this window$/);
       });
     });
 

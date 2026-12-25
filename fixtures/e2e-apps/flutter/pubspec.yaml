@@ -12,7 +12,7 @@ dependencies:
   # enableFlutterDriverExtension() — required for the FLUTTER context (appium-flutter-driver).
   flutter_driver:
     sdk: flutter
-  # The app-side contract. Path-linked here; consumers depend on the published pub.dev package.
+  # Path-linked here. Until wdio_flutter is on pub.dev (#479), apps add it as a git dependency.
   wdio_flutter:
     path: ../../../packages/flutter-bridge
 

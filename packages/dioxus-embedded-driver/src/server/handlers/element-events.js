@@ -2,7 +2,7 @@
 // Page-side helpers for the embedded drivers' element commands: the focus moves and form events
 // a user's input causes in a browser. A published crate can only include its own files, so
 // tauri-plugin-wdio-webdriver and wdio-dioxus-embedded-driver each keep an identical copy.
-// test/scripts/element-events.spec.ts tests it and checks the copies match.
+// test/element-events.spec.ts tests it and checks the copies match.
 // Tauri runs this file once in each page and frame, and Dioxus once in the top page. Both give their
 // scripts the names it declares with `function` or `const` at the start of a line.
 
@@ -279,7 +279,12 @@ function wdioTabStops(current) {
       }
       const tabIndex = wdioTabIndex(el);
       const isStop = tabIndex >= 0 && style.visibility === 'visible';
-      const scope = el.shadowRoot ? el.shadowRoot.children : el.localName === 'slot' ? wdioSlotted(el) : undefined;
+      let scope;
+      if (el.shadowRoot) {
+        scope = el.shadowRoot.children;
+      } else if (el.localName === 'slot') {
+        scope = wdioSlotted(el);
+      }
       if (!scope) {
         if (isStop) {
           entries.push({ index: tabIndex, stops: [el] });
@@ -562,32 +567,38 @@ function wdioContains(node, el) {
   return false;
 }
 
-// Element Clear (W3C): returns 'not editable', 'empty' (leaving the element alone) or 'cleared'.
-// Clearing fires `change` only if the value differs from its last committed one.
+// Element Clear, firing events and moving focus as chromedriver does, not as a user's edit would.
+// Returns 'not editable', 'empty' or 'cleared'.
 function wdioClearElement(el) {
   const field = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && WDIO_CLEARABLE_INPUT_TYPES.includes(el.type));
   if (field ? el.readOnly || el.matches(':disabled') : !el.isContentEditable) {
     return 'not editable';
   }
-  if (field ? el.value === '' : el.innerHTML === '') {
+  // Chromedriver clears every number input that reads '', as unparseable text does, and leaves
+  // it focused (see the final blur).
+  const emptyNumber = el.tagName === 'INPUT' && el.type === 'number' && el.value === '';
+  if (field && el.value === '' && !emptyNumber) {
     return 'empty';
   }
   el.focus();
-  const record = wdioTakePendingChange(el);
-  const committedValue = record ? record.value : el.value;
+  const active = wdioDeepActiveElement();
+  if (active !== el) {
+    active.blur();
+  }
+  wdioTakePendingChange(el);
   if (field) {
+    const hadValue = el.value !== '';
     const prototype = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, '');
+    if (hadValue) {
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   } else {
     el.innerHTML = '';
   }
-  el.dispatchEvent(
-    new InputEvent('input', { bubbles: true, cancelable: true, composed: true, inputType: 'deleteContentBackward' }),
-  );
-  if (field && el.value !== committedValue) {
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+  if (!emptyNumber) {
+    wdioDeepActiveElement().blur();
   }
-  el.blur();
   return 'cleared';
 }
 

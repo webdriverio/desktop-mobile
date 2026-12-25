@@ -1,10 +1,10 @@
 import * as babelParser from '@babel/parser';
-import { requireInstance } from '@wdio/native-core';
-import { createLogger, isMultiremote } from '@wdio/native-utils';
+import { runOnEachInstance } from '@wdio/native-core';
+import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
-import { hasSemicolonOutsideQuotes, hasTopLevelArrow } from '@wdio/native-utils';
+import { isFunctionSource, startsWithFunctionKeyword, wrapStringScriptBody } from '@wdio/native-utils';
 import { parse, print } from 'recast';
 import type { ElectronCdpBridge } from '../bridge';
 import mockStore from '../mockStore.js';
@@ -32,13 +32,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
   }
 
   if (isMultiremote(browser)) {
-    const mrBrowser = browser as unknown as WebdriverIO.MultiRemoteBrowser;
-    return await Promise.all(
-      mrBrowser.instances.map(async (instance) => {
-        const mrInstance = requireInstance(mrBrowser, instance);
-        return mrInstance.electron.execute(script, ...args);
-      }),
-    );
+    return await runOnEachInstance(browser, 'execute', (instance) => instance.electron.execute(script, ...args));
   }
 
   if (!cdpBridge) {
@@ -48,24 +42,14 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     return undefined;
   }
 
-  // Handle string scripts - wrap them in async IIFE before parsing
-  // This prevents recast from trying to parse them as function definitions
-  // Only pass through to recast if it's clearly a function-like string that needs transformation
   let functionDeclaration: string;
   if (typeof script === 'string') {
-    const trimmed = script.trim();
-    // Route function-like strings through recast so the electron param is stripped.
-    // Covers: (e, ...args) => ..., async (e, ...args) => ..., function(e) {...}, async function(e) {...}
-    const isFunctionLike =
-      /^(async\s+)?function\b/.test(trimmed) ||
-      ((trimmed.startsWith('(') || /^async\s*\(/.test(trimmed)) && hasTopLevelArrow(trimmed));
-
-    if (isFunctionLike) {
-      // Anonymous function expressions (function(...){}) are only valid in expression context.
-      // Babel rejects them at statement level ("Unexpected token"), so wrap in parens first.
-      // Named declarations (function foo(...){}) and arrow functions parse fine as-is.
-      const needsParens = /^(async\s+)?function\s*\(/.test(trimmed);
-      functionDeclaration = getCachedOrParse(needsParens ? `(${script.trim()})` : script);
+    if (isFunctionSource(script)) {
+      // Babel rejects an anonymous function at statement level, even after a comment, so function sources
+      // parse in parens; arrows parse as they are
+      const needsParens = startsWithFunctionKeyword(script);
+      // The newline ends a `//` comment at the end of the source, which recast keeps
+      functionDeclaration = `${getCachedOrParse(needsParens ? `(${script.trim()}\n)` : script)}\n`;
     } else {
       functionDeclaration = wrapStringScriptForCdp(script);
     }
@@ -92,42 +76,32 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
     executionError = new Error(message);
   }
 
-  await syncMockStatus(browser, args);
-
   if (executionError) {
+    // Throw the script's error; a failed read only warns.
+    await syncMockStatus(browser, args).catch((error) =>
+      log.warn(`Mock update failed after the script threw: ${errorMessage(error)}`),
+    );
     throw executionError;
   }
+
+  await syncMockStatus(browser, args);
 
   return result.result.value as ReturnValue;
 }
 
-/**
- * Wrap string scripts in async IIFE for proper CDP execution
- * Handles statement and expression scripts that would otherwise fail parsing
- */
 function wrapStringScriptForCdp(script: string): string {
-  const trimmed = script.trim();
-
-  // For string scripts, wrap them to avoid parsing errors:
-  // - "function() {}" (recast handles these differently)
-  // - "1 + 2 + 3" (expression - would be called as function)
-  // - "return 42" (statement - parsing error)
-  // - "const x = 1" (statement - parsing error)
-
-  const hasStatementKeyword = /^(const|let|var|if|for|while|switch|throw|try|do|return)(?=[^\w$]|$)/.test(trimmed);
-  const hasRealSemicolon = hasSemicolonOutsideQuotes(trimmed);
-
-  if (hasRealSemicolon || hasStatementKeyword) {
-    return `async function() { ${script} }`;
-  } else {
-    return `async function() { return (${script}) }`;
-  }
+  return `async function() { ${wrapStringScriptBody(script)}}`;
 }
 
 async function syncMockStatus(browser: WebdriverIO.Browser, args: unknown[]) {
   const mocks = mockStore.getMocks(browser);
   if (mocks.length > 0 && !isInternalCommand(args)) {
-    await Promise.all(mocks.map(async ([_mockId, mock]) => mock.update()));
+    // Settle every update before throwing, so no read lands after the command has rejected
+    const results = await Promise.allSettled(mocks.map(([, mock]) => mock.update()));
+    const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `Mock updates failed: ${failures.map(errorMessage).join('; ')}`);
+    }
   }
 }
 
@@ -176,10 +150,17 @@ function stripElectronParameter(funcStr: string): string {
     throw new Error('Unsupported function type');
   }
 
-  // Remove first arg if it exists
-  if ('params' in funcNode && Array.isArray(funcNode.params)) {
-    funcNode.params.shift();
+  if (!('params' in funcNode) || !Array.isArray(funcNode.params) || funcNode.params.length === 0) {
+    return print(ast).code;
   }
 
-  return print(ast).code;
+  const [first] = funcNode.params;
+  if (first.type === 'Identifier' && first.name === 'electron') {
+    // The bridge defines a global `electron`, so the parameter can go
+    funcNode.params.shift();
+    return print(ast).code;
+  }
+
+  // Any other first parameter (`e`, `_electron`, `{ app }`) gets the module passed in
+  return `function () { return (${funcStr}\n)(globalThis.electron, ...arguments); }`;
 }

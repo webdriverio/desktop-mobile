@@ -4,9 +4,10 @@ import type {
   BaseServiceGlobalOptions,
   BaseServiceOptions,
   BrowserBase,
-  LogLevel,
   MockOverride,
   MockResult,
+  PerInstance,
+  ServiceApiTarget,
   ServiceMockContext,
 } from './shared.js';
 
@@ -53,6 +54,14 @@ export interface ElectrobunMockInstance extends Omit<Mock, MockOverride> {
   mockReset(): Promise<ElectrobunMock>;
   mockRestore(): Promise<ElectrobunMock>;
   mockReturnThis(): Promise<ElectrobunMock>;
+  /**
+   * Runs `callbackFn` in the app's webview with `implFn` in place, then restores the previous implementation.
+   * Resolves with the callback's result once it settles.
+   */
+  withImplementation<ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (eb: ElectrobunAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>>;
   mockName(name: string): ElectrobunMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
@@ -76,23 +85,41 @@ export interface ElectrobunMock<TArgs extends unknown[] = unknown[], TReturns = 
  * CDP (routable in principle via the in-webview RPC socket; deferred).
  * `mockAll`/class-mock are Electron-only (no enumerable main-process API).
  */
-export interface ElectrobunServiceAPI {
+export interface ElectrobunServiceAPI<Target extends ServiceApiTarget = 'instance'> {
   execute<R, A extends unknown[]>(
     script: string | ((eb: ElectrobunAPIs, ...a: A) => R),
     ...args: A
-  ): Promise<Awaited<R>>;
+  ): Promise<PerInstance<Awaited<R>, Target>>;
 
   mock(target: string): Promise<ElectrobunMock>;
   isMockFunction(target: string): boolean;
   isMockFunction(fn: unknown): fn is ElectrobunMockInstance;
-  clearAllMocks(prefix?: string): Promise<void>;
-  resetAllMocks(prefix?: string): Promise<void>;
-  restoreAllMocks(prefix?: string): Promise<void>;
+  /**
+   * Clear the Electrobun mocks.
+   *
+   * @param target clear only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  clearAllMocks(target?: string): Promise<void>;
+  /**
+   * Reset the Electrobun mocks.
+   *
+   * @param target reset only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  resetAllMocks(target?: string): Promise<void>;
+  /**
+   * Restore the Electrobun mocks.
+   *
+   * @param target restore only this path, such as `'api'`, `'api.saveFile'` or `'api.save*'`
+   */
+  restoreAllMocks(target?: string): Promise<void>;
 
   /** Switch the active CDP target (window/webview) to the one labelled `label`. */
   switchWindow(label: string): Promise<void>;
-  /** List all live window/webview labels in registration order. */
-  listWindows(): Promise<string[]>;
+  /**
+   * List all live window/webview labels in registration order.
+   * On the multiremote root, resolves with one list per instance, in instance order.
+   */
+  listWindows(): Promise<PerInstance<string[], Target>>;
   /**
    * Trigger a deeplink (custom-protocol URL) at the OS level so the Electrobun
    * app's registered `open-url` handler receives it. Use for testing the
@@ -105,13 +132,17 @@ export interface ElectrobunServiceAPI {
   triggerDeeplink(url: string): Promise<void>;
 }
 
+// Shared options Electrobun can't honour: Bun's backend output has no levels to filter on, and the service
+// has no startup wait to time out.
+type UnsupportedBaseOptions = 'backendLogLevel' | 'startTimeout';
+
 /**
  * Electrobun-specific options merged from the shared base. Electrobun is a
  * CDP-attach framework (like Electron, unlike the Wry-based Tauri/Dioxus), so
  * there is no driver-provider config — the launcher spawns the app binary and
  * the worker attaches over CDP.
  */
-export interface ElectrobunServiceOptions extends BaseServiceOptions {
+export interface ElectrobunServiceOptions extends Omit<BaseServiceOptions, UnsupportedBaseOptions> {
   /** Test mode: `'native'` runs against a built Electrobun binary; `'browser'` runs the frontend against a dev server in plain Chrome. */
   mode?: 'native' | 'browser';
   /** When `mode === 'browser'`, the URL of the running dev server. */
@@ -132,11 +163,9 @@ export interface ElectrobunServiceOptions extends BaseServiceOptions {
   cdpConnectionRetryCount?: number;
   /** Interval in ms between CDP connection retries once the port is open. @default 100 */
   cdpConnectionRetryInterval?: number;
-  /** Default window/target label for execute/mock calls. */
-  windowLabel?: string;
 }
 
-export interface ElectrobunServiceGlobalOptions extends BaseServiceGlobalOptions {
+export interface ElectrobunServiceGlobalOptions extends Omit<BaseServiceGlobalOptions, 'backendLogLevel'> {
   mode?: 'native' | 'browser';
   devServerUrl?: string;
   env?: Record<string, string>;
@@ -144,9 +173,6 @@ export interface ElectrobunServiceGlobalOptions extends BaseServiceGlobalOptions
   cdpConnectionTimeout?: number;
   cdpConnectionRetryCount?: number;
   cdpConnectionRetryInterval?: number;
-  windowLabel?: string;
-  backendLogLevel?: LogLevel;
-  frontendLogLevel?: LogLevel;
 }
 
 /**
@@ -168,7 +194,7 @@ export interface ElectrobunCapabilities {
 /**
  * Browser extension for Electrobun service
  */
-export interface ElectrobunBrowserExtension extends BrowserBase {
+export interface ElectrobunBrowserExtension<Target extends ServiceApiTarget = 'instance'> extends BrowserBase {
   /**
    * Access the WebdriverIO Electrobun Service API.
    *
@@ -182,7 +208,7 @@ export interface ElectrobunBrowserExtension extends BrowserBase {
    * - {@link ElectrobunServiceAPI.switchWindow `browser.electrobun.switchWindow`} - Switch WebDriver focus to another window
    * - {@link ElectrobunServiceAPI.triggerDeeplink `browser.electrobun.triggerDeeplink`} - Trigger a deeplink for testing protocol handlers
    */
-  electrobun: ElectrobunServiceAPI;
+  electrobun: ElectrobunServiceAPI<Target>;
 }
 
 declare global {

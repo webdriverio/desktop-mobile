@@ -1,18 +1,19 @@
 import { DioxusAdapter } from './dioxus.js';
 import { ElectronAdapter } from './electron.js';
 import type { Framework, FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
+import { buildRegistrationCheckScript } from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { serializeHandler } from './serialize.js';
-import type { MockCallData } from './syncProtocol.js';
-import { parseCallData } from './syncProtocol.js';
+import type { BatchCallDataSlice, BatchCallDataTarget, MockCallData } from './syncProtocol.js';
+import { parseBatchCallData, parseCallData } from './syncProtocol.js';
 import { TauriAdapter } from './tauri.js';
 
 export type { Framework, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
 export type { IpcContext } from './ipcContext.js';
 export type { SerializedHandler } from './serialize.js';
-export type { MockCallData } from './syncProtocol.js';
-export { parseCallData };
+export type { BatchCallDataSlice, BatchCallDataTarget, MockCallData } from './syncProtocol.js';
+export { parseBatchCallData, parseCallData };
 
 export interface InterceptorOptions {
   context?: IpcContext;
@@ -22,10 +23,13 @@ export interface IpcInterceptor {
   readonly framework: Framework;
   serializeHandler(fn: (...a: unknown[]) => unknown): SerializedHandler;
   buildRegistrationScript(mockName: string): string;
+  /** Script that returns whether the page still holds the mock, which a navigation removes. */
+  buildRegistrationCheckScript(mockName: string): string;
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once?: boolean): string;
   buildInnerInvocationScript(mockName: string, method: InnerMockMethod): string;
   buildInnerSetterScript(mockName: string, method: InnerMockSetterMethod, value: unknown): string;
   buildCallDataReadScript(mockName: string): string;
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string;
   buildUnregistrationScript(mockName: string): string;
   buildWithImplementationScript(
     mockName: string,
@@ -33,6 +37,7 @@ export interface IpcInterceptor {
     callbackFn: (...a: unknown[]) => unknown,
   ): string;
   parseCallData(raw: unknown): MockCallData;
+  parseBatchCallData(raw: unknown): Record<string, BatchCallDataSlice>;
   buildContextSeedScript(context: IpcContext): string;
   buildBrowserIpcInjectionScript(): string;
   setContext(partial: IpcContext): IpcContext;
@@ -60,6 +65,10 @@ class IpcInterceptorImpl implements IpcInterceptor {
     return this.adapter.buildRegistrationScript(mockName);
   }
 
+  buildRegistrationCheckScript(mockName: string): string {
+    return buildRegistrationCheckScript(mockName);
+  }
+
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once?: boolean): string {
     return this.adapter.buildSetImplementationScript(mockName, s, once);
   }
@@ -76,6 +85,10 @@ class IpcInterceptorImpl implements IpcInterceptor {
     return this.adapter.buildCallDataReadScript(mockName);
   }
 
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return this.adapter.buildBatchCallDataReadScript(mocks);
+  }
+
   buildUnregistrationScript(mockName: string): string {
     return this.adapter.buildUnregistrationScript(mockName);
   }
@@ -90,6 +103,10 @@ class IpcInterceptorImpl implements IpcInterceptor {
 
   parseCallData(raw: unknown): MockCallData {
     return parseCallData(raw);
+  }
+
+  parseBatchCallData(raw: unknown): Record<string, BatchCallDataSlice> {
+    return parseBatchCallData(raw);
   }
 
   buildContextSeedScript(context: IpcContext): string {
@@ -111,7 +128,11 @@ class IpcInterceptorImpl implements IpcInterceptor {
 }
 
 export function createIpcInterceptor(framework: Framework, options?: InterceptorOptions): IpcInterceptor {
-  const adapter: FrameworkAdapter =
-    framework === 'tauri' ? new TauriAdapter() : framework === 'dioxus' ? new DioxusAdapter() : new ElectronAdapter();
+  let adapter: FrameworkAdapter = new ElectronAdapter();
+  if (framework === 'tauri') {
+    adapter = new TauriAdapter();
+  } else if (framework === 'dioxus') {
+    adapter = new DioxusAdapter();
+  }
   return new IpcInterceptorImpl(adapter, options);
 }

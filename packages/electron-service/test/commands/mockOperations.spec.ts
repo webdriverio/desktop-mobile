@@ -38,30 +38,49 @@ describe.each([
     delete (globalThis as { browser?: unknown }).browser;
   });
 
-  it('should operate on all mock functions when no apiName is specified', async () => {
-    await fn.call({ browser });
+  it.each([undefined, ''])('should operate on every mock when the target is %j', async (target) => {
+    await fn.call({ browser }, target);
     expect(mockedGetName[mockMethod]).toHaveBeenCalled();
     expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalled();
   });
 
-  it('should operate only on mock functions for a specific API', async () => {
+  it('should operate on every method of a target API', async () => {
     await fn.call({ browser }, 'app');
     expect(mockedGetName[mockMethod]).toHaveBeenCalled();
     expect(mockedShowOpenDialog[mockMethod]).not.toHaveBeenCalled();
   });
 
-  it('should match the apiName as a literal prefix', async () => {
-    await fn.call({ browser }, 'dialog.show');
-    await fn.call({ browser }, 'a.p');
+  it('should operate on a single target method', async () => {
+    await fn.call({ browser }, 'dialog.showOpenDialog');
     expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalledOnce();
     expect(mockedGetName[mockMethod]).not.toHaveBeenCalled();
   });
 
-  it('should match a browser-mode channel by prefix', async () => {
+  it('should not match part of a name without a wildcard', async () => {
+    const netLog = store(browser, createMockApiMethod('electron.netLog.startLogging', mockMethod));
+    await fn.call({ browser }, 'net');
+    await fn.call({ browser }, 'dialog.show');
+    expect(netLog[mockMethod]).not.toHaveBeenCalled();
+    expect(mockedShowOpenDialog[mockMethod]).not.toHaveBeenCalled();
+  });
+
+  it('should match any characters in place of a *', async () => {
+    await fn.call({ browser }, 'dialog.show*');
+    await fn.call({ browser }, '*Name');
+    expect(mockedShowOpenDialog[mockMethod]).toHaveBeenCalledOnce();
+    expect(mockedGetName[mockMethod]).toHaveBeenCalledOnce();
+  });
+
+  it('should match the other characters of a wildcard target literally', async () => {
+    await fn.call({ browser }, 'a.p*');
+    expect(mockedGetName[mockMethod]).not.toHaveBeenCalled();
+  });
+
+  it('should match browser-mode channels with a wildcard', async () => {
     const browserModeMock = store(browser, createMockApiMethod('electron.get-user', mockMethod));
     (browserModeMock[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('page closed'));
 
-    await expect(fn.call({ browser }, 'get-')).rejects.toMatchObject({
+    await expect(fn.call({ browser }, 'get-*')).rejects.toMatchObject({
       message: `${mockMethod} failed: electron.get-user: page closed`,
     });
 
@@ -94,7 +113,6 @@ describe.each([
     let fakes: ReturnType<typeof createFakeMultiremote>;
     let mockA: MockApiMethod;
     let mockB: MockApiMethod;
-    let rootMock: MockApiMethod;
 
     beforeEach(() => {
       mockStore.clear();
@@ -102,7 +120,6 @@ describe.each([
       globalThis.browser = fakes.root as unknown as WebdriverIO.Browser;
       mockA = store(fakes.browserA, createMockApiMethod('electron.app.getName', mockMethod));
       mockB = store(fakes.browserB, createMockApiMethod('electron.app.getName', mockMethod));
-      rootMock = store(fakes.root, createMockApiMethod('electron.app.getName', mockMethod));
     });
 
     it("should operate only on the calling instance's mocks", async () => {
@@ -110,13 +127,12 @@ describe.each([
 
       expect(mockA[mockMethod]).toHaveBeenCalledOnce();
       expect(mockB[mockMethod]).not.toHaveBeenCalled();
-      expect(rootMock[mockMethod]).not.toHaveBeenCalled();
     });
 
-    it("should operate on every instance's mocks, and the root's own, on the root", async () => {
+    it("should operate on every instance's mocks on the root", async () => {
       await fn.call({ browser: fakes.root }, 'app');
 
-      for (const mock of [mockA, mockB, rootMock]) {
+      for (const mock of [mockA, mockB]) {
         expect(mock[mockMethod]).toHaveBeenCalledOnce();
       }
     });
@@ -131,18 +147,17 @@ describe.each([
       });
 
       expect(mockB[mockMethod]).toHaveBeenCalledOnce();
-      expect(rootMock[mockMethod]).toHaveBeenCalledOnce();
     });
 
     it('should report every instance that failed', async () => {
       (mockA[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('a failed'));
-      (rootMock[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('root failed'));
+      (mockB[mockMethod] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('b failed'));
 
       await expect(fn.call({ browser: fakes.root })).rejects.toMatchObject({
         message:
           `${name} failed on browserA: ${mockMethod} failed: electron.app.getName: a failed; ` +
-          `the multiremote root: ${mockMethod} failed: electron.app.getName: root failed`,
-        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('root failed') }],
+          `browserB: ${mockMethod} failed: electron.app.getName: b failed`,
+        errors: [{ message: expect.stringContaining('a failed') }, { message: expect.stringContaining('b failed') }],
       });
     });
   });

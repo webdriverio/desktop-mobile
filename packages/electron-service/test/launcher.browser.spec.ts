@@ -31,6 +31,7 @@ vi.mock('@wdio/native-core', async (importOriginal) => ({
 
 import { startManagedDevServer } from '@wdio/native-core';
 import ElectronLaunchService from '../src/launcher.js';
+import { createElectronCapabilities } from '../src/session.js';
 
 const DEV_SERVER = 'http://localhost:5173';
 
@@ -97,6 +98,23 @@ describe('ElectronLaunchService — browser mode', () => {
         args: ['--disable-features=IsolateOrigins', '--no-sandbox'],
         prefs: { 'profile.default_content_setting_values.notifications': 2 },
       });
+    });
+
+    it("should keep the app's appArgs out of system Chrome's args", async () => {
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER, appArgs: ['--global-flag'] });
+      const caps: WebdriverIO.Capabilities[] = [
+        createElectronCapabilities({
+          appBinaryPath: '/path/to/Electron.app/Contents/MacOS/Electron',
+          appArgs: ['--input', 'a.txt'],
+        }),
+        {
+          browserName: 'electron',
+          'goog:chromeOptions': { binary: '/path/to/electron', args: ['--disable-gpu'] },
+          'wdio:electronServiceOptions': { appArgs: ['--input', 'b.txt'] },
+        },
+      ];
+      await launcher.onPrepare({} as never, caps);
+      expect(caps.map((cap) => cap['goog:chromeOptions'])).toEqual([{ args: [] }, { args: ['--disable-gpu'] }]);
     });
 
     it('throws SevereServiceError when devServerUrl is missing', async () => {

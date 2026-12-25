@@ -9,7 +9,7 @@ export function getChromeOptions(options: ElectronServiceOptions, cap: Webdriver
     binary: options.appBinaryPath,
     windowTypes: ['app', 'webview'],
     ...existingOptions,
-    args: [...new Set(combinedArgs)],
+    args: combinedArgs,
   };
 }
 
@@ -45,8 +45,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
    * ```
    */
   const standardCaps = caps as WebdriverIO.Capabilities;
-  if (typeof standardCaps.browserName === 'string' && filter(standardCaps)) {
-    return [caps];
+  if (typeof standardCaps.browserName === 'string') {
+    return filter(standardCaps) ? [caps] : [];
   }
   /**
    * W3C specific capabilities, e.g.:
@@ -59,8 +59,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
    * ```
    */
   const w3cCaps = (caps as Capabilities.W3CCapabilities).alwaysMatch;
-  if (w3cCaps && typeof w3cCaps.browserName === 'string' && filter(w3cCaps)) {
-    return [w3cCaps];
+  if (w3cCaps && typeof w3cCaps.browserName === 'string') {
+    return filter(w3cCaps) ? [w3cCaps] : [];
   }
   /**
    * Multiremote capabilities, e.g.:
@@ -82,8 +82,8 @@ function getCapabilities(caps: Capabilities.RequestedStandaloneCapabilities, fil
   return Object.values(caps as RequestedMultiremoteCapabilities)
     .map(
       (options) =>
-        (options.capabilities as Capabilities.W3CCapabilities)?.alwaysMatch ||
-        (options.capabilities as WebdriverIO.Capabilities),
+        (options?.capabilities as Capabilities.W3CCapabilities)?.alwaysMatch ||
+        (options?.capabilities as WebdriverIO.Capabilities),
     )
     .filter((caps) => filter(caps));
 }

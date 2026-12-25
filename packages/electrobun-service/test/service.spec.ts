@@ -1,6 +1,17 @@
 import { DEFAULT_TEARDOWN_TIMEOUT_MS } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const logSpies = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock('@wdio/native-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wdio/native-utils')>();
+  return { ...actual, createLogger: () => logSpies };
+});
+
 const connectMock = vi.fn().mockResolvedValue(undefined);
 const sendMock = vi.fn();
 const switchTargetMock = vi.fn().mockResolvedValue(undefined);
@@ -96,6 +107,26 @@ describe('ElectrobunWorkerService', () => {
       expect(cdpBridgeCtor).toHaveBeenCalledTimes(1);
       expect(cdpBridgeCtor.mock.calls[0][0]).toMatchObject({ host: 'localhost', port: 9350 });
       expect(connectMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should warn once that captureFrontendLogs has no effect over CDP', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+      await service.before(nativeCap(9351), [], makeBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureFrontendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should not warn about captureFrontendLogs when it is unset', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({}, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+
+      expect(logSpies.warn.mock.calls.some(([msg]) => String(msg).includes('captureFrontendLogs'))).toBe(false);
     });
 
     it('should attach the CDP bridge from ms:edgeOptions.debuggerAddress (WebView2/Edge)', async () => {
@@ -278,7 +309,7 @@ describe('ElectrobunWorkerService', () => {
       const result = await (browser as unknown as Installed).electrobun.execute('1 + 1');
 
       expect(result).toBe('ok');
-      expect(sendMock.mock.calls[0][1].expression).toContain('await (async function () { return (1 + 1\n); })()');
+      expect(sendMock.mock.calls[0][1].expression).toContain('await (async function () { return (1 + 1\n);})()');
     });
 
     it("should turn DOM nodes in the result into the session's element references", async () => {
@@ -624,19 +655,16 @@ describe('ElectrobunWorkerService', () => {
       expect(mock.mockRestore).not.toHaveBeenCalled();
     });
 
-    it('should read the options and prefix from the capability', async () => {
+    it('should read the options from the capability', async () => {
       const browser = makeBrowser();
-      const cap = optionsCap(9333, { resetMocks: true, resetMocksPrefix: 'api' });
+      const cap = optionsCap(9333, { resetMocks: true });
       const service = new ElectrobunWorkerService({}, cap);
       await service.before(cap, [], browser);
-      const { electrobun } = browser as unknown as Installed;
-      const apiMock = await spyOnLifecycle(electrobun, 'api.fetchData');
-      const otherMock = await spyOnLifecycle(electrobun, 'apiAuth.login');
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
 
       await service.beforeTest();
 
-      expect(apiMock.mockReset).toHaveBeenCalledOnce();
-      expect(otherMock.mockReset).not.toHaveBeenCalled();
+      expect(mock.mockReset).toHaveBeenCalledOnce();
     });
 
     it('should do nothing in browser mode', async () => {
@@ -676,18 +704,6 @@ describe('ElectrobunWorkerService', () => {
         const { service, mockA, mockB } = await setUpMultiremote(
           { clearMocks: true },
           { browserB: { clearMocks: false } },
-        );
-
-        await service.beforeTest();
-
-        expect(mockA.mockClear).toHaveBeenCalledOnce();
-        expect(mockB.mockClear).not.toHaveBeenCalled();
-      });
-
-      it("should use an instance's own prefix, or else the service-level one", async () => {
-        const { service, mockA, mockB } = await setUpMultiremote(
-          { clearMocks: true, clearMocksPrefix: 'api' },
-          { browserB: { clearMocksPrefix: 'other' } },
         );
 
         await service.beforeTest();
@@ -832,9 +848,29 @@ describe('ElectrobunWorkerService', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should install the console shim and drain it on teardown', async () => {
+    it('should warn once that captureBackendLogs has no effect on Linux', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureBackendLogs: true }, {});
+
+      await service.before(w3cCap, [], makeW3CBrowser());
+      await service.before(w3cCap, [], makeW3CBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureBackendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should not install the console shim without captureFrontendLogs', async () => {
       const browser = makeW3CBrowser();
       const service = new ElectrobunWorkerService({}, {});
+      await service.before(w3cCap, [], browser);
+
+      const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
+      expect(installed).toBe(false);
+    });
+
+    it('should install the console shim with captureFrontendLogs and drain it on teardown', async () => {
+      const browser = makeW3CBrowser();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
       await service.before(w3cCap, [], browser);
 
       const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
@@ -886,7 +922,7 @@ describe('ElectrobunWorkerService', () => {
             args: ['--automation'],
           },
         };
-        const service = new ElectrobunWorkerService({}, {});
+        const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
         await service.before(cap, [], browser);
         execFileSyncMock.mockClear();
         browser.execute.mockReturnValueOnce(new Promise(() => {}));

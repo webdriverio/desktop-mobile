@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 
 describe('Electron browser-mode E2E', () => {
   it('should intercept ipcRenderer.invoke via browser.electron.mock', async () => {
@@ -114,5 +113,16 @@ describe('Electron browser-mode E2E', () => {
       timeout: 5000,
       timeoutMsg: 'expected the default implementation after withImplementation',
     });
+  });
+
+  it('should report a mocked IPC channel via isMockFunction until it is restored', async () => {
+    const mock = await browser.electron.mock('app:get-version');
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(true);
+    expect(browser.electron.isMockFunction('app:not-mocked')).toBe(false);
+
+    await mock.mockRestore();
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(false);
   });
 });

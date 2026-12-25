@@ -1,5 +1,4 @@
-import { $ } from '@wdio/globals';
-import { browser } from '@wdio/tauri-service';
+import { $, browser } from '@wdio/globals';
 
 describe('Tauri browser-mode E2E', () => {
   it('should intercept a value-returning invoke via browser.tauri.mock', async () => {
@@ -52,5 +51,19 @@ describe('Tauri browser-mode E2E', () => {
       timeout: 5000,
       timeoutMsg: 'expected the default implementation after withImplementation',
     });
+  });
+
+  it('should reject withImplementation with the callback error', async () => {
+    const mock = await browser.tauri.mock('greet');
+    await mock.mockResolvedValue('Hello, default');
+
+    await expect(
+      mock.withImplementation(
+        () => 'Hello, temporary',
+        () => {
+          throw new Error('callback error');
+        },
+      ),
+    ).rejects.toMatchObject({ message: 'callback error' });
   });
 });

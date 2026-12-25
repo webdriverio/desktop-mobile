@@ -1,21 +1,6 @@
 # Deeplink Testing
 
-The service provides the ability to test custom protocol handlers and deeplinks in your Tauri application using the `browser.tauri.triggerDeeplink()` method.
-
-## Overview
-
-### What is Deeplink Testing?
-
-Deeplink testing allows you to verify that your Tauri application correctly handles custom protocol URLs (e.g., `myapp://action?param=value`). This is essential when your app registers as a protocol handler and needs to respond to URLs opened from external sources.
-
-### When Should You Use It?
-
-Use `browser.tauri.triggerDeeplink()` when you need to:
-
-- Test that your app correctly handles custom protocol URLs
-- Verify deeplink parameter parsing and routing logic
-- Test protocol handler registration and activation, on the providers that open the URL through the OS (see [How the Deeplink Reaches Your App](#how-the-deeplink-reaches-your-app))
-- Validate deeplink-driven workflows in your application
+`browser.tauri.triggerDeeplink(url)` sends a custom-scheme URL, such as `myapp://open?file=test.txt`, to your app's deep-link handlers, so you can test how it handles them. How the URL reaches the app depends on the driver provider; see [How the Deeplink Reaches Your App](#how-the-deeplink-reaches-your-app).
 
 ## Prerequisites
 

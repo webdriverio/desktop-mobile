@@ -15,6 +15,15 @@ describe('Dioxus multiremote API', () => {
     expect(b).toBe('B');
   });
 
+  it("should list and switch each instance's windows when called on the root", async () => {
+    const multi = multiRemoteBrowser as unknown as WebdriverIO.MultiRemoteBrowser;
+
+    const lists = await multi.dioxus.listWindows();
+    await multi.dioxus.switchWindow('main');
+
+    expect(lists).toEqual([expect.arrayContaining(['main']), expect.arrayContaining(['main'])]);
+  });
+
   describe('mocking', () => {
     const instance = (name: string) =>
       (multiRemoteBrowser as unknown as WebdriverIO.MultiRemoteBrowser).getInstance(name);
@@ -22,6 +31,13 @@ describe('Dioxus multiremote API', () => {
     afterEach(async () => {
       await instance('browserA').dioxus.restoreAllMocks();
       await instance('browserB').dioxus.restoreAllMocks();
+    });
+
+    it('should throw when a mock is created on the root', async () => {
+      const multi = multiRemoteBrowser as unknown as WebdriverIO.MultiRemoteBrowser;
+
+      await expect(multi.dioxus.mock('get_platform_info')).rejects.toThrow(/multiremote root/);
+      expect(multi.dioxus.isMockFunction('get_platform_info')).toBe(false);
     });
 
     it("should restore one instance's mock without touching the other's", async () => {
