@@ -7,9 +7,13 @@ import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
 const log = createLogger('electron-service', 'mock');
 
-type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[]; sessionId: string };
+type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[] };
 
 const classMocks = new WeakMap<WebdriverIO.Browser, Map<string, ClassMockEntry>>();
+
+export function clearClassMocks(browser: WebdriverIO.Browser): void {
+  classMocks.delete(browser);
+}
 
 // ============================================================================
 // Prototype mock — one instance method on a class
@@ -95,13 +99,7 @@ export async function createClassMock(
   if (existing) {
     const stored = new Set(mockStore.getMocks(browserToUse).map(([, mock]) => mock));
     const live = existing.mocks.filter((mock) => stored.has(mock));
-    if (existing.sessionId !== browserToUse.sessionId) {
-      // A new session means reloadSession() restarted the app without these mocks, so restoring them would delete
-      // its real methods. Workaround for #1246; drop once onReload clears the mock state.
-      for (const mock of live) {
-        mockStore.deleteMock(browserToUse, mock.getMockName());
-      }
-    } else if (live.length === existing.mocks.length) {
+    if (live.length === existing.mocks.length) {
       log.debug(`[${className}] Found existing class mock, resetting`);
       await runBulkMockOp(
         live.map((mock) => [mock.getMockName(), mock] as const),
@@ -243,6 +241,9 @@ export async function createClassMock(
   const mocks = [...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock), constructorMock];
 
   stubInstance.mockRestore = async () => {
+    if (classMocks.get(browserToUse)?.get(className)?.classMock !== classMock) {
+      return;
+    }
     await runBulkMockOp(
       mocks.map((mock) => [mock.getMockName(), mock] as const),
       'mockRestore',
@@ -257,7 +258,7 @@ export async function createClassMock(
     browserClassMocks = new Map();
     classMocks.set(browserToUse, browserClassMocks);
   }
-  browserClassMocks.set(className, { classMock, mocks, sessionId: browserToUse.sessionId });
+  browserClassMocks.set(className, { classMock, mocks });
 
   return classMock;
 }

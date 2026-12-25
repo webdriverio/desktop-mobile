@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { createClassMock } from '../src/classMock.js';
 import { getMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
+import ElectronWorkerService from '../src/service.js';
 
 let mockExecute: Mock;
 
@@ -399,12 +400,18 @@ describe('createClassMock()', () => {
       session.sessionId = 'first';
       const mockTray = await createClassMock('Tray');
       session.sessionId = 'second';
+      const worker = new ElectronWorkerService({}, {});
+      worker.browser = globalThis.browser;
+      await worker.onReload('first', 'second');
+      expect(mockStore.getMocks(globalThis.browser)).toEqual([]);
       for (const key of ['originalApi', '__protoOriginals', '__electronClassMocks']) {
         delete (globalThis as Record<string, unknown>)[key];
       }
       MockTray.prototype.setImage = realSetImage;
       mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
 
+      await mockTray.mockRestore();
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
       const again = await createClassMock('Tray');
 
       expect(again).not.toBe(mockTray);
