@@ -20,19 +20,12 @@ describe('element helpers (embedded)', () => {
   it('should install the helpers in a reloaded page before any element command', async () => {
     await browser.execute('window.__beforeReload = true');
     await browser.refresh();
-    // The driver's refresh returns before the new page loads, and a script that runs as the old page goes loses its
-    // result and waits out the script timeout. A short one lets waitUntil retry it.
-    const { script } = await browser.getTimeouts();
-    await browser.setTimeout({ script: 1000 });
-    try {
-      await browser.waitUntil(
-        async () =>
-          (await browser.execute('return !window.__beforeReload && document.readyState === "complete"')) === true,
-        { timeoutMsg: 'The reloaded page never finished loading' },
-      );
-    } finally {
-      await browser.setTimeout({ script });
-    }
+    // The driver's refresh returns before the new page loads, so a script can fail as the old page goes
+    await browser.waitUntil(
+      async () =>
+        (await browser.execute('return !window.__beforeReload && document.readyState === "complete"')) === true,
+      { timeoutMsg: 'The reloaded page never finished loading' },
+    );
     expect(await browser.execute('return typeof window.__wdio_element_events')).toBe('object');
   });
 });
