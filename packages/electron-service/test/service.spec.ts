@@ -169,6 +169,17 @@ describe('Electron Worker Service', () => {
       expect(serviceApi.emitEvent).toEqual(expect.any(Function));
     });
 
+    it('should look for the debugger endpoint inside W3C alwaysMatch capabilities', async () => {
+      const alwaysMatch = { 'goog:chromeOptions': { args: ['--inspect=localhost:50000'] } };
+      const capabilities = { alwaysMatch, firstMatch: [] } as WebdriverIO.Capabilities;
+      instance = new ElectronWorkerService({}, capabilities);
+
+      await instance.before(capabilities, [], browser);
+
+      const { getDebuggerEndpoint } = await import('../src/bridge.js');
+      expect(getDebuggerEndpoint).toHaveBeenLastCalledWith(alwaysMatch);
+    });
+
     it('should route emitEvent through electron.execute in native mode', async () => {
       instance = new ElectronWorkerService({}, {});
       await instance.before({}, [], browser);
