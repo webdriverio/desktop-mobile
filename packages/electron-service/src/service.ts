@@ -427,6 +427,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           const hasElectronApiForMrInstance = isElectronApiAvailable(mrInstance, mrCdpBridge);
 
           if (hasElectronApiForMrInstance) {
+            stage = `installCommandOverrides:${instance}`;
+            this.installCommandOverrides(mrInstance);
             stage = `copyOriginalApi:${instance}`;
             await copyOriginalApi(mrInstance);
           }
@@ -536,16 +538,11 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         await instance.execute(injectionScript);
         (instance as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
         instance.electron = this.getElectronBrowserModeAPI(instance);
+        this.installCommandOverrides(instance);
       }
 
-      // WDIO's multiremote overwriteCommand wrapper forwards the call to origOverwriteCommand
-      // with all per-instance browsers as the `instances` argument. The underlying implementation
-      // then registers the override on every instance's __elementOverrides__ directly, so both
-      // mrBrowser.$('btn').click() and mrBrowser.getInstance('a').$('btn').click() go through
-      // the override. Calling it on each instance separately would double-wrap element commands.
       browser.electron = this.getElectronBrowserModeAPI<'root'>(browser);
       this.patchBrowserUrl(browser, injectionScript);
-      this.installCommandOverrides(browser as unknown as WebdriverIO.Browser);
     } else {
       const devServerUrl = this.globalOptions.devServerUrl;
       if (!devServerUrl) {
@@ -708,7 +705,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   /**
-   * Install command overrides to trigger mock updates after DOM interactions
+   * Install command overrides to trigger mock updates after DOM interactions. In multiremote each instance needs its
+   * own, as mocks belong to an instance; clicks through the root run on the instances' elements, so it reaches them too.
    */
   private installCommandOverrides(targetBrowser?: WebdriverIO.Browser) {
     const commandsToOverride = ['click', 'doubleClick', 'setValue', 'clearValue'];
@@ -723,14 +721,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   private overrideElementCommand(commandName: ElementCommands, targetBrowser?: WebdriverIO.Browser) {
     const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser;
     try {
-      // In multiremote, the override is registered on the root but fires per
-      // instance — element.browser is the per-instance owning session. Route
-      // through that browser's scheduler so per-instance mock keys match;
-      // otherwise the root scheduler filters everything out.
-      installMockSyncOverride(browser, commandName, (element) => {
-        const ownerBrowser = (element as { browser?: WebdriverIO.Browser }).browser ?? browser;
-        return getMockUpdateScheduler(ownerBrowser).schedule();
-      });
+      installMockSyncOverride(browser, commandName, () => getMockUpdateScheduler(browser).schedule());
     } catch (error) {
       log.warn(`Failed to override element command '${commandName}':`, error);
     }

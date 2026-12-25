@@ -127,6 +127,22 @@ function syncedMock(accessor: MockReadAccessor) {
   return fake;
 }
 
+// Clicks an element of the first browser, then returns how many times each browser's mock was synced
+async function countSyncsAfterClick(...owners: WebdriverIO.Browser[]): Promise<number[]> {
+  const updates = owners.map(() => vi.fn().mockResolvedValue(undefined));
+  vi.mocked(mockStore.getMocks).mockImplementation((owner) => [
+    [
+      'electron.app.getName',
+      { update: updates[owners.indexOf(owner as WebdriverIO.Browser)] } as unknown as ElectronFunctionMock,
+    ],
+  ]);
+  const clickOverride = vi.mocked(owners[0].overwriteCommand).mock.calls.find(([name]) => name === 'click')?.[1] as (
+    original: () => Promise<unknown>,
+  ) => Promise<unknown>;
+  await clickOverride.call({}, vi.fn().mockResolvedValue(undefined));
+  return updates.map((update) => update.mock.calls.length);
+}
+
 describe('Electron Worker Service', () => {
   let browser: WebdriverIO.Browser;
 
@@ -1788,22 +1804,21 @@ describe('Electron Worker Service', () => {
         expect((firefoxBrowser.execute as ReturnType<typeof vi.fn>).mock.calls.length).toBe(firefoxExecuteBefore);
       });
 
-      it('should install command overrides only on the root browser, not on individual Electron instances', async () => {
+      it("should sync only the clicked instance's mocks", async () => {
         instance = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
-
-        const electronBrowser = {
-          url: vi.fn().mockResolvedValue(undefined),
-          execute: vi.fn().mockResolvedValue(undefined),
-          overwriteCommand: vi.fn(),
-          requestedCapabilities: {
-            alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} },
-          },
-          electron: {},
-        } as unknown as WebdriverIO.Browser;
-
+        const createInstance = () =>
+          ({
+            url: vi.fn().mockResolvedValue(undefined),
+            execute: vi.fn().mockResolvedValue(undefined),
+            overwriteCommand: vi.fn(),
+            requestedCapabilities: { alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} } },
+            electron: {},
+          }) as unknown as WebdriverIO.Browser;
+        const browserA = createInstance();
+        const browserB = createInstance();
         const rootBrowser = {
-          instances: ['app1'],
-          getInstance: (name: string) => (name === 'app1' ? electronBrowser : undefined),
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
           execute: vi.fn().mockResolvedValue(undefined),
           url: vi.fn().mockResolvedValue(undefined),
           overwriteCommand: vi.fn(),
@@ -1813,12 +1828,7 @@ describe('Electron Worker Service', () => {
 
         await instance.before({}, [], rootBrowser);
 
-        // Root browser gets overwriteCommand calls (for click, doubleClick, setValue, clearValue)
-        expect((rootBrowser.overwriteCommand as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
-        // Per-instance browser gets no direct overwriteCommand call: WDIO's multiremote
-        // overwriteCommand wrapper propagates to all instances' __elementOverrides__ internally,
-        // so a separate call on each instance would double-wrap element commands.
-        expect((electronBrowser.overwriteCommand as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+        expect(await countSyncsAfterClick(browserA, browserB)).toEqual([1, 0]);
       });
     });
 
