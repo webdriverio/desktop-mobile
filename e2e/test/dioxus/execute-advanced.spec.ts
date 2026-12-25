@@ -35,4 +35,16 @@ describe('Dioxus execute — advanced', () => {
       }, 'test-error'),
     ).rejects.toThrow('test-error');
   });
+
+  it('should run later commands after a script that never settles times out', async () => {
+    const { script } = await browser.getTimeouts();
+    await browser.setTimeout({ script: 1000 });
+    try {
+      await expect(browser.dioxus.execute(() => new Promise(() => {}))).rejects.toThrow(/timed out/);
+
+      expect(await browser.dioxus.execute('return 42')).toBe(42);
+    } finally {
+      await browser.setTimeout({ script });
+    }
+  });
 });

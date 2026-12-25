@@ -70,14 +70,18 @@ pub fn push(
   });
 }
 
-/// Pop the next pending request. Returns `None` when the queue is empty.
+/// Pop the next pending request, dropping any whose caller has stopped waiting.
+/// Returns `None` when the queue is empty.
 /// Called by the `__embedded_poll` command handler on every JS poll tick.
 pub fn poll_next() -> Option<(String, String, Vec<Value>)> {
   let ch = CHANNEL.get()?;
+  let mut pending = ch.pending.lock().expect("embedded pending poisoned");
+  pending.retain(|_, tx| !tx.is_closed());
+
   let mut queue = ch.queue.lock().expect("embedded queue poisoned");
-  let req = queue.pop_front()?;
+  let req = std::iter::from_fn(|| queue.pop_front()).find(|req| !req.result_tx.is_closed())?;
   // Move the sender to the pending map so resolve() can find it later.
-  ch.pending.lock().expect("embedded pending poisoned").insert(req.id.clone(), req.result_tx);
+  pending.insert(req.id.clone(), req.result_tx);
   Some((req.id, req.script, req.args))
 }
 
@@ -157,5 +161,38 @@ mod tests {
     let result = rx.await.unwrap();
     assert!(result.is_err());
     assert_eq!(result.unwrap_err(), "boom");
+  }
+
+  #[tokio::test]
+  async fn should_skip_a_request_whose_caller_gave_up() {
+    let _guard = TEST_LOCK.lock().await;
+    setup();
+    while poll_next().is_some() {} // drain any leftovers from earlier tests
+
+    let (tx, rx) = oneshot::channel();
+    push("req-abandoned".into(), "click()".into(), vec![], tx);
+    drop(rx);
+    let (tx, _rx) = oneshot::channel();
+    push("req-live".into(), "return 1".into(), vec![], tx);
+
+    let (id, ..) = poll_next().unwrap();
+    assert_eq!(id, "req-live");
+  }
+
+  #[tokio::test]
+  async fn should_forget_a_running_request_once_its_caller_gives_up() {
+    let _guard = TEST_LOCK.lock().await;
+    setup();
+    while poll_next().is_some() {} // drain any leftovers from earlier tests
+
+    let (tx, rx) = oneshot::channel();
+    push("req-hung".into(), "return new Promise(() => {})".into(), vec![], tx);
+    poll_next().unwrap();
+    let is_pending = || CHANNEL.get().unwrap().pending.lock().unwrap().contains_key("req-hung");
+    assert!(is_pending());
+
+    drop(rx);
+    assert!(poll_next().is_none());
+    assert!(!is_pending());
   }
 }

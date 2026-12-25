@@ -162,4 +162,65 @@ describe('@wdio/dioxus-bridge guest-js', () => {
       expect(console.log).toBe(wrapperAfterFirst);
     });
   });
+
+  describe('embedded driver loop', () => {
+    let queue: { id: string; script: string; args: unknown[] }[];
+    let results: { id: string; result: unknown; error: string | null }[];
+    let stopLoop: (() => void) | undefined;
+
+    beforeEach(() => {
+      queue = [];
+      results = [];
+      stopLoop = undefined;
+      globalThis.fetch = vi.fn(async (_url: string, init: { body: string }) => {
+        const { command, args } = JSON.parse(init.body);
+        if (command === '__embedded_result') {
+          results.push(args);
+        }
+        if (command === '__embedded_poll' && stopLoop) {
+          stopLoop();
+          return new Promise(() => {});
+        }
+        const value = command === '__embedded_poll' ? (queue.shift() ?? null) : null;
+        return { json: async () => ({ ok: true, value }) };
+      }) as unknown as typeof fetch;
+      window.__WDIO_EMBEDDED_PORT = 4444;
+      window.__WDIO_EMBEDDED_RUNNING__ = undefined;
+    });
+
+    afterEach(async () => {
+      // A loop left running would take the next test's scripts
+      await new Promise<void>((resolve) => {
+        stopLoop = resolve;
+      });
+      window.__WDIO_EMBEDDED_PORT = undefined;
+      window.__WDIO_EMBEDDED_RUNNING__ = undefined;
+    });
+
+    it('should send back the result or error of each script', async () => {
+      queue.push(
+        { id: 'sum', script: 'return __arg0 + __arg1', args: [1, 2] },
+        { id: 'throws', script: "throw new TypeError('boom')", args: [] },
+      );
+
+      await import('../index.js');
+
+      await vi.waitFor(() => expect(results).toHaveLength(2));
+      expect(results).toEqual([
+        { id: 'sum', result: 3, error: null },
+        { id: 'throws', result: null, error: 'TypeError: boom' },
+      ]);
+    });
+
+    it('should run later scripts while an earlier one never settles', async () => {
+      queue.push(
+        { id: 'hung', script: 'return new Promise(() => {})', args: [] },
+        { id: 'next', script: 'return 42', args: [] },
+      );
+
+      await import('../index.js');
+
+      await vi.waitFor(() => expect(results).toEqual([{ id: 'next', result: 42, error: null }]));
+    });
+  });
 });
