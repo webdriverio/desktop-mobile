@@ -1,7 +1,7 @@
 // Runs in the page on a browser.tauri.execute() result, so it follows JSON, as on the embedded provider and the
 // plugin's IPC, apart from DOM nodes and the lists that hold them, which are left for the driver to turn into
 // references. The rules are script-result-refs.js's, which the embedded drivers use, and
-// test/scripts/script-result-refs.spec.ts checks this gives the same results.
+// test/script-result-refs.spec.ts checks this gives the same results.
 export const RESULT_AS_JSON_JS = `function __wdio_asJson(value) {
   var nodes = [];
   var mark = '__wdio_node_' + Math.random().toString(36).slice(2);
