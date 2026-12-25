@@ -75,7 +75,7 @@ function wdioFocusLoss(event) {
   const record = window.__wdio_pending_change;
   for (let node = record?.el; node; node = wdioShadowHost(Node.prototype.getRootNode.call(node))) {
     if (node === event.target) {
-      if (node === record.el || event.composed) {
+      if ((node === record.el || event.composed) && record.root.activeElement !== record.el) {
         wdioFirePendingChange(record.el);
       }
       return;
@@ -218,6 +218,7 @@ function wdioTabKey(event) {
       }
     };
     candidate.addEventListener('focus', onFocus, true);
+    wdioFirePendingChange();
     wdioNativeFocus(candidate).call(candidate);
     candidate.removeEventListener('focus', onFocus, true);
     // WebKitGTK can skip `focus` while its window isn't focused, so select here instead.
@@ -230,6 +231,7 @@ function wdioTabKey(event) {
     start.removeEventListener(type, onFocusLoss, true);
   }
   if (!next) {
+    wdioFirePendingChange();
     wdioDeepActiveElement().blur();
   }
 }
@@ -497,6 +499,9 @@ function wdioFocusForClick(el) {
       continue;
     }
     wdioCaretToEnd(node);
+    if (!wdioDisabled(node) && !wdioOwnMethod(node, 'focus')) {
+      wdioFirePendingChange();
+    }
     node.focus({ preventScroll: true });
     // Stop once focus has moved, even back to where it was, or a component's own focus() kept it inside
     // the component.
@@ -514,6 +519,7 @@ function wdioFocusForClick(el) {
   if (!node || node === document.body) {
     const active = wdioDeepActiveElement();
     if (active !== document.body) {
+      wdioFirePendingChange();
       active.blur();
     }
   }
@@ -580,9 +586,13 @@ function wdioClearElement(el) {
   if (field && el.value === '' && !emptyNumber) {
     return 'empty';
   }
+  if (wdioDeepActiveElement() !== el) {
+    wdioFirePendingChange();
+  }
   el.focus();
   const active = wdioDeepActiveElement();
   if (active !== el) {
+    wdioFirePendingChange();
     active.blur();
   }
   wdioTakePendingChange(el);
@@ -597,6 +607,7 @@ function wdioClearElement(el) {
     el.innerHTML = '';
   }
   if (!emptyNumber) {
+    wdioFirePendingChange();
     wdioDeepActiveElement().blur();
   }
   return 'cleared';
