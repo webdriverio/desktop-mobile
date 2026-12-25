@@ -76,7 +76,7 @@ describe('Session Management', () => {
   });
 
   describe('init()', () => {
-    it('forwards standalone reloads to the worker', async () => {
+    it('should forward standalone reloads to the worker', async () => {
       await init({ browserName: 'electron' });
       await remoteMock.mock.calls[0][0].onReload[0]('old', 'new');
       expect(onReloadMock).toHaveBeenCalledWith('old', 'new');

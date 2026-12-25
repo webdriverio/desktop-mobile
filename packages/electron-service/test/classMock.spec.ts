@@ -395,7 +395,7 @@ describe('createClassMock()', () => {
       expect(await createClassMock('Tray', instance)).toBe(instanceTray);
     });
 
-    it('only drops mocks for the reloaded multiremote instance', async () => {
+    it('should only drop mocks for the reloaded multiremote instance', async () => {
       const first = { sessionId: 'new' } as WebdriverIO.Browser;
       const second = { sessionId: 'other' } as WebdriverIO.Browser;
       const mock = await createClassMock('Tray');
