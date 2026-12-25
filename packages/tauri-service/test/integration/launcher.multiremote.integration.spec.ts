@@ -1,5 +1,6 @@
 import type { spawn } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ vi.mock('../../src/crabnebulaBackend.js', () => ({
 // Mock driver discovery
 vi.mock('../../src/driverManager.js', () => ({
   ensureTauriDriver: vi.fn(),
+  findTestRunnerBackend: vi.fn().mockReturnValue('/mock/test-runner-backend'),
   ensureWebKitWebDriver: vi.fn().mockResolvedValue({
     ok: true,
     value: { path: '/usr/bin/WebKitWebDriver' },
@@ -596,6 +598,35 @@ describe('Multiremote Mode - Integration', () => {
         expect(portA).not.toBe(portB);
         expect(portA).toBeGreaterThan(0);
         expect(portB).toBeGreaterThan(0);
+      },
+    );
+
+    it.skipIf(process.platform !== 'darwin').each([false, true])(
+      'should start backends on the ports it reserved when the preferred one is taken (multiremote: %s)',
+      async (multiremote) => {
+        vi.mocked(ensureTauriDriver).mockResolvedValue({ ok: true, value: { path: mockSuccessPath, method: 'found' } });
+        const server = net.createServer();
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const takenPort = (server.address() as net.AddressInfo).port;
+        const caps = () => ({ browserName: 'tauri', 'tauri:options': { application: '/app' } }) as TauriCapabilities;
+
+        try {
+          launcher = new TauriLaunchService(
+            { driverProvider: 'crabnebula', crabnebulaBackendPort: takenPort },
+            { browserName: 'tauri', 'tauri:options': { application: '/app' } },
+            { maxInstances: 1 },
+          );
+          await (launcher as any).onPrepare(
+            { maxInstances: 1 },
+            multiremote ? { browserA: { capabilities: caps() } } : [caps()],
+          );
+        } finally {
+          server.close();
+        }
+
+        const { port } = vi.mocked(startTestRunnerBackend).mock.calls[0][0];
+        expect(port).not.toBe(takenPort);
+        expect(waitTestRunnerBackendReady).toHaveBeenCalledWith('127.0.0.1', port, 30000);
       },
     );
 

@@ -526,7 +526,7 @@ crabnebulaManageBackend: true;
 
 ### `crabnebulaBackendPort` (number, optional)
 
-Port for the test-runner-backend to listen on (macOS only).
+Preferred port for the test-runner-backend to listen on (macOS only). If it's taken, the service uses another free port.
 
 **Example:**
 

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -10,6 +10,7 @@ import {
 import * as driverManager from '../src/driverManager.js';
 
 vi.mock('node:child_process', () => ({
+  execFileSync: vi.fn(),
   spawn: vi.fn(),
 }));
 
@@ -270,6 +271,37 @@ describe('CrabNebula Backend', () => {
       }, 10);
 
       await expect(promise).rejects.toThrow('Failed to start test-runner-backend');
+    });
+  });
+
+  describe('killing an orphaned backend', () => {
+    async function startWithPortHeldBy(psOutput: string) {
+      vi.mocked(driverManager.findTestRunnerBackend).mockReturnValue('/mock/backend');
+      process.env.CN_API_KEY = 'test-api-key-long-enough';
+      vi.mocked(execFileSync).mockImplementation((file) => (file === 'lsof' ? '4242\n' : psOutput));
+      vi.mocked(spawn).mockReturnValue(mockProc as ChildProcess);
+      const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+      setImmediate(() => mockProc.emit('spawn'));
+      await startTestRunnerBackend({ port: 3000 });
+      return kill;
+    }
+
+    it('should kill a backend whose run has ended', async () => {
+      const kill = await startWithPortHeldBy('    1 node /app/node_modules/.bin/test-runner-backend --port 3000\n');
+      expect(kill).toHaveBeenCalledWith(4242, 'SIGKILL');
+    });
+
+    it.each([
+      ['another program', '    1 node /app/node_modules/.bin/vite --port 3000\n'],
+      ["another run's backend", ' 9000 node /app/node_modules/.bin/test-runner-backend --port 3000\n'],
+    ])('should leave %s running', async (_, psOutput) => {
+      const kill = await startWithPortHeldBy(psOutput);
+      expect(kill).not.toHaveBeenCalled();
+    });
+
+    it('should look only for processes listening on the port, not clients connected to it', async () => {
+      await startWithPortHeldBy('');
+      expect(execFileSync).toHaveBeenCalledWith('lsof', expect.arrayContaining(['-sTCP:LISTEN']), expect.anything());
     });
   });
 

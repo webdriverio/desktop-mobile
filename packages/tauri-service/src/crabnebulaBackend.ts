@@ -21,6 +21,30 @@ export interface StartBackendOptions {
   instanceId?: string;
 }
 
+/** Kill a backend that an earlier, forcibly ended run left listening on the port, and nothing else. */
+function killOrphanedBackend(port: number): void {
+  try {
+    const pids = execFileSync('lsof', ['-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .split('\n')
+      .map((line) => Number.parseInt(line, 10))
+      .filter((pid) => pid > 0);
+    for (const pid of pids) {
+      const parentAndCommand = execFileSync('ps', ['-ww', '-o', 'ppid=,command=', '-p', String(pid)])
+        .toString()
+        .trim();
+      if (/^1\s.*test-runner-backend/.test(parentAndCommand)) {
+        process.kill(pid, 'SIGKILL');
+        log.info(`Killed orphaned test-runner-backend on port ${port}: ${pid}`);
+      } else {
+        log.warn(`Port ${port} is also in use by another process, left running: ${pid}`);
+      }
+    }
+  } catch {
+    // Nothing is listening on the port, or the process has already gone
+  }
+}
+
 /**
  * Start the CrabNebula test-runner-backend process
  * Required for macOS testing with CrabNebula driver
@@ -65,40 +89,10 @@ export async function startTestRunnerBackend(options: StartBackendOptions): Prom
 
   log.info(`Starting test-runner-backend on port ${port}`);
 
-  // Kill any orphaned process still holding the port (e.g. from a previous WDIO run killed by SIGKILL)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid port: ${port}`);
   }
-  try {
-    if (process.platform === 'win32') {
-      execFileSync(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          `Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }`,
-        ],
-        { stdio: 'ignore' },
-      );
-    } else {
-      const pidsOutput = execFileSync('lsof', ['-ti', `:${port}`], { stdio: ['ignore', 'pipe', 'ignore'] })
-        .toString()
-        .trim();
-      if (pidsOutput) {
-        const pids = pidsOutput
-          .split('\n')
-          .map((s) => parseInt(s.trim(), 10))
-          .filter((n) => Number.isInteger(n) && n > 0);
-        for (const pid of pids) {
-          process.kill(pid, 'SIGKILL');
-        }
-        log.info(`Killed orphaned process(es) on port ${port}: ${pids.join(', ')}`);
-      }
-    }
-  } catch {
-    // No process on port, or kill failed — port is already free
-  }
+  killOrphanedBackend(port);
 
   return new Promise((resolve, reject) => {
     // Use --port flag with fallback to PORT env var
