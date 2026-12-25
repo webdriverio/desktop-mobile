@@ -191,39 +191,25 @@ export interface TauriServiceAPI<Target extends ServiceApiTarget = 'instance'> {
   mock: (command: string) => Promise<TauriMock>;
 
   /**
-   * Clear all Tauri API mocks.
+   * Clear the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to clear.
-   *                        If provided, only mocks with command names starting with this prefix will be cleared.
-   *                        If omitted, all mocks will be cleared.
-   * @example
-   * ```js
-   * // Clear all mocks
-   * await browser.tauri.clearAllMocks();
-   *
-   * // Clear only clipboard-related mocks
-   * await browser.tauri.clearAllMocks('clipboard');
-   * ```
+   * @param target clear only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  clearAllMocks: (commandPrefix?: string) => Promise<void>;
+  clearAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Reset all Tauri API mocks.
+   * Reset the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to reset.
-   *                        If provided, only mocks with command names starting with this prefix will be reset.
-   *                        If omitted, all mocks will be reset.
+   * @param target reset only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  resetAllMocks: (commandPrefix?: string) => Promise<void>;
+  resetAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Restore all Tauri API mocks.
+   * Restore the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to restore.
-   *                        If provided, only mocks with command names starting with this prefix will be restored.
-   *                        If omitted, all mocks will be restored.
+   * @param target restore only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  restoreAllMocks: (commandPrefix?: string) => Promise<void>;
+  restoreAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Trigger a deeplink to the Tauri application for testing protocol handlers.

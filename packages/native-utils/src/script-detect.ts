@@ -189,6 +189,11 @@ function asDeclaration(s: string): string {
   return s[nameAt] === '(' ? `${s.slice(0, nameAt)} anonymous${s.slice(nameAt)}` : s;
 }
 
+/** Whether a script starts with `function` or `async function` after leading whitespace and comments. */
+export function startsWithFunctionKeyword(script: string): boolean {
+  return FUNCTION_KEYWORD.test(skipLeadingWhitespaceAndComments(script));
+}
+
 /** Whether a script is a function's source, which execute calls, rather than code to run as is. */
 export function isFunctionSource(script: string, options?: ScriptDetectOptions): boolean {
   const s = skipLeadingWhitespaceAndComments(script).trim();

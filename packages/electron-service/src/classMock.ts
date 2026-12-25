@@ -1,11 +1,15 @@
 import { type Mock, fn as vitestFn } from '@wdio/native-spy';
 import type { ElectronClassMock, ElectronFunctionMock, ExecuteOpts } from '@wdio/native-types';
 import { createLogger, runBulkMockOp } from '@wdio/native-utils';
-import { buildMockMethods, type MockApplyData, type MockReadAccessor } from './mockFactory.js';
+import { buildMockMethods, type MockApplyData, type MockReadAccessor, setMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { applyAppCalls, updateNativeMock } from './nativeMockSync.js';
 
 const log = createLogger('electron-service', 'mock');
+
+type ClassMockEntry = { classMock: ElectronClassMock; mocks: ElectronFunctionMock[]; sessionId: string };
+
+const classMocks = new WeakMap<WebdriverIO.Browser, Map<string, ClassMockEntry>>();
 
 // ============================================================================
 // Prototype mock — one instance method on a class
@@ -61,11 +65,10 @@ async function createPrototypeMock(
 
   const applyCalls = (data: MockApplyData) => applyAppCalls(outerMock, outerWithImplementation, data);
 
-  mock.__accessor = accessor;
-  mock.__applyCalls = applyCalls;
+  setMockSyncHooks(mock, { accessor, applyCalls });
 
   mock.update = async () => {
-    await updateNativeMock(browserToUse, accessor, applyCalls);
+    await updateNativeMock(browserToUse, outerMock.getMockName(), accessor, applyCalls);
     return mock;
   };
 
@@ -80,6 +83,7 @@ async function createPrototypeMock(
  * Creates a mock for an Electron class (e.g. Tray, BrowserWindow).
  * Returns a stub with a `__constructor` mock for tracking instantiation and
  * an `ElectronFunctionMock` for each instance method found on the prototype chain.
+ * Mocking a class that's already mocked resets the existing mock and returns it.
  */
 export async function createClassMock(
   className: string,
@@ -87,6 +91,33 @@ export async function createClassMock(
 ): Promise<ElectronClassMock> {
   const browserToUse = browserContext || browser;
 
+  const existing = classMocks.get(browserToUse)?.get(className);
+  if (existing) {
+    const stored = new Set(mockStore.getMocks(browserToUse).map(([, mock]) => mock));
+    const live = existing.mocks.filter((mock) => stored.has(mock));
+    if (existing.sessionId !== browserToUse.sessionId) {
+      // A new session means reloadSession() restarted the app without these mocks, so restoring them would delete
+      // its real methods. Workaround for #1246; drop once onReload clears the mock state.
+      for (const mock of live) {
+        mockStore.deleteMock(browserToUse, mock.getMockName());
+      }
+    } else if (live.length === existing.mocks.length) {
+      log.debug(`[${className}] Found existing class mock, resetting`);
+      await runBulkMockOp(
+        live.map((mock) => [mock.getMockName(), mock] as const),
+        'mockReset',
+      );
+      return existing.classMock;
+    } else {
+      // Restore what's left of a partly restored mock, or the new mock would record its spies as the originals.
+      await runBulkMockOp(
+        live.map((mock) => [mock.getMockName(), mock] as const),
+        'mockRestore',
+      );
+    }
+  }
+
+  log.debug(`[${className}] Creating class mock`);
   const methodNames = await browserToUse.electron.execute<string[] | null, [string, ExecuteOpts]>(
     (electron, className) => {
       const ElectronClass = electron[className as keyof typeof electron] as
@@ -199,22 +230,19 @@ export async function createClassMock(
     browserToUse,
   });
 
-  constructorMock.__accessor = constructorAccessor;
-  constructorMock.__applyCalls = applyConstructorCalls;
+  setMockSyncHooks(constructorMock, { accessor: constructorAccessor, applyCalls: applyConstructorCalls });
 
   constructorMock.update = async () => {
-    await updateNativeMock(browserToUse, constructorAccessor, applyConstructorCalls);
+    await updateNativeMock(browserToUse, constructorMock.getMockName(), constructorAccessor, applyConstructorCalls);
     return constructorMock;
   };
 
   stubInstance.__constructor = constructorMock;
   mockStore.setMock(browserToUse, constructorMock);
 
+  const mocks = [...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock), constructorMock];
+
   stubInstance.mockRestore = async () => {
-    const mocks = [
-      ...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock),
-      constructorMock,
-    ];
     await runBulkMockOp(
       mocks.map((mock) => [mock.getMockName(), mock] as const),
       'mockRestore',
@@ -223,5 +251,13 @@ export async function createClassMock(
 
   (stubInstance as ElectronClassMock).getMockName = () => `electron.${className}`;
 
-  return stubInstance as ElectronClassMock;
+  const classMock = stubInstance as ElectronClassMock;
+  let browserClassMocks = classMocks.get(browserToUse);
+  if (!browserClassMocks) {
+    browserClassMocks = new Map();
+    classMocks.set(browserToUse, browserClassMocks);
+  }
+  browserClassMocks.set(className, { classMock, mocks, sessionId: browserToUse.sessionId });
+
+  return classMock;
 }

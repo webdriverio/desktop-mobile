@@ -2,7 +2,7 @@
 // Page-side helpers for the embedded drivers' element commands: the focus moves and form events
 // a user's input causes in a browser. A published crate can only include its own files, so
 // tauri-plugin-wdio-webdriver and wdio-dioxus-embedded-driver each keep an identical copy.
-// test/scripts/element-events.spec.ts tests it and checks the copies match.
+// test/element-events.spec.ts tests it and checks the copies match.
 // Tauri runs this file once in each page and frame, and Dioxus once in the top page. Both give their
 // scripts the names it declares with `function` or `const` at the start of a line.
 

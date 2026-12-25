@@ -6,7 +6,6 @@ import type {
   ElectronFunctionMock,
   ElectronInterface,
   ElectronMock,
-  ElectronMockReadAccessor,
   ElectronServiceAPI,
   ElectronServiceGlobalOptions,
   ElectronType,
@@ -28,7 +27,7 @@ import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
 import { isMockFunction } from './commands/isMockFunction.js';
-import { mock } from './commands/mock.js';
+import { mock, multiremoteRootError } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
 import { resetAllMocks } from './commands/resetAllMocks.js';
 import { restoreAllMocks } from './commands/restoreAllMocks.js';
@@ -37,7 +36,7 @@ import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
 import { createElectronBrowserModeMock } from './mock.js';
-import type { MockAccessor, MockApplyData } from './mockFactory.js';
+import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { readNativeMocks } from './nativeMockSync.js';
 import { ServiceConfig } from './serviceConfig.js';
@@ -119,30 +118,24 @@ class MockUpdateScheduler {
       return;
     }
 
-    // Split mocks by accessor kind so we can route each subset through the
-    // right transport in exactly one round-trip: native mocks ride
-    // browser.electron.execute() over CDP, browser-mode mocks ride a plain
-    // browser.execute() against window.__wdio_mocks__. Mocks without an
-    // accessor (legacy test doubles) fall back to per-mock update().
+    // One round trip per lane: native mocks are read over CDP, browser-mode mocks from the page.
+    // A mock without sync hooks falls back to its own update().
     const native: Array<[string, ElectronMock]> = [];
     const browserMode: Array<[string, ElectronMock]> = [];
     const legacy: Array<[string, ElectronMock]> = [];
     for (const entry of mocks) {
-      const [, m] = entry;
-      const acc = (m as { __accessor?: ElectronMockReadAccessor }).__accessor;
-      if (acc?.kind === 'browser') {
+      const kind = getMockSyncHooks(entry[1])?.accessor.kind;
+      if (kind === 'browser') {
         browserMode.push(entry);
-      } else if (acc && typeof (m as { __applyCalls?: unknown }).__applyCalls === 'function') {
+      } else if (kind) {
         native.push(entry);
       } else {
         legacy.push(entry);
       }
     }
 
-    // Each lane is retried once (after 50 ms) before failing hard (see tryUpdate). Silently
-    // swallowing a mock-update failure leaves mock.calls empty downstream, which is harder to
-    // diagnose than an AggregateError surfaced at the call site. Empty native/browser lanes are
-    // omitted — their batch helpers early-return, so including them only adds no-op scaffold.
+    // A failed lane is retried once (see tryUpdate) and then throws, as calls left silently empty are harder to
+    // diagnose.
     const lanes: Array<{ label: string; run: () => Promise<void> }> = [
       ...(native.length > 0 ? [{ label: 'native', run: () => batchUpdateNativeMocks(this.#browser, native) }] : []),
       ...(browserMode.length > 0
@@ -151,23 +144,36 @@ class MockUpdateScheduler {
       ...legacy.map(([mockId, m]) => ({
         label: `legacy:${mockId}`,
         run: async () => {
-          log.debug(`Updating legacy mock (no accessor): ${mockId}`);
+          log.debug(`Updating legacy mock (no sync hooks): ${mockId}`);
           await m.update?.();
         },
       })),
     ];
 
     const results = await Promise.allSettled(lanes.map(({ label, run }) => tryUpdate(label, run)));
-    const failures = results
-      .map((result, i) => ({ result, label: lanes[i].label }))
-      .filter((entry): entry is { result: PromiseRejectedResult; label: string } => entry.result.status === 'rejected');
+    const failures = results.flatMap((result, i): Array<{ error: unknown; message: string }> => {
+      if (result.status === 'fulfilled') {
+        return [];
+      }
+      if (result.reason instanceof MockReadErrors) {
+        return result.reason.errors.map((error) => ({ error, message: error.message }));
+      }
+      return [{ error: result.reason, message: `${lanes[i].label}: ${errorMessage(result.reason)}` }];
+    });
     if (failures.length > 0) {
       throw new AggregateError(
-        failures.map((f) => f.result.reason),
-        `Mock updates failed for: ${failures.map((f) => f.label).join(', ')}`,
+        failures.map((f) => f.error),
+        `Mock updates failed: ${failures.map((f) => f.message).join('; ')}`,
       );
     }
     log.debug('All mock updates completed successfully');
+  }
+}
+
+// Some of a lane's mocks couldn't be read; the others were applied.
+class MockReadErrors extends Error {
+  constructor(readonly errors: Error[]) {
+    super(errors.map((error) => error.message).join('; '));
   }
 }
 
@@ -188,32 +194,33 @@ async function tryUpdate(label: string, run: () => Promise<void>): Promise<void>
   }
 }
 
-/**
- * Reads every registered native mock's record in one browser.electron.execute() round trip, then
- * each mock applies its own via __applyCalls.
- */
 async function batchUpdateNativeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
 ): Promise<void> {
+  const hooked = entries.flatMap(([id, m]) => {
+    const hooks = getMockSyncHooks(m);
+    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, accessor: hooks.accessor, hooks }] : [];
+  });
   const records = await readNativeMocks(
     browser,
-    entries.map(([id, m]) => [id, (m as { __accessor: MockAccessor }).__accessor]),
+    hooked.map(({ id, accessor }) => [id, accessor]),
   );
-  for (const [id, m] of entries) {
-    (m as { __applyCalls?: (data: MockApplyData) => void }).__applyCalls?.(records[id]);
+  const failures: Error[] = [];
+  for (const { id, hooks } of hooked) {
+    const read = records[id];
+    if (!read.ok) {
+      failures.push(read.error);
+      continue;
+    }
+    hooks.applyCalls(read.value);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 
-/**
- * Walk every registered browser-mode mock through a single browser.execute()
- * round-trip against window.__wdio_mocks__. Each channel's read script is
- * built by the interceptor (same serialisation contract as per-mock update()),
- * then the batch wrapper invokes them inside one round-trip. Ids and scripts
- * are passed as WebDriver args, not spliced into the script source. Raw
- * payloads run through parseCallData() per mock to restore the `undefined`
- * and `Error` markers, then go to __applyCalls.
- */
+// Ids and scripts go in as WebDriver args, never spliced into the script source
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -223,11 +230,10 @@ async function batchUpdateBrowserModeMocks(
   }
   const ids = entries.map(([id]) => id);
   const channels = entries.map(([, m]) => {
-    const acc = (m as { __accessor: ElectronMockReadAccessor }).__accessor;
-    return acc.kind === 'browser' ? acc.channel : '';
+    const accessor = getMockSyncHooks(m)?.accessor;
+    return accessor?.kind === 'browser' ? accessor.channel : '';
   });
-  // One script per channel — same source the per-mock update() path uses, so
-  // both paths share a single Error-serialisation contract.
+  // The script each mock's own update() runs, so both paths serialise errors alike
   const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
 
   const raw = (await browser.execute(
@@ -238,9 +244,7 @@ async function batchUpdateBrowserModeMocks(
           const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
           out[innerIds[i]] = reader();
         } catch (e) {
-          // Isolate per-reader failures so one bad channel doesn't tank the
-          // whole batch — mirrors batchUpdateNativeMocks. The outer loop
-          // surfaces __error via log.warn before forwarding to __applyCalls.
+          // Report one channel's failure without losing the others' reads
           out[innerIds[i]] = {
             calls: [],
             results: [],
@@ -254,23 +258,19 @@ async function batchUpdateBrowserModeMocks(
     ids,
     perChannelScripts,
   )) as Record<string, unknown> | null;
-  const data = raw && typeof raw === 'object' ? raw : {};
-
+  const failures: Error[] = [];
   for (const [id, m] of entries) {
-    const slice = data[id] as { __error?: string } | undefined;
-    if (slice?.__error) {
-      log.warn(`Browser-mode batch read failed for mock "${id}": ${slice.__error}`);
+    const slice = raw?.[id] as { __error?: string } | undefined;
+    if (!slice || slice.__error) {
+      const reason = slice?.__error ?? 'the page sent no call data for it';
+      failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
+      continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice ?? null);
-    (
-      m as {
-        __applyCalls?: (d: {
-          calls: unknown[][];
-          results?: Array<{ type: string; value: unknown }>;
-          invocationCallOrder?: number[];
-        }) => void;
-      }
-    ).__applyCalls?.(parsed);
+    const parsed = browserInterceptor.parseCallData(slice);
+    getMockSyncHooks(m)?.applyCalls(parsed);
+  }
+  if (failures.length > 0) {
+    throw new MockReadErrors(failures);
   }
 }
 
@@ -466,7 +466,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
     for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.filter(({ caps }) => this.mockOptions(caps)[option]);
+      const enabled = targets.filter(({ caps }) => this.instanceOptions(caps)[option]);
       if (enabled.length === 0) {
         continue;
       }
@@ -607,10 +607,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     return {
       mock: async (channel: string, funcName?: string): Promise<ElectronFunctionMock> => {
         if (isRootMultiremote) {
-          throw new Error(
-            'browser.electron.mock() on the root multiremote browser is not supported in browser mode. ' +
-              `Call it on a specific instance instead: mrBrowser.getInstance('name').electron.mock('${channel}')`,
-          );
+          throw multiremoteRootError('mock', `'${channel}'`);
         }
         if (funcName !== undefined) {
           throw new Error(
@@ -672,10 +669,15 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
             'Use browser.execute() for renderer code or browser.electron.mock() to intercept IPC.',
         );
       },
-      clearAllMocks: async (commandPrefix?: string) => clearAllMocks.call({ browser }, commandPrefix),
-      resetAllMocks: async (commandPrefix?: string) => resetAllMocks.call({ browser }, commandPrefix),
-      restoreAllMocks: async (commandPrefix?: string) => restoreAllMocks.call({ browser }, commandPrefix),
-      isMockFunction: (fn: unknown) => isMockFunction.call(this, fn),
+      clearAllMocks: async (target?: string) => clearAllMocks.call({ browser }, target),
+      resetAllMocks: async (target?: string) => resetAllMocks.call({ browser }, target),
+      restoreAllMocks: async (target?: string) => restoreAllMocks.call({ browser }, target),
+      isMockFunction: ((targetOrFn: unknown) => {
+        if (typeof targetOrFn === 'string') {
+          return isMockTargetInScope(browser, targetOrFn, false);
+        }
+        return isMockFunction.call(this, targetOrFn);
+      }) as ElectronServiceAPI['isMockFunction'],
       triggerDeeplink: async () => {
         throw new Error('browser.electron.triggerDeeplink() is not supported in browser mode.');
       },
@@ -906,17 +908,24 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
 
   // Bound to this browser, not the service, so each multiremote instance has its own mocks
   const mockContext = { browser };
+  const isRoot = isMultiremote(browser);
 
   return {
-    clearAllMocks: getMethod((apiName?: string) => clearAllMocks.call(mockContext, apiName)),
+    clearAllMocks: getMethod((target?: string) => clearAllMocks.call(mockContext, target)),
     execute: getMethod((script: string | AbstractFn, ...args: unknown[]) =>
       execute.apply(this, [browser, cdpBridge as ElectronCdpBridge, script, ...args]),
     ),
-    isMockFunction: getMethod(isMockFunction.bind(this)),
-    mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName)),
-    mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName)),
-    resetAllMocks: getMethod((apiName?: string) => resetAllMocks.call(mockContext, apiName)),
-    restoreAllMocks: getMethod((apiName?: string) => restoreAllMocks.call(mockContext, apiName)),
+    isMockFunction: getMethod((targetOrFn: unknown) => {
+      if (typeof targetOrFn === 'string') {
+        return isMockTargetInScope(browser, targetOrFn, true);
+      }
+      return isMockFunction.call(this, targetOrFn);
+    }, false),
+    // On the root these only throw, so they don't need CDP
+    mock: getMethod((apiName: string, funcName?: string) => mock.call(mockContext, apiName, funcName), !isRoot),
+    mockAll: getMethod((apiName: string) => mockAll.call(mockContext, apiName), !isRoot),
+    resetAllMocks: getMethod((target?: string) => resetAllMocks.call(mockContext, target)),
+    restoreAllMocks: getMethod((target?: string) => restoreAllMocks.call(mockContext, target)),
     triggerDeeplink: getMethod(deeplink, false), // doesn't require CDP
     emitEvent: getMethod(async (channel: string, ...args: unknown[]): Promise<void> => {
       if (isMultiremote(browser)) {
@@ -932,4 +941,33 @@ function getElectronAPI<Target extends ServiceApiTarget = 'instance'>(
       await getMockUpdateScheduler(browser).schedule();
     }),
   } as unknown as ElectronServiceAPI<Target>;
+}
+
+function getMocksInScope(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+): [string, ElectronFunctionMock][] {
+  if (!isMultiremote(browser)) {
+    return mockStore.getMocks(browser);
+  }
+  const mocks: [string, ElectronFunctionMock][] = [];
+  for (const name of browser.instances ?? []) {
+    const instance = browser.getInstance?.(name);
+    if (instance) {
+      mocks.push(...mockStore.getMocks(instance));
+    }
+  }
+  mocks.push(...mockStore.getMocks(browser));
+  return mocks;
+}
+
+function isMockTargetInScope(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  target: string,
+  includeClassMocks: boolean,
+): boolean {
+  const directId = `electron.${target}`;
+  const classConstructorId = `electron.${target}.__constructor`;
+  return getMocksInScope(browser).some(
+    ([mockId]) => mockId === directId || (includeClassMocks && mockId === classConstructorId),
+  );
 }

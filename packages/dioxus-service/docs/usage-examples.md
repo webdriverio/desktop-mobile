@@ -167,22 +167,6 @@ describe('Multi-Window Testing', () => {
     expect(windows).toContain('window-1');
   });
 
-  it('should switch between windows', async () => {
-    const mainContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(mainContent).toBe('Main Window');
-
-    await browser.dioxus.switchWindow('window-1');
-
-    const settingsContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(settingsContent).toBe('Settings');
-
-    await browser.dioxus.switchWindow('main');
-  });
-
   it('should handle non-existent window gracefully', async () => {
     await expect(browser.dioxus.switchWindow('nonexistent')).rejects.toThrow('window label "nonexistent" not found');
   });
@@ -256,14 +240,13 @@ describe('Multiremote', () => {
 Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
 
 ```typescript
-import { cleanupWdioSession, startWdioSession } from '@wdio/dioxus-service';
+import { cleanupWdioSession, createDioxusCapabilities, startWdioSession } from '@wdio/dioxus-service';
 
-const browser = await startWdioSession({
-  browserName: 'dioxus',
-  'dioxus:options': {
-    application: './target/debug/my_app',
-  },
+const capabilities = createDioxusCapabilities({
+  appBinaryPath: './target/debug/my_app',
 });
+
+const browser = await startWdioSession(capabilities);
 
 const heading = await browser.$('h1');
 console.log(await heading.getText());

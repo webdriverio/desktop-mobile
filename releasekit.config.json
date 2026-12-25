@@ -42,7 +42,6 @@
     "commitMessage": "chore: release ${packageName}@${version} [skip ci]",
     "prereleaseIdentifier": "next",
     "packageSpecificTags": true,
-    "mismatchStrategy": "prefer-package",
     "cargo": {
       "enabled": true
     },
@@ -62,7 +61,8 @@
     },
     "standingPr": {
       "branch": "release/next",
-      "mergeMethod": "squash"
+      "mergeMethod": "squash",
+      "channelToggle": true
     },
     "scopeLabels": {
       "scope:native-utils": "@wdio/native-utils",
@@ -84,6 +84,15 @@
       "file": "CHANGELOG.md"
     },
     "releaseNotes": {
+      "templates": {
+        "path": ".github/releasekit/release-notes.liquid"
+      },
+      "contributors": {
+        "list": false,
+        "exclude": [
+          "goosewobbler"
+        ]
+      },
       "llm": {
         "provider": "ollama",
         "model": "{env:OLLAMA_MODEL}",
@@ -174,7 +183,8 @@
         "@wdio/native-core",
         "wdio-dioxus-bridge",
         "wdio-dioxus-embedded-driver",
-        "wdio-dioxus-driver"
+        "wdio-dioxus-driver",
+        "@wdio/dioxus-bridge"
       ]
     }
   }

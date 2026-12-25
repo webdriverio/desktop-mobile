@@ -1,0 +1,46 @@
+{%- comment -%}
+GitHub release body for each released package. The release title already names the package and version, so the
+body starts at the compare link. A bundled package that gets its own release is linked rather than repeated.
+{%- endcomment -%}
+{%- assign own_releases = "@wdio/tauri-plugin,tauri-plugin-wdio-webdriver,wdio-dioxus,wdio_flutter" | split: "," -%}
+{%- for v in versions -%}
+{%- if v.compareUrl %}[Full Changelog]({{ v.compareUrl }})
+{% endif -%}
+{%- if v.previousVersion == nil and v.sections.size == 0 -%}
+_First release of `{{ v.packageName }}`._
+{% endif -%}
+{%- for section in v.sections %}
+### {{ section.label }}
+
+{% for entry in section.entries -%}
+{%- comment -%}Workaround for goosewobbler/releasekit#1194; drop once a fix lands{%- endcomment -%}
+{{ entry.line | replace: "\\@wdio/*", "WDIO" | replace: "\\@wdio/", "WDIO " | replace: "\\@wdio", "WDIO" }}
+{% endfor -%}
+{%- endfor -%}
+{%- assign linked = "" -%}
+{%- for b in v.bundled -%}
+{%- if own_releases contains b.packageName -%}
+{%- capture tag %}{{ b.packageName | remove_first: "@" | replace: "/", "-" }}@v{{ b.version }}{% endcapture -%}
+{%- capture link %}[`{{ b.packageName }}` v{{ b.version }}]({{ v.repoUrl }}/releases/tag/{{ tag }}){% endcapture -%}
+{%- assign linked = linked | append: link | append: "|" -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if linked != "" -%}
+{%- assign links = linked | split: "|" %}
+### Plugins
+
+{{ links | join: " and " }} {% if links.size == 1 %}has its{% else %}have their{% endif %} own release notes.
+{% endif -%}
+{%- for b in v.bundled -%}
+{%- unless own_releases contains b.packageName %}
+### `{{ b.packageName }}` {% if b.firstVersion %}v{{ b.firstVersion }} → {% endif %}v{{ b.version }}
+{% for section in b.sections %}
+#### {{ section.label }}
+
+{% for entry in section.entries -%}
+{{ entry.line | replace: "\\@wdio/*", "WDIO" | replace: "\\@wdio/", "WDIO " | replace: "\\@wdio", "WDIO" }}
+{% endfor -%}
+{%- endfor -%}
+{%- endunless -%}
+{%- endfor -%}
+{%- endfor -%}

@@ -3,15 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ServiceConfig } from '../src/serviceConfig.js';
 
 class MockServiceConfig extends ServiceConfig {
-  get clearMocks() {
-    return super.clearMocks;
-  }
-  get resetMocks() {
-    return super.resetMocks;
-  }
-  get restoreMocks() {
-    return super.restoreMocks;
-  }
   get cdpOptions() {
     return super.cdpOptions;
   }
@@ -29,15 +20,6 @@ class MockServiceConfig extends ServiceConfig {
 describe('ServiceConfig', () => {
   describe('constructor', () => {
     it.each([
-      ['clearMocks', false],
-      ['resetMocks', false],
-      ['restoreMocks', false],
-    ] as const)('should set the default value - %s', (option, expected) => {
-      const config = new MockServiceConfig({}, {});
-      expect(config[option]).toBe(expected);
-    });
-
-    it.each([
       ['cdpBridgeTimeout', 'timeout', 10],
       ['cdpBridgeWaitInterval', 'waitInterval', 20],
       ['cdpBridgeRetryCount', 'connectionRetryCount', 30],
@@ -47,6 +29,14 @@ describe('ServiceConfig', () => {
       };
       const config = new MockServiceConfig(globalOptions, {});
       expect(config.cdpOptions).toStrictEqual({ [internalOption]: expected });
+    });
+
+    it('should keep a service option that the capability leaves undefined', () => {
+      const config = new MockServiceConfig(
+        { restoreMocks: true },
+        { 'wdio:electronServiceOptions': { restoreMocks: undefined } },
+      );
+      expect(config.globalOptions).toStrictEqual({ restoreMocks: true });
     });
 
     it('should set and return the globalOptions', () => {

@@ -138,8 +138,8 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   };
 
   mock.mockReset = async () => {
-    const currentName = outerMock.getMockName();
     await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    const currentName = outerMock.getMockName();
     // native-spy's reset calls mock.mockClear(), which this file replaced with a call into the app.
     // Put the local clear back while it runs, so only the outer mock is reset.
     const asyncMockClear = mock.mockClear;
@@ -153,12 +153,23 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
+  const storeKey = `dioxus.${command}`;
+  let ownsCommand = true;
+  const isReplaced = () =>
+    mockStore.getMocks(browserToUse).some(([key, stored]) => key === storeKey && stored !== mock);
   mock.mockRestore = async () => {
+    // Commands are registered by name, so only the mock that owns the command may unregister it.
+    if (!ownsCommand || isReplaced()) {
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browserToUse, interceptor.buildUnregistrationScript(command));
+      ownsCommand = false;
     } finally {
       outerMockClear();
-      mockStore.deleteMock(browserToUse, `dioxus.${command}`);
+      if (!isReplaced()) {
+        mockStore.deleteMock(browserToUse, storeKey);
+      }
     }
     return mock;
   };

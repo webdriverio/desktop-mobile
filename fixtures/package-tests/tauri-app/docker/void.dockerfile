@@ -25,6 +25,7 @@ RUN xbps-install -Syu xbps && \
         make \
         pkg-config \
         openssl-devel \
+        python3 \
         xorg-server-xvfb && \
     xbps-remove -O
 

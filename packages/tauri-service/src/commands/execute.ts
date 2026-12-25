@@ -1,4 +1,4 @@
-import type { Result, TauriAPIs, TauriExecuteOptions } from '@wdio/native-types';
+import type { TauriAPIs, TauriExecuteOptions } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import { DirectEvalClient } from '../directEvalClient.js';
 import { hasReference, toElementReferences } from '../elementReferences.js';
@@ -9,7 +9,7 @@ import { wrapScriptForDirectEval, wrapScriptForPluginIpc, wrapScriptForWebDriver
 
 const log = createLogger('tauri-service', 'service');
 
-type ScriptOutcome = Result<unknown, string> & { undef?: boolean };
+type ScriptOutcome = { ok: true; value: unknown; undef?: boolean } | { ok: false; message: string };
 
 const directEvalClientCache = new WeakMap<WebdriverIO.Browser, { client: DirectEvalClient; port: number }>();
 
@@ -213,7 +213,7 @@ async function sendScript<ReturnValue>(
     wrapped.args as Parameters<WebdriverIO.Browser['executeAsyncScript']>[1],
   )) as ScriptOutcome;
   if (!outcome.ok) {
-    throw new Error(outcome.error);
+    throw new Error(outcome.message);
   }
   return (outcome.undef ? undefined : outcome.value) as Awaited<ReturnValue>;
 }
