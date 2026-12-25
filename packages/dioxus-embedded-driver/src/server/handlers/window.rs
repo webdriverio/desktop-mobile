@@ -215,12 +215,22 @@ impl Rect {
 
 fn window_rect(window: &Window) -> Rect {
   let position = window.outer_position().unwrap_or_default();
-  Rect::from_physical(position, window.outer_size(), window.scale_factor())
+  Rect::from_physical(position, outer_size(window), window.scale_factor())
+}
+
+fn outer_size(window: &Window) -> PhysicalSize<u32> {
+  let outer = window.outer_size();
+  if !cfg!(target_os = "linux") {
+    return outer;
+  }
+  // tao starts with the window's position as its outer size, until the window first moves or resizes
+  let inner = window.inner_size();
+  PhysicalSize::new(outer.width.max(inner.width), outer.height.max(inner.height))
 }
 
 /// The size of the window's title bar and borders.
 fn window_frame_size(window: &Window) -> LogicalSize<u32> {
-  let (outer, inner) = (window.outer_size(), window.inner_size());
+  let (outer, inner) = (outer_size(window), window.inner_size());
   PhysicalSize::new(
     outer.width.saturating_sub(inner.width),
     outer.height.saturating_sub(inner.height),
