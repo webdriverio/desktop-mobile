@@ -11,6 +11,7 @@ async function errorOf(action: Promise<unknown>) {
 describe('Dioxus screenshots (embedded)', () => {
   it('should refuse element screenshots rather than return a blank image', async () => {
     const unsupported = /element screenshots are not supported by the Dioxus embedded driver/;
-    expect((await errorOf(browser.$('#app-title').takeScreenshot()))?.message).toMatch(unsupported);
+    const { elementId } = await browser.$('#app-title').getElement();
+    expect((await errorOf(browser.takeElementScreenshot(elementId)))?.message).toMatch(unsupported);
   });
 });
