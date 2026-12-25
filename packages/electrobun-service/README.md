@@ -116,7 +116,7 @@ Switch the window that `execute` and `mock` target, and the WebDriver session wi
 
 When the active window closes, `execute` and `mock` throw until you switch to an open window. On macOS and Windows, a window that closes and opens again gets a new label. On Linux, labels follow the windows' current order, so a label can be reused.
 
-A mock's methods, and `mock(target)` itself, act on the active window, not the window where the mock was created ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Don't switch windows between setting up a mock and checking it.
+A mock stays in the window that was active when `mock()` created it, even after `switchWindow()`, and calling `mock()` again returns it there unless that window has closed. To mock the target in another window, call `mockRestore()`, switch windows and call `mock()` again.
 
 ### `browser.electrobun.triggerDeeplink(url)`
 
