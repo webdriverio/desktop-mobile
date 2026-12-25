@@ -6,6 +6,9 @@ import { discoverServices } from '../scripts/detect-changes.ts';
 
 const REPO_ROOT = new URL('../', import.meta.url);
 
+// Every service except Flutter, whose mocks can only return values sent as JSON.
+const JAVASCRIPT_SERVICES = ['dioxus', 'electrobun', 'electron', 'react-native', 'tauri'];
+
 /** Methods that belong to only some services, because of how their frameworks work. */
 const FRAMEWORK_SPECIFIC: Record<string, string[]> = {
   'browser.byText': ['flutter'],
@@ -15,13 +18,16 @@ const FRAMEWORK_SPECIFIC: Record<string, string[]> = {
   'browser.mockAll': ['electron', 'react-native'],
   'browser.switchContext': ['flutter', 'react-native'],
   'browser.windowHandle': ['electron'],
+  'mock.mockImplementation': JAVASCRIPT_SERVICES,
+  'mock.mockImplementationOnce': JAVASCRIPT_SERVICES,
+  'mock.mockReturnThis': JAVASCRIPT_SERVICES,
+  'mock.withImplementation': JAVASCRIPT_SERVICES,
 };
 
 /** Methods that a service still has to add. */
 const GAPS: Record<string, { in: string[]; issue: number }> = {
   'browser.listWindows': { in: ['dioxus', 'electrobun', 'tauri'], issue: 1308 },
   'browser.switchWindow': { in: ['dioxus', 'electrobun', 'tauri'], issue: 1308 },
-  'mock.withImplementation': { in: ['dioxus', 'electrobun', 'electron', 'react-native', 'tauri'], issue: 1308 },
 };
 
 const services = discoverServices(fileURLToPath(REPO_ROOT));

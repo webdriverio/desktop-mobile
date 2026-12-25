@@ -74,8 +74,8 @@ jobs:
       # Unit tests + typecheck for repo tooling (scripts/), notably the CI change
       # classifier that gates every other job — run here because lint is the one
       # job with no `if:` gate.
-      - name: 🔍 Run Scripts Tests
-        run: pnpm run test:scripts
+      - name: 🔍 Run Repo Tests
+        run: pnpm run test:repo
         shell: bash
 
       - name: 🔍 Typecheck Scripts
