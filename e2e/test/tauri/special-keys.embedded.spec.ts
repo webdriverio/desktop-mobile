@@ -367,6 +367,27 @@ describe('special keys (embedded)', () => {
     ]);
   });
 
+  it('should not hold a key left down by an action that failed', async () => {
+    await expect(
+      browser.performActions([
+        { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: Key.Shift }, { type: 'pause' }] },
+        {
+          type: 'pointer',
+          id: 'mouse',
+          actions: [{ type: 'pause' }, { type: 'pointerMove', x: 0, y: 0, origin: 'unknown' }],
+        },
+      ]),
+    ).rejects.toMatchObject({ name: 'invalid argument' });
+
+    await browser.keys('b');
+
+    const events = (await keyTargetEvents()).map(({ key, shiftKey }) => ({ key, shiftKey }));
+    expect(events).toEqual([
+      { key: 'Shift', shiftKey: true },
+      { key: 'b', shiftKey: false },
+    ]);
+  });
+
   it('should send and type the shifted character while Shift is held, as Chrome does', async () => {
     await browser.$('#key-target').click();
     await browser.execute('window.__keyTargetEvents = [];');

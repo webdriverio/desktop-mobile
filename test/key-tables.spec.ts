@@ -65,6 +65,9 @@ const SESSION_ITEMS = [
   'ActionState::pressed_keys',
   'ActionState::take_presses_to_release',
   'ActionState::forget_button_press',
+  'ActionState::presses',
+  'ActionState::mark_left_by_failure',
+  'ActionState::forget_failed_perform',
 ];
 const SHARED_ITEMS = [
   ...Object.entries(DIOXUS_COPIES).flatMap(([dioxusCopy, items]) =>

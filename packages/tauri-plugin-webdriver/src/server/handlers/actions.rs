@@ -164,13 +164,20 @@ pub async fn perform<R: Runtime + 'static>(
   Path(session_id): Path<String>,
   Json(request): Json<ActionsRequest>,
 ) -> WebDriverResult {
+  let held_before = {
+    let mut sessions = state.sessions.write().await;
+    let action_state = &mut sessions.get_mut(&session_id)?.action_state;
+    action_state.forget_failed_perform();
+    action_state.presses()
+  };
   let result = perform_actions(&state, session_id.clone(), &request).await;
   if result.is_err() {
-    // WDIO skips releaseActions after a failed perform, and a button left held
-    // makes later presses of it no-ops.
     let mut sessions = state.sessions.write().await;
     if let Ok(session) = sessions.get_mut(&session_id) {
+      // WDIO skips releaseActions after a failed perform, and a button left held
+      // makes later presses of it no-ops.
       session.action_state.forget_pointer_input();
+      session.action_state.mark_left_by_failure(&held_before);
     }
   }
   result

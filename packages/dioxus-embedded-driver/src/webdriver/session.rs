@@ -50,6 +50,8 @@ pub struct ActionState {
   pub pointer_position: (i32, i32),
   /// Held keys and pointer buttons, in the order they were pressed.
   presses: Vec<Press>,
+  /// What a failed perform pressed and never released.
+  left_by_failure: Vec<Press>,
   /// Pressed pointer buttons keyed by the action source's `id`.
   pub pressed_buttons: HashMap<String, HashSet<u32>>,
 }
@@ -73,9 +75,37 @@ impl ActionState {
   /// Takes the held keys and buttons, latest press first, which is W3C's release order. Keys are
   /// forgotten here; buttons stay in `pressed_buttons` until the caller releases them.
   pub fn take_presses_to_release(&mut self) -> Vec<Press> {
+    self.left_by_failure.clear();
     let mut presses = std::mem::take(&mut self.presses);
     presses.reverse();
     presses
+  }
+
+  pub fn presses(&self) -> Vec<Press> {
+    self.presses.clone()
+  }
+
+  /// Notes what a failed perform pressed and never released, given what was held before it. Release
+  /// Actions can still release it, and otherwise the next perform forgets it.
+  pub fn mark_left_by_failure(&mut self, held_before: &[Press]) {
+    self.left_by_failure =
+      self.presses.iter().filter(|press| !held_before.contains(press)).cloned().collect();
+  }
+
+  /// WDIO skips Release Actions after a failed perform, so without this the next one would start
+  /// with the failed one's keys held.
+  pub fn forget_failed_perform(&mut self) {
+    for press in std::mem::take(&mut self.left_by_failure) {
+      match press {
+        Press::Key(key) => self.release_key(&key),
+        Press::Button { source_id, button } => {
+          if let Some(held) = self.pressed_buttons.get_mut(&source_id) {
+            held.remove(&button);
+          }
+          self.forget_button_press(&source_id, button);
+        }
+      }
+    }
   }
 
   fn forget_button_press(&mut self, source_id: &str, button: u32) {
@@ -199,6 +229,34 @@ mod tests {
     let release = state.take_presses_to_release();
 
     assert_eq!(release, [button("pen", 0), key("\u{E009}"), button("mouse", 0), key("\u{E008}")]);
+  }
+
+  #[test]
+  fn the_next_perform_forgets_only_what_a_failed_one_pressed() {
+    let mut state = ActionState::default();
+    state.press_key("\u{E009}");
+    let held_before = state.presses();
+    state.press_key("\u{E008}");
+    state.press_button("mouse", 0);
+
+    state.mark_left_by_failure(&held_before);
+    state.forget_failed_perform();
+
+    assert!(state.pressed_buttons["mouse"].is_empty());
+    assert_eq!(state.take_presses_to_release(), [key("\u{E009}")]);
+  }
+
+  #[test]
+  fn release_actions_still_releases_what_a_failed_perform_pressed() {
+    let mut state = ActionState::default();
+    state.press_key("\u{E008}");
+    state.mark_left_by_failure(&[]);
+
+    assert_eq!(state.take_presses_to_release(), [key("\u{E008}")]);
+
+    state.press_key("\u{E008}");
+    state.forget_failed_perform();
+    assert!(state.pressed_keys().eq(["\u{E008}"]));
   }
 
   #[test]

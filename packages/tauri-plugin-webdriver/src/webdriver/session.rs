@@ -30,6 +30,8 @@ impl Press {
 pub struct ActionState {
   /// Held keys (`WebDriver` key codes) and pointer buttons, in the order they were pressed
   presses: Vec<Press>,
+  /// What a failed perform pressed and never released
+  left_by_failure: Vec<Press>,
   /// Currently pressed pointer buttons by source ID
   pub pressed_buttons: HashMap<String, HashSet<u32>>,
   /// Pointer sources whose `pointerdown` was canceled; their compatibility mouse
@@ -60,9 +62,37 @@ impl ActionState {
   /// Takes the held keys and buttons, latest press first, which is W3C's release order. Keys are
   /// forgotten here; buttons stay in `pressed_buttons` until the caller releases them.
   pub fn take_presses_to_release(&mut self) -> Vec<Press> {
+    self.left_by_failure.clear();
     let mut presses = std::mem::take(&mut self.presses);
     presses.reverse();
     presses
+  }
+
+  pub fn presses(&self) -> Vec<Press> {
+    self.presses.clone()
+  }
+
+  /// Notes what a failed perform pressed and never released, given what was held before it. Release
+  /// Actions can still release it, and otherwise the next perform forgets it.
+  pub fn mark_left_by_failure(&mut self, held_before: &[Press]) {
+    self.left_by_failure =
+      self.presses.iter().filter(|press| !held_before.contains(press)).cloned().collect();
+  }
+
+  /// WDIO skips Release Actions after a failed perform, so without this the next one would start
+  /// with the failed one's keys held.
+  pub fn forget_failed_perform(&mut self) {
+    for press in std::mem::take(&mut self.left_by_failure) {
+      match press {
+        Press::Key(key) => self.release_key(&key),
+        Press::Button { source_id, button } => {
+          if let Some(held) = self.pressed_buttons.get_mut(&source_id) {
+            held.remove(&button);
+          }
+          self.forget_button_press(&source_id, button);
+        }
+      }
+    }
   }
 
   fn forget_button_press(&mut self, source_id: &str, button: u32) {
