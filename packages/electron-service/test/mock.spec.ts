@@ -198,6 +198,17 @@ describe('Mock API', () => {
         expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: 'icon' }]);
       });
 
+      it("should read a function argument or result as '[Function]'", async () => {
+        const mock = await createMock('app', 'getFileIcon');
+        const getFileIcon = { mock: { calls: [[() => 1]], results: [{ type: 'return', value: () => 2 }] } };
+        mockExecute.mockImplementation((fn, apiName, funcName) => fn({ app: { getFileIcon } }, apiName, funcName));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([['[Function]']]);
+        expect((mock as unknown as Mock).mock.results).toStrictEqual([{ type: 'return', value: '[Function]' }]);
+      });
+
       it("should throw, and keep the calls it has, when the app's calls can't be read", async () => {
         const mock = await createMock('app', 'getFileIcon');
         const getFileIcon = { mock: { calls: [['/icon.png']], results: [{ type: 'return', value: 'icon' }] } };

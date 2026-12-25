@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 import { buildReadCallDataScript } from '../src/innerRecorder.js';
 
-it('copies repeated arguments independently and isolates unreadable values', () => {
+it('should copy repeated arguments independently and isolate unreadable values', () => {
   const shared = { id: 1 };
   const cycle = {};
   Object.assign(cycle, { cycle });
@@ -19,7 +19,7 @@ it('copies repeated arguments independently and isolates unreadable values', () 
   expect(data.results).toEqual([{ type: 'return', value: '[Function]' }]);
 });
 
-it('caps a graph of repeated objects instead of expanding it', () => {
+it('should cap a graph of repeated objects instead of expanding it', () => {
   // 20 levels of two references each: 2^20 nodes if every occurrence is copied.
   let value: unknown = { leaf: true };
   for (let i = 0; i < 20; i++) {

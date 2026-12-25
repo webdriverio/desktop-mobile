@@ -26,10 +26,8 @@ export function buildRegistrationCheckScript(mockName: string): string {
   return `() => typeof ${mockLookupExpr(mockName)} === 'function'`;
 }
 
-// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore.
-// A fresh replacer per value counts the nodes it visits: shared objects are visited once per
-// occurrence, so a graph of repeated objects would otherwise double the output at every level.
-// Past the cap the whole value reads as an unreadable-value marker instead of exhausting the app.
+// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore. The cap keeps a graph of
+// repeated objects, which JSON copies once per occurrence, from exhausting the app.
 const CALL_DATA_MAX_NODES = 10_000;
 const CALL_DATA_REPLACER = `function() {
     var nodes = 0;
