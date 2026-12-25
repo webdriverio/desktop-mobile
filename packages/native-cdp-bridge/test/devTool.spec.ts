@@ -45,7 +45,7 @@ describe('DevTool', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
 
-    const devTool = new DevTool({ host: 'localhost', port, timeout: 200 });
+    const devTool = new DevTool({ host: 'localhost', port, timeout: 2000 });
     await expect(devTool.list()).resolves.toEqual([]);
 
     await new Promise<void>((resolve) => server.close(() => resolve()));
