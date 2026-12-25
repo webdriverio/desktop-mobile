@@ -5,7 +5,7 @@
 // 'api.fetchData' → window.api.fetchData) — the in-page analogue of Electron's
 // browser-mode IPC-channel mock. These builders return JS expression strings
 // that the worker evaluates over CDP via `Runtime.evaluate` (see
-// commands/execute.ts#evaluateInActiveTarget). They never navigate the page.
+// commands/execute.ts#evaluateScript). They never navigate the page.
 //
 // All recorders live under a single registry, window.__WDIO_ELECTROBUN_MOCKS__,
 // keyed by target path. Each entry preserves the original function so

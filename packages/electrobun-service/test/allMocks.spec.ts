@@ -1,20 +1,18 @@
 import vm from 'node:vm';
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-vi.mock('@wdio/native-cdp-bridge', () => ({ MultiTargetCdpBridge: class {} }));
 
 import { clearAllMocks, isMockFunction, resetAllMocks, restoreAllMocks } from '../src/commands/allMocks.js';
 import { createMock } from '../src/mock.js';
 import { ElectrobunMockStore } from '../src/mockStore.js';
+import type { ActiveMockWindow } from '../src/mockWindow.js';
 
 interface FakeWindow {
   __WDIO_ELECTROBUN_MOCKS__?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
-function makeBridge(initialWindow: FakeWindow): { bridge: CdpBridge; window: FakeWindow } {
+function makeBridge(initialWindow: FakeWindow): { activeWindow: ActiveMockWindow; window: FakeWindow } {
   const sandbox: { window: FakeWindow } = { window: initialWindow };
   vm.createContext(sandbox);
   Object.defineProperty(sandbox, 'globalThis', { value: sandbox });
@@ -22,7 +20,8 @@ function makeBridge(initialWindow: FakeWindow): { bridge: CdpBridge; window: Fak
     const value = await Promise.resolve(vm.runInContext(params.expression, sandbox));
     return { result: { value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) } };
   });
-  return { bridge: { send } as unknown as CdpBridge, window: initialWindow };
+  const activeWindow: ActiveMockWindow = async () => ({ bridge: { send }, isOpen: async () => true });
+  return { activeWindow, window: initialWindow };
 }
 
 describe('allMocks helpers', () => {
@@ -38,14 +37,14 @@ describe('allMocks helpers', () => {
 
   describe('isMockFunction', () => {
     it('should return true for an ElectrobunMock', async () => {
-      const { bridge } = makeBridge({ api: { a: () => 1 } });
-      const mock = await createMock('api.a', bridge, store);
+      const { activeWindow } = makeBridge({ api: { a: () => 1 } });
+      const mock = await createMock('api.a', activeWindow, store);
       expect(isMockFunction(mock, store)).toBe(true);
     });
 
     it('should return true for a registered target-path string', async () => {
-      const { bridge } = makeBridge({ api: { a: () => 1 } });
-      await createMock('api.a', bridge, store);
+      const { activeWindow } = makeBridge({ api: { a: () => 1 } });
+      await createMock('api.a', activeWindow, store);
       expect(isMockFunction('api.a', store)).toBe(true);
       expect(isMockFunction('api.unknown', store)).toBe(false);
     });
@@ -59,9 +58,9 @@ describe('allMocks helpers', () => {
 
   describe('clear/reset/restore all', () => {
     it('should clear history across all mocks', async () => {
-      const { bridge, window } = makeBridge({ api: { a: () => 1, b: () => 2 } });
-      const a = await createMock('api.a', bridge, store);
-      const b = await createMock('api.b', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { a: () => 1, b: () => 2 } });
+      const a = await createMock('api.a', activeWindow, store);
+      const b = await createMock('api.b', activeWindow, store);
       (window.api as { a: () => unknown }).a();
       (window.api as { b: () => unknown }).b();
       await a.update();
@@ -76,9 +75,9 @@ describe('allMocks helpers', () => {
     });
 
     it('should clear only the mocks of a target', async () => {
-      const { bridge, window } = makeBridge({ fs: { read: () => 1 }, net: { get: () => 2 } });
-      const read = await createMock('fs.read', bridge, store);
-      const get = await createMock('net.get', bridge, store);
+      const { activeWindow, window } = makeBridge({ fs: { read: () => 1 }, net: { get: () => 2 } });
+      const read = await createMock('fs.read', activeWindow, store);
+      const get = await createMock('net.get', activeWindow, store);
       (window.fs as { read: () => unknown }).read();
       (window.net as { get: () => unknown }).get();
       await read.update();
@@ -91,9 +90,9 @@ describe('allMocks helpers', () => {
     });
 
     it('should not clear a sibling namespace that shares a prefix string', async () => {
-      const { bridge, window } = makeBridge({ api: { a: () => 1 }, api2: { b: () => 2 } });
-      const a = await createMock('api.a', bridge, store);
-      const b = await createMock('api2.b', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { a: () => 1 }, api2: { b: () => 2 } });
+      const a = await createMock('api.a', activeWindow, store);
+      const b = await createMock('api2.b', activeWindow, store);
       (window.api as { a: () => unknown }).a();
       (window.api2 as { b: () => unknown }).b();
       await a.update();
@@ -106,9 +105,9 @@ describe('allMocks helpers', () => {
     });
 
     it('should finish the bulk op and then report the mock that threw', async () => {
-      const { bridge, window } = makeBridge({ api: { a: () => 1, b: () => 2 } });
-      const a = await createMock('api.a', bridge, store);
-      const b = await createMock('api.b', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { a: () => 1, b: () => 2 } });
+      const a = await createMock('api.a', activeWindow, store);
+      const b = await createMock('api.b', activeWindow, store);
       (window.api as { a: () => unknown }).a();
       (window.api as { b: () => unknown }).b();
       await a.update();
@@ -125,11 +124,11 @@ describe('allMocks helpers', () => {
     });
 
     it('should attempt every mock against a dead connection and still empty the store', async () => {
-      const { bridge } = makeBridge({ api: { a: () => 1, b: () => 2, c: () => 3 } });
-      await createMock('api.a', bridge, store);
-      await createMock('api.b', bridge, store);
-      await createMock('api.c', bridge, store);
-      const send = vi.mocked(bridge.send);
+      const { activeWindow } = makeBridge({ api: { a: () => 1, b: () => 2, c: () => 3 } });
+      await createMock('api.a', activeWindow, store);
+      await createMock('api.b', activeWindow, store);
+      await createMock('api.c', activeWindow, store);
+      const send = vi.mocked((await activeWindow()).bridge.send);
       send.mockClear().mockRejectedValue(new Error('WebSocket is not connected'));
 
       await expect(restoreAllMocks(store)).rejects.toMatchObject({
@@ -141,8 +140,8 @@ describe('allMocks helpers', () => {
     });
 
     it('should reset implementations across all mocks', async () => {
-      const { bridge, window } = makeBridge({ api: { a: () => 1 } });
-      const a = await createMock('api.a', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { a: () => 1 } });
+      const a = await createMock('api.a', activeWindow, store);
       await a.mockReturnValue(5);
       expect((window.api as { a: () => unknown }).a()).toBe(5);
 
@@ -154,9 +153,9 @@ describe('allMocks helpers', () => {
     it('should restore originals and empty the store on restoreAllMocks', async () => {
       const origA = (): string => 'a';
       const origB = (): string => 'b';
-      const { bridge, window } = makeBridge({ api: { a: origA, b: origB } });
-      await createMock('api.a', bridge, store);
-      await createMock('api.b', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { a: origA, b: origB } });
+      await createMock('api.a', activeWindow, store);
+      await createMock('api.b', activeWindow, store);
 
       await restoreAllMocks(store);
 

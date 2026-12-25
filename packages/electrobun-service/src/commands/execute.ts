@@ -45,12 +45,20 @@ interface RemoteObject {
   description?: string;
 }
 
-interface EvaluateResponse {
+export interface EvaluateResponse {
   result?: RemoteObject;
   exceptionDetails?: {
     text?: string;
     exception?: { description?: string; value?: unknown };
   };
+}
+
+/** Runs a script in one window: the part of the CDP bridge that `execute` and the mocks use. */
+export interface EvaluateBridge {
+  send(
+    method: 'Runtime.evaluate',
+    params: { expression: string; returnByValue?: boolean; awaitPromise?: boolean },
+  ): Promise<unknown>;
 }
 
 /**
@@ -103,19 +111,19 @@ function wrapStringScript(script: string, args: unknown[]): string {
 }
 
 /**
- * Evaluate a raw JS expression in the active CEF content target and return its
+ * Evaluate a raw JS expression in the bridge's window and return its
  * (returned-by-value) result. Centralises `Runtime.evaluate` + exception
  * handling for both `execute` and the mock layer. Never issues Page.navigate.
  */
-export async function evaluateInActiveTarget<ReturnValue>(
-  bridge: CdpBridge,
+export async function evaluateScript<ReturnValue>(
+  bridge: EvaluateBridge,
   expression: string,
   context = 'browser.electrobun.execute',
 ): Promise<ReturnValue> {
   return evaluatedValue<ReturnValue>(await sendEvaluate(bridge, expression), context);
 }
 
-function sendEvaluate(bridge: CdpBridge, expression: string): Promise<EvaluateResponse> {
+function sendEvaluate(bridge: EvaluateBridge, expression: string): Promise<EvaluateResponse> {
   return bridge.send('Runtime.evaluate', {
     expression,
     returnByValue: true,

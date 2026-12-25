@@ -31,6 +31,7 @@ vi.mock('@wdio/native-cdp-bridge', () => ({
     connect = connectMock;
     send = sendMock;
     switchTarget = switchTargetMock;
+    sendTo = (_label: string, ...args: unknown[]) => sendMock(...args);
     listWindows = listWindowsMock;
     listTargets = targetsMock;
     activeLabel = 'main';
@@ -753,6 +754,7 @@ describe('ElectrobunWorkerService', () => {
         sessionId: 'w3c',
         options: { protocol: 'http', hostname: '127.0.0.1', port: 9333 },
         execute: vi.fn().mockResolvedValue([]),
+        getWindowHandle: vi.fn().mockResolvedValue('h0'),
         getWindowHandles: vi.fn().mockResolvedValue(['h0', 'h1']),
         switchToWindow: vi.fn().mockResolvedValue(undefined),
       } as unknown as WebdriverIO.Browser & { execute: ReturnType<typeof vi.fn> };
