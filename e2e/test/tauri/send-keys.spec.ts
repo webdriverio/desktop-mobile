@@ -5,7 +5,7 @@ import '@wdio/native-types';
 
 /**
  * Exercises element send-keys against a real `<input>`:
- *  - value round-trips (plain text via setValue/addValue) on every provider and platform;
+ *  - value round-trips (plain text via setValue/addValue);
  *  - a special key (Enter) submits the form via a *trusted* event — gated to Windows/WebView2 +
  *    embedded, the only path that routes keys through CDP. Implicit form submission is a
  *    trusted-input gate, so Blink submits only for a trusted Enter, exactly as it needs a trusted
@@ -33,7 +33,12 @@ describe('element send-keys', () => {
     expect(await input.getValue()).toBe('hello');
   });
 
-  it('should append to an input value with addValue', async () => {
+  it('should append to an input value with addValue', async function () {
+    // CrabNebula's macOS driver replaces the value instead.
+    if (process.platform === 'darwin' && driverProvider === 'crabnebula') {
+      this.skip();
+    }
+
     const input = browser.$('#text-input');
     await input.setValue('foo');
     await input.addValue('bar');
