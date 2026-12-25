@@ -260,10 +260,7 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
 
     const localElectronVersion = await getElectronVersion(pkg);
 
-    // Track unique binary paths for AppArmor workaround
-    const uniqueBinaryPaths = new Set<string>();
-    let apparmorAutoInstall: ElectronServiceGlobalOptions['apparmorAutoInstall'] =
-      this.#globalOptions.apparmorAutoInstall;
+    const apparmorBinaries = new Map<ElectronServiceGlobalOptions['apparmorAutoInstall'], Set<string>>();
 
     await Promise.all(
       caps.map(async (cap) => {
@@ -295,14 +292,9 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           appBinaryPath,
           appEntryPoint,
           appArgs = defaultAppArgs,
-          apparmorAutoInstall: capApparmorAutoInstall,
+          apparmorAutoInstall = this.#globalOptions.apparmorAutoInstall,
           electronBuilderConfig,
         } = Object.assign({}, this.#globalOptions, cap[CUSTOM_CAPABILITY_NAME]);
-
-        // Use capability-level apparmorAutoInstall if provided, otherwise keep the existing value
-        if (capApparmorAutoInstall !== undefined) {
-          apparmorAutoInstall = capApparmorAutoInstall;
-        }
 
         // Handle path validation and resolution with proper precedence
         if (appEntryPoint || appBinaryPath) {
@@ -365,9 +357,9 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
           }
         }
 
-        // Collect binary path for AppArmor workaround (applied once per unique path after loop)
         if (appBinaryPath) {
-          uniqueBinaryPaths.add(appBinaryPath);
+          const binaries = apparmorBinaries.get(apparmorAutoInstall) ?? new Set();
+          apparmorBinaries.set(apparmorAutoInstall, binaries.add(appBinaryPath));
         }
 
         // The map had no entry — probe the binary (see https://github.com/webdriverio/desktop-mobile/issues/578).
@@ -431,9 +423,8 @@ export default class ElectronLaunchService implements Services.ServiceInstance {
       throw severeServiceError('Failed setting up Electron session', err);
     });
 
-    // Apply AppArmor workaround once per session with all discovered binary paths
-    if (uniqueBinaryPaths.size > 0) {
-      applyApparmorWorkaround(Array.from(uniqueBinaryPaths), apparmorAutoInstall);
+    for (const [installMode, binaries] of apparmorBinaries) {
+      applyApparmorWorkaround([...binaries], installMode);
     }
   }
 

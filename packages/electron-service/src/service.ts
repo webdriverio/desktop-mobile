@@ -39,7 +39,7 @@ import { createElectronBrowserModeMock } from './mock.js';
 import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { readNativeMocks } from './nativeMockSync.js';
-import { ServiceConfig } from './serviceConfig.js';
+import { ServiceConfig, sessionCapabilities } from './serviceConfig.js';
 import { isInternalCommand } from './utils.js';
 import { clearPuppeteerSessions, ensureActiveWindowFocus, getActiveWindowHandle, getPuppeteer } from './window.js';
 
@@ -346,7 +346,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
 
       stage = 'initCdpBridge:root';
       log.info('Initialising CDP bridge...');
-      const bridge = isMultiremote(this.browser) ? NO_BRIDGE : await initCdpBridge(this.cdpOptions, capabilities);
+      const bridge = isMultiremote(this.browser)
+        ? NO_BRIDGE
+        : await initCdpBridge(this.cdpOptions, sessionCapabilities(capabilities));
       const cdpBridge = connectedBridge(bridge);
 
       // Initialize log capture if enabled

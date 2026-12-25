@@ -31,6 +31,26 @@ describe('ServiceConfig', () => {
       expect(config.cdpOptions).toStrictEqual({ [internalOption]: expected });
     });
 
+    it('should pass on a retry count and wait interval of 0, and keep the default timeout', () => {
+      const config = new MockServiceConfig(
+        { cdpBridgeTimeout: 0, cdpBridgeWaitInterval: 0, cdpBridgeRetryCount: 0 },
+        {},
+      );
+      expect(config.cdpOptions).toStrictEqual({ waitInterval: 0, connectionRetryCount: 0 });
+    });
+
+    it('should read the options and user data directory of W3C capabilities', () => {
+      const config = new MockServiceConfig({}, {
+        alwaysMatch: {
+          'goog:chromeOptions': { args: ['--user-data-dir=/tmp/app'] },
+          'wdio:electronServiceOptions': { clearMocks: true },
+        },
+        firstMatch: [],
+      } as WebdriverIO.Capabilities);
+      expect(config.globalOptions).toStrictEqual({ clearMocks: true });
+      expect(config.userDataDir).toBe('/tmp/app');
+    });
+
     it('should keep a service option that the capability leaves undefined', () => {
       const config = new MockServiceConfig(
         { restoreMocks: true },
