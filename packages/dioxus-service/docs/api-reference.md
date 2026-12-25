@@ -12,7 +12,7 @@ Run JavaScript in the app's webview, with access to the app's Rust commands thro
 
 **Parameters:**
 
-- `script` (Function | string) - JavaScript code to execute. A function, or a string holding a function's source, gets a `DioxusAPIs` object (`dx`) and then `args`. Any other string runs as it would in `browser.execute()`, with `args` in `arguments`
+- `script` (Function | string) - JavaScript code to execute. A function, or a string holding a function's source, gets a `DioxusAPIs` object (`dx`) and then `args`. Any other string runs as an async function body, with `args` in `arguments`, and returns the value of a single expression
 - `...args` (any[]) - Additional arguments passed to the script
 
 **Returns:** `Promise<ReturnValue>`

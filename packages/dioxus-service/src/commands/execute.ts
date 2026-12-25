@@ -5,8 +5,8 @@
 //   - `execute`: the user-facing API. Accepts a function or a raw string
 //     script. A function, or a string holding a function's source, is wrapped
 //     so the user's callback receives `dx = window.__WDIO_DIOXUS__` as its
-//     first arg. Other strings go to `browser.execute()` unchanged, so
-//     `arguments` holds the args.
+//     first arg. Any other string runs as an async function body, with the
+//     args in `arguments`, and returns the value of a single expression.
 //
 //   - `runInterceptorScript`: calls DioxusAdapter's mock scripts, which are
 //     function literals, with `window.__WDIO_DIOXUS__` as `dx`.
@@ -15,7 +15,7 @@
 
 import { runOnEachInstance } from '@wdio/native-core';
 import type { DioxusAPIs } from '@wdio/native-types';
-import { isFunctionSource, isMultiremote } from '@wdio/native-utils';
+import { isFunctionSource, isMultiremote, wrapStringScriptBody } from '@wdio/native-utils';
 
 // Sessions on the embedded driver, where function-form execute() results come back in the envelope.
 const embeddedBrowsers = new WeakSet<WebdriverIO.Browser>();
@@ -96,11 +96,12 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     return isEmbedded ? unwrapEnvelope<Awaited<ReturnValue>>(raw) : (raw as Awaited<ReturnValue>);
   }
 
-  // String-form scripts are passed through without an envelope. The embedded
-  // driver runs them as plain IIFEs; unwrapping here would corrupt any plain
-  // object result. String-form cannot distinguish undefined from null on the
-  // embedded driver — use function-form if that matters.
-  const raw = await browser.execute(script as string, ...args);
+  // No envelope here, so a string script's undefined comes back as null.
+  // The args go through the driver, which turns element references into nodes.
+  const raw = await browser.execute(
+    `return (async function () { ${wrapStringScriptBody(script as string)}}).apply(null, arguments);`,
+    ...args,
+  );
   return raw as Awaited<ReturnValue>;
 }
 

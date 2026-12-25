@@ -108,7 +108,7 @@ describe('DioxusWorkerService', () => {
     const result = await (browser as unknown as Installed).dioxus.execute('return 1');
 
     expect(result).toBe('out');
-    expect(browser.execute).toHaveBeenCalledWith('return 1');
+    expect(browser.execute).toHaveBeenCalledWith(expect.stringContaining('return 1'));
   });
 
   it('should expose a working isMockFunction', async () => {
