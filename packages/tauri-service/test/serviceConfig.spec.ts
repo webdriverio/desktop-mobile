@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appEnv, hideSecrets, mergeServiceOptions, resolveStartTimeout } from '../src/serviceConfig.js';
+import {
+  appEnv,
+  hideSecrets,
+  mergeServiceOptions,
+  resolveDriverProvider,
+  resolveStartTimeout,
+} from '../src/serviceConfig.js';
 
 describe('mergeServiceOptions', () => {
   it('should let capability options override global options', () => {
@@ -113,5 +119,15 @@ describe('hideSecrets', () => {
     expect(logged).toBe(
       '{"key":"***","bstack:options":{"accessKey":"***","authToken":"***","password":"***"},"appArgs":["--debug"],"windowLabel":"main"}',
     );
+  });
+});
+
+describe('resolveDriverProvider', () => {
+  it("should return 'embedded' when driverProvider is unset", () => {
+    expect(resolveDriverProvider({})).toBe('embedded');
+  });
+
+  it.each(['embedded', 'external', 'crabnebula'] as const)('should return %s when it is set', (driverProvider) => {
+    expect(resolveDriverProvider({ driverProvider })).toBe(driverProvider);
   });
 });

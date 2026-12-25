@@ -38,7 +38,7 @@ import {
   startEmbeddedDriver,
   stopEmbeddedDriver,
 } from './embeddedProvider.js';
-import { appEnv, hideSecrets, mergeServiceOptions } from './serviceConfig.js';
+import { appEnv, hideSecrets, mergeServiceOptions, resolveDriverProvider } from './serviceConfig.js';
 import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'launcher');
@@ -116,7 +116,7 @@ function mergeOptions(
 
 function assertSingleDriverProvider(globalOptions: TauriServiceGlobalOptions, capsList: TauriCapabilities[]): void {
   const providers = new Set(
-    capsList.map((cap) => mergeOptions(globalOptions, cap['wdio:tauriServiceOptions']).driverProvider ?? 'embedded'),
+    capsList.map((cap) => resolveDriverProvider(mergeOptions(globalOptions, cap['wdio:tauriServiceOptions']))),
   );
   if (providers.size > 1) {
     throw new SevereServiceError(
@@ -210,7 +210,7 @@ export default class TauriLaunchService {
     // Determine provider type
     const firstCap = capsList[0];
     const mergedOptions = mergeOptions(this.options, firstCap?.['wdio:tauriServiceOptions']);
-    const isCrabNebula = mergedOptions.driverProvider === 'crabnebula';
+    const isCrabNebula = resolveDriverProvider(mergedOptions) === 'crabnebula';
     const isEmbedded = isEmbeddedProvider(mergedOptions);
 
     if (isEmbedded && !mergedOptions.driverProvider) {
@@ -839,7 +839,7 @@ export default class TauriLaunchService {
       let driverEnv = workerEnv;
 
       // CrabNebula on macOS: spawn dedicated test-runner-backend per worker
-      if (process.platform === 'darwin' && workerOptions.driverProvider === 'crabnebula') {
+      if (process.platform === 'darwin' && resolveDriverProvider(workerOptions) === 'crabnebula') {
         const manageBackend = workerOptions.crabnebulaManageBackend ?? true;
         if (manageBackend) {
           // Allocate unique port for this worker's backend using PortManager

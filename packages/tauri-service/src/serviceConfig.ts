@@ -1,7 +1,7 @@
 import type { LogLevel } from '@wdio/native-types';
 import { mergeEnv } from '@wdio/native-utils';
 
-import type { TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
+import type { DriverProvider, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 export const DEFAULT_LOG_LEVEL: LogLevel = 'info';
 
@@ -22,6 +22,11 @@ export function mergeServiceOptions(
     frontendLogLevel: merged.frontendLogLevel ?? 'info',
     logLevel: merged.logLevel ?? DEFAULT_LOG_LEVEL,
   };
+}
+
+// Takes merged options
+export function resolveDriverProvider(options: TauriServiceOptions): DriverProvider {
+  return options.driverProvider ?? 'embedded';
 }
 
 // The app's environment: its configured env over process.env, and what the service sets for the instance over both
