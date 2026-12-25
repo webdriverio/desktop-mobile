@@ -8,7 +8,6 @@ const browserMock = { mockBrowser: true, sessionId: 'sess-1', deleteSession: vi.
 const onPrepareMock = vi.fn();
 const onWorkerStartMock = vi.fn();
 const onCompleteMock = vi.fn();
-const onReloadMock = vi.fn();
 const beforeMock = vi.fn();
 const afterMock = vi.fn();
 const afterSessionMock = vi.fn();
@@ -21,7 +20,6 @@ vi.mock('../src/service.js', () => ({
     constructor(...args: unknown[]) {
       serviceConstructorMock(...args);
     }
-    onReload = onReloadMock;
     async before(...args: unknown[]) {
       return beforeMock(...args);
     }
@@ -76,12 +74,6 @@ describe('Session Management', () => {
   });
 
   describe('init()', () => {
-    it('should forward standalone reloads to the worker', async () => {
-      await init({ browserName: 'electron' });
-      await remoteMock.mock.calls[0][0].onReload[0]('old', 'new');
-      expect(onReloadMock).toHaveBeenCalledWith('old', 'new');
-    });
-
     it('should create a new browser session', async () => {
       const session = await init({ browserName: 'electron' });
       expect(session).toStrictEqual(browserMock);

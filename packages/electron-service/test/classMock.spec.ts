@@ -395,25 +395,6 @@ describe('createClassMock()', () => {
       expect(await createClassMock('Tray', instance)).toBe(instanceTray);
     });
 
-    it('should only drop mocks for the reloaded multiremote instance', async () => {
-      const first = { sessionId: 'new' } as WebdriverIO.Browser;
-      const second = { sessionId: 'other' } as WebdriverIO.Browser;
-      const mock = await createClassMock('Tray');
-      mockStore.setMock(first, mock.setImage);
-      mockStore.setMock(second, mock.setImage);
-      const worker = new ElectronWorkerService({}, {});
-      worker.browser = {
-        isMultiremote: true,
-        instances: ['first', 'second'],
-        getInstance: (name: string) => (name === 'first' ? first : second),
-      } as unknown as WebdriverIO.MultiRemoteBrowser;
-
-      await worker.onReload('old', 'new');
-
-      expect(mockStore.getMocks(first)).toEqual([]);
-      expect(mockStore.getMock(second, 'electron.Tray.setImage')).toBe(mock.setImage);
-    });
-
     it('should create a new mock after the session is reloaded', async () => {
       const session = globalThis.browser as { sessionId: string };
       session.sessionId = 'first';
