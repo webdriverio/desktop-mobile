@@ -142,6 +142,8 @@ export interface ResolveEdgeVersionOptions {
   edgeDriverVersion?: string;
   /** The app's runtime env; the resolver reads `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` from it. */
   env?: Record<string, string>;
+  /** `tauri:options.webviewOptions.browserExecutableFolder`, which msedgedriver hands to the app. */
+  browserExecutableFolder?: string;
 }
 
 export interface ResolvedEdgeVersion {
@@ -156,11 +158,12 @@ const EDGEDRIVER_VERSION_ENV = 'EDGEDRIVER_VERSION';
 /**
  * Decide which Edge/WebView2 version msedgedriver should match, in precedence order:
  *   1. an explicit driver pin (`edgeDriverVersion` option / `EDGEDRIVER_VERSION`) — used verbatim;
- *   2. a fixed-version runtime folder (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`) — the app renders with
- *      that runtime, not the machine's Evergreen, so its version is what the driver must match;
+ *   2. a fixed-version runtime folder (`webviewOptions.browserExecutableFolder`, else
+ *      `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`) — the app renders with that runtime, not the machine's
+ *      Evergreen, so its version is what the driver must match;
  *   3. the Evergreen runtime from the registry (the default).
- * The folder env is read with the app's own precedence — `options.env` over `process.env`
- * (`{ ...process.env, ...options.env }`) — so the resolver sees the folder the app actually uses.
+ * The folder env is read with the app's own precedence, `options.env` over `process.env`, so the resolver sees the
+ * folder the app actually uses.
  */
 export async function resolveTargetEdgeVersion(
   options: ResolveEdgeVersionOptions = {},
@@ -175,14 +178,18 @@ export async function resolveTargetEdgeVersion(
     );
   }
 
-  const fixedFolder = options.env?.[WEBVIEW2_FOLDER_ENV] ?? process.env[WEBVIEW2_FOLDER_ENV];
+  const fixedFolder =
+    options.browserExecutableFolder ?? options.env?.[WEBVIEW2_FOLDER_ENV] ?? process.env[WEBVIEW2_FOLDER_ENV];
   if (fixedFolder) {
     const version = await detectFixedRuntimeVersion(fixedFolder);
     if (version) {
       return { version, source: 'fixed-runtime' };
     }
+    const folderSetting = options.browserExecutableFolder
+      ? 'webviewOptions.browserExecutableFolder'
+      : WEBVIEW2_FOLDER_ENV;
     log.warn(
-      `${WEBVIEW2_FOLDER_ENV} is set (${fixedFolder}) but no readable ${FIXED_RUNTIME_EXE} was found ` +
+      `${folderSetting} is set (${fixedFolder}) but no readable ${FIXED_RUNTIME_EXE} was found ` +
         'in it — falling back to the Evergreen runtime version.',
     );
   }
@@ -272,7 +279,7 @@ export async function findMsEdgeDriver(): Promise<{ path?: string; version?: str
     const { stdout: pathResult } = await execAsync('where msedgedriver.exe 2>nul', {
       encoding: 'utf8',
     });
-    const driverPath = pathResult.trim().split('\n')[0];
+    const driverPath = pathResult.trim().split(/\r?\n/)[0];
 
     if (driverPath && existsSync(driverPath)) {
       // Get version
@@ -281,7 +288,7 @@ export async function findMsEdgeDriver(): Promise<{ path?: string; version?: str
           encoding: 'utf8',
           timeout: 5000,
         });
-        const match = versionOutput.match(/MSEdgeDriver ([\d.]+)/);
+        const match = versionOutput.match(/(?:MSEdgeDriver|Microsoft Edge WebDriver) ([\d.]+)/);
         if (match) {
           log.debug(`Found msedgedriver ${match[1]} at ${driverPath}`);
           return { path: driverPath, version: match[1] };
@@ -388,8 +395,9 @@ try {
 
     Write-Host "Download successful, extracting..."
 
-    # Extract
-    Expand-Archive -Path $zipPath -DestinationPath $downloadDir -Force
+    # Expand-Archive breaks on some Windows PowerShell 5.1 setups; ZipFile's two-argument overload doesn't.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $downloadDir)
     Remove-Item $zipPath -ErrorAction SilentlyContinue
 
     # Verify extracted
@@ -446,6 +454,15 @@ try {
   }
 }
 
+// Drivers downloaded in this process. Each download goes to a new folder that `where` won't find, so a later check,
+// such as another standalone session's, reuses one from here rather than download it again.
+const downloadedDrivers: Array<{ path: string; version: string }> = [];
+
+// For tests: forget the drivers downloaded so far
+export function clearDownloadedMsEdgeDrivers(): void {
+  downloadedDrivers.length = 0;
+}
+
 /**
  * Ensure msedgedriver is available and matches Edge version
  * This is the main entry point for Edge driver management
@@ -471,14 +488,14 @@ export async function ensureMsEdgeDriver(
   log.info(`Target Edge/WebView2 version ${edgeVersion} (source: ${source})`);
   const edgeMajor = getMajorVersion(edgeVersion);
 
+  // An explicit pin (`source: 'override'`) must match the driver exactly; the runtime-derived
+  // paths only need the shared major, since Edge and its driver drift in the lower version parts.
+  const isCompatible = (version: string) =>
+    source === 'override' ? version === edgeVersion : getMajorVersion(version) === edgeMajor;
+
   const existing = await findMsEdgeDriver();
   if (existing.path && existing.version) {
-    // An explicit pin (`source: 'override'`) must match the driver exactly; the runtime-derived
-    // paths only need the shared major, since Edge and its driver drift in the lower version parts.
-    const compatible =
-      source === 'override' ? existing.version === edgeVersion : getMajorVersion(existing.version) === edgeMajor;
-
-    if (compatible) {
+    if (isCompatible(existing.version)) {
       log.info(`✅ msedgedriver ${existing.version} matches Edge ${edgeVersion}`);
       return Ok({
         driverPath: existing.path,
@@ -489,16 +506,28 @@ export async function ensureMsEdgeDriver(
     }
 
     log.warn(`❌ Version mismatch: msedgedriver ${existing.version} != Edge ${edgeVersion}`);
+  } else if (existing.path) {
+    log.warn(`Ignoring msedgedriver at ${existing.path}: couldn't read its version from \`--version\``);
+  }
+
+  const reusable = downloadedDrivers.find((driver) => isCompatible(driver.version) && existsSync(driver.path));
+  if (reusable) {
+    log.info(`✅ Reusing msedgedriver ${reusable.version}, downloaded earlier in this process`);
+    return Ok({
+      driverPath: reusable.path,
+      driverVersion: reusable.version,
+      edgeVersion,
+      method: 'found' as const,
+    });
   }
 
   if (autoDownload) {
     try {
       log.info(`Attempting to download msedgedriver ${edgeVersion}...`);
       const downloaded = await downloadMsEdgeDriver(edgeVersion, source === 'override');
+      downloadedDrivers.push({ path: downloaded.path, version: downloaded.version });
 
-      process.env.PATH = `${join(downloaded.path, '..')}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}`;
-
-      log.info(`✅ Downloaded and configured msedgedriver ${downloaded.version}`);
+      log.info(`✅ Downloaded msedgedriver ${downloaded.version}`);
       return Ok({
         driverPath: downloaded.path,
         driverVersion: downloaded.version,

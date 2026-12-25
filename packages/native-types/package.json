@@ -1,6 +1,6 @@
 {
   "name": "@wdio/native-types",
-  "version": "2.6.1",
+  "version": "3.0.0",
   "description": "Type definitions for WebdriverIO Native Desktop Services (Electron and Tauri)",
   "homepage": "https://github.com/webdriverio/desktop-mobile/tree/main/packages/native-types",
   "license": "MIT",
@@ -24,7 +24,7 @@
     ]
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1"
   },
   "scripts": {
     "clean": "shx rm -rf dist coverage .turbo",
@@ -32,13 +32,15 @@
     "dev": "node ../../scripts/build-package.ts --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "@wdio/native-spy": "workspace:*"
+  },
   "devDependencies": {
     "@electron-forge/shared-types": "^8.0.1",
-    "@electron/packager": "^20.3.0",
-    "@types/node": "^26.6.5",
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^26.6.11",
     "@wdio/bundler": "workspace:*",
     "@wdio/globals": "catalog:default",
-    "@wdio/native-spy": "workspace:*",
     "@wdio/types": "catalog:default",
     "builder-util": "^26.16.0",
     "electron": "catalog:default",
@@ -61,8 +63,8 @@
     "directory": "packages/native-types"
   },
   "peerDependencies": {
-    "@wdio/types": "^9.0.0 || ^10.0.0",
-    "webdriverio": "^9.0.0 || ^10.0.0"
+    "@wdio/types": "^9.33.0 || ^10.2.0",
+    "webdriverio": "^9.33.0 || ^10.2.0"
   },
   "peerDependenciesMeta": {
     "@wdio/types": {

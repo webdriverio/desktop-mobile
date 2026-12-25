@@ -8,8 +8,7 @@ use crate::server::AppState;
 
 /// Element screenshots fail rather than return a blank image until #741 captures them natively.
 pub(crate) const UNSUPPORTED: &str = "element screenshots are not supported by the Dioxus \
-  embedded driver yet (https://github.com/webdriverio/desktop-mobile/issues/741); on Windows and \
-  Linux, the external driver provider supports them";
+  embedded driver yet (https://github.com/webdriverio/desktop-mobile/issues/741)";
 
 /// GET `/session/{session_id}/screenshot`
 ///

@@ -141,12 +141,6 @@
       "persistent": true,
       "cache": false
     },
-    "@repo/e2e#build": {
-      "dependsOn": [
-        "@wdio/electron-service#build",
-        "@wdio/tauri-service#build"
-      ]
-    },
     "@repo/e2e#protocol-install:electron-builder": {
       "cache": false
     },
@@ -219,6 +213,15 @@
         "@repo/e2e#protocol-install:tauri"
       ],
       "cache": false
+    },
+    "@wdio/bundler#test:integration": {
+      "dependsOn": [
+        "^build",
+        "build"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
     },
     "@wdio/dioxus-bridge#build": {
       "dependsOn": [
@@ -334,6 +337,15 @@
       "outputs": [
         "target/**"
       ]
+    },
+    "dioxus-e2e-app#build": {
+      "dependsOn": [
+        "@wdio/dioxus-bridge#build"
+      ],
+      "cache": false
+    },
+    "electrobun-e2e-app#build": {
+      "cache": false
     },
     "tauri-app-example#build": {
       "dependsOn": [

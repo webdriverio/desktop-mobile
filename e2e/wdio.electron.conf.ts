@@ -93,13 +93,12 @@ async function getElectronConfigContext(): Promise<ElectronConfigContext> {
 
     try {
       // Import async utilities and resolve binary path directly
-      const { getBinaryPath, getAppBuildInfo, getElectronVersion } = await import('@wdio/electron-service');
+      const { getBinaryPath, getAppBuildInfo } = await import('@wdio/electron-service');
       const { isOk } = await import('@wdio/native-utils');
 
       const pkg = { packageJson, path: packageJsonPath };
-      const electronVersion = await getElectronVersion(pkg);
       const appBuildInfo = await getAppBuildInfo(pkg);
-      const binaryResult = await getBinaryPath(packageJsonPath, appBuildInfo, electronVersion);
+      const binaryResult = await getBinaryPath(packageJsonPath, appBuildInfo);
 
       // Extract the actual path string from the result object
       if (!isOk(binaryResult)) {
@@ -186,7 +185,8 @@ type StandardCapabilities = ElectronCapability[];
 let capabilities: MultiremoteCapabilities | StandardCapabilities;
 
 if (envContext.isMultiremote) {
-  // Multiremote configuration
+  // Multiremote configuration. Log capture is set at service level (see `services`), so the logging
+  // spec checks that it reaches every instance.
   capabilities = {
     browserA: {
       capabilities: {
@@ -196,10 +196,7 @@ if (envContext.isMultiremote) {
           appArgs: ['--foo', '--bar=baz', '--browser=A'],
           apparmorAutoInstall: 'sudo',
           restoreMocks: true,
-          captureMainProcessLogs: true,
-          captureRendererLogs: true,
           mainProcessLogLevel: 'info',
-          rendererLogLevel: 'info',
         },
       },
     },
@@ -210,11 +207,9 @@ if (envContext.isMultiremote) {
           ...(envContext.isScript ? { appEntryPoint } : { appBinaryPath }),
           appArgs: ['--foo', '--bar=baz', '--browser=B'],
           apparmorAutoInstall: 'sudo',
-          restoreMocks: true,
-          captureMainProcessLogs: true,
-          captureRendererLogs: true,
+          // browserA restores mocks and browserB doesn't, so a test can check each instance applies its own option.
+          restoreMocks: false,
           mainProcessLogLevel: 'info',
-          rendererLogLevel: 'info',
         },
       },
     },
@@ -254,7 +249,9 @@ export const config: WdioElectronConfig = {
   waitforTimeout: 10000,
   connectionRetryTimeout: 120000,
   connectionRetryCount: 3,
-  services: ['electron'],
+  services: envContext.isMultiremote
+    ? [['electron', { captureMainProcessLogs: true, captureRendererLogs: true, rendererLogLevel: 'info' }]]
+    : ['electron'],
   framework: 'mocha',
   reporters: ['spec'],
   // Regression harness for user command-override composition: register a user

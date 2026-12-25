@@ -1,34 +1,24 @@
-import { requireInstance } from '@wdio/native-core';
+import { instanceFailuresError, requireInstance, settleOnEach } from '@wdio/native-core';
+import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriMock } from '@wdio/native-types';
-import { createLogger, errorMessage, isMultiremote, type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
-import { createMock } from '../mock.js';
+import {
+  createLogger,
+  isMultiremote,
+  type MockLifecycleOp,
+  runBulkMockOp,
+  targetMatcher,
+  targetPattern,
+} from '@wdio/native-utils';
+import { createMock, isBrowserMode, registerNativeMockAgain } from '../mock.js';
 import mockStore from '../mockStore.js';
 
 const log = createLogger('tauri-service', 'mock');
+const interceptor = createIpcInterceptor('tauri');
+const SPY_CHECK_SCRIPT = `return typeof window.__wdio_spy__?.fn === 'function'`;
+const pendingRegistrations = new WeakMap<WebdriverIO.Browser, Map<string, Promise<TauriMock>>>();
 
 interface TauriServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
-}
-
-/**
- * Escapes special regex characters in a string
- */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Checks if a mock should be processed based on the optional command prefix
- * @param mockName - Full mock name (e.g., "tauri.read_clipboard")
- * @param commandPrefix - Optional prefix to filter by (e.g., "read")
- * @returns true if the mock should be processed
- */
-function shouldProcessMock(mockName: string, commandPrefix?: string): boolean {
-  if (!commandPrefix) {
-    return true;
-  }
-  const escapedPrefix = escapeRegex(commandPrefix);
-  return new RegExp(`^tauri\\.${escapedPrefix}`).test(mockName);
 }
 
 function getMockBrowser(context: TauriServiceContext | undefined): WebdriverIO.Browser | undefined {
@@ -56,130 +46,225 @@ function getMockBrowser(context: TauriServiceContext | undefined): WebdriverIO.B
   return globalThis.browser as WebdriverIO.Browser | undefined;
 }
 
+async function ensureBrowserModeMockRegistered(browserContext: WebdriverIO.Browser, command: string): Promise<void> {
+  const checkScript = `return (${interceptor.buildRegistrationCheckScript(command)})()`;
+  const registerScript = `return (${interceptor.buildRegistrationScript(command)})()`;
+  const registerIfMissing = async (browser: WebdriverIO.Browser) => {
+    if (await browser.execute(checkScript)) {
+      return;
+    }
+    if (!(await browser.execute(SPY_CHECK_SCRIPT))) {
+      throw new Error(
+        `browser.tauri.mock("${command}"): the page was reloaded outside browser.url(), which removed the service's mock setup. ` +
+          'Load the page with browser.url(), then call mock() again.',
+      );
+    }
+    await browser.execute(registerScript);
+  };
+
+  await registerIfMissing(browserContext);
+}
+
+async function registerAgainAndReset(
+  browserContext: WebdriverIO.Browser,
+  existing: TauriMock,
+  command: string,
+): Promise<void> {
+  try {
+    if (isBrowserMode(browserContext)) {
+      await ensureBrowserModeMockRegistered(browserContext, command);
+    } else {
+      await registerNativeMockAgain(existing);
+    }
+  } catch (error) {
+    // The script may have registered before failing, so reset the outer mock to match
+    try {
+      await existing.mockReset();
+    } catch (resetError) {
+      log.debug(`[${command}] Reset after a failed registration also failed:`, resetError);
+    }
+    throw error;
+  }
+  await existing.mockReset();
+}
+
 export async function mock(this: TauriServiceContext | undefined, command: string): Promise<TauriMock> {
+  // A root mock gets no calls from the apps, so not.toHaveBeenCalled() would always pass
+  if (this?.browser && isMultiremote(this.browser)) {
+    throw new Error(
+      "browser.tauri.mock() can't be called on the multiremote root. " +
+        `Call it on each instance instead: browser.getInstance('<name>').tauri.mock('${command}')`,
+    );
+  }
   const browserContext = getMockBrowser(this);
   if (!browserContext) {
     throw new Error('mock requires a valid browser context');
   }
 
-  try {
-    const existingMock = mockStore.getMock(browserContext, `tauri.${command}`);
-    await existingMock.mockReset();
-    return existingMock;
-  } catch (_e) {
-    const newMock = await createMock(command, browserContext);
-    mockStore.setMock(browserContext, newMock);
-    return newMock;
+  const pending = pendingRegistrations.get(browserContext)?.get(command);
+  if (pending) {
+    return pending;
   }
+
+  const mockId = `tauri.${command}`;
+  const findMock = () => mockStore.getMocks(browserContext).find(([id]) => id === mockId)?.[1];
+  const existing = findMock();
+  if (existing) {
+    let inflight = pendingRegistrations.get(browserContext);
+    if (!inflight) {
+      inflight = new Map();
+      pendingRegistrations.set(browserContext, inflight);
+    }
+    const run = (async (): Promise<TauriMock> => {
+      await registerAgainAndReset(browserContext, existing, command);
+      // A mock whose window has closed drops itself from the store, so make a fresh one
+      if (findMock() === existing) {
+        return existing;
+      }
+      const freshMock = await createMock(command, browserContext);
+      mockStore.setMock(browserContext, freshMock);
+      return freshMock;
+    })();
+    const registration: Promise<TauriMock> = run.finally(() => {
+      if (inflight.get(command) === registration) {
+        inflight.delete(command);
+      }
+    });
+    inflight.set(command, registration);
+    return registration;
+  }
+
+  const newMock = await createMock(command, browserContext);
+  mockStore.setMock(browserContext, newMock);
+  return newMock;
 }
 
-type BulkAppCall = (browser: WebdriverIO.Browser) => Promise<unknown>;
+type BulkCommand = 'clearAllMocks' | 'resetAllMocks' | 'restoreAllMocks';
+// `pattern` is a RegExp source, because only JSON reaches the app. An empty string matches every mock.
+type BulkAppCall = (browser: WebdriverIO.Browser, pattern: string) => Promise<unknown>;
+
+export interface MockTarget {
+  name?: string;
+  caps?: WebdriverIO.Capabilities;
+  // Resolved when the op runs, so an instance that can't be found fails on its own
+  resolve: () => WebdriverIO.Browser;
+}
+
+export function getMockTargets(
+  browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
+  capabilities?: unknown,
+): MockTarget[] {
+  if (!isMultiremote(browser)) {
+    return [{ resolve: () => browser }];
+  }
+  const entries = capabilities as Record<string, { capabilities?: WebdriverIO.Capabilities } | undefined> | undefined;
+  return browser.instances.map((name) => ({
+    name,
+    caps: entries?.[name]?.capabilities,
+    resolve: () => requireInstance(browser, name),
+  }));
+}
+
+export async function runOnMockTargets(
+  commandName: BulkCommand,
+  targets: Array<MockTarget & { target?: string }>,
+): Promise<void> {
+  const { op, bulkAppCall } = BULK_COMMANDS[commandName];
+  const runOn = async ({ resolve, target }: MockTarget & { target?: string }) => {
+    const app = resolve();
+    const mocks = mockStore.getMocks(app);
+    const pattern = target ? targetPattern(target).source : '';
+    const count = await runBulkMockOp(mocks, op, {
+      matches: targetMatcher(target, 'tauri'),
+      bulkAppCall: bulkAppCall ? () => bulkAppCall(app, pattern) : undefined,
+    });
+    log.debug(`${commandName}: ${op} ran on ${count} of ${mocks.length} mocks${target ? ` (target: ${target})` : ''}`);
+  };
+
+  const { failures } = await settleOnEach(targets, runOn);
+  if (failures.length === 0) {
+    return;
+  }
+  // A single session has no instance name to add
+  if (failures.length === 1 && failures[0].name === undefined) {
+    throw failures[0].error;
+  }
+  throw instanceFailuresError(commandName, failures);
+}
 
 async function runOnMocks(
-  commandName: string,
+  commandName: BulkCommand,
   context: TauriServiceContext | undefined,
-  op: MockLifecycleOp,
-  commandPrefix: string | undefined,
-  bulkAppCall?: BulkAppCall,
+  target: string | undefined,
 ): Promise<void> {
   const browserContext = context?.browser || globalThis.browser;
   if (!browserContext) {
     throw new Error(`${commandName} requires a valid browser context`);
   }
-
-  const runOn = async (owner: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser, app?: WebdriverIO.Browser) => {
-    const mocks = mockStore.getMocks(owner);
-    const count = await runBulkMockOp(mocks, op, {
-      matches: (name) => shouldProcessMock(name, commandPrefix),
-      bulkAppCall: app && bulkAppCall ? () => bulkAppCall(app) : undefined,
-    });
-    log.debug(
-      `${commandName}: ${op} ran on ${count} of ${mocks.length} mocks${commandPrefix ? ` (prefix: ${commandPrefix})` : ''}`,
-    );
-  };
-
-  if (!isMultiremote(browserContext)) {
-    await runOn(browserContext, browserContext);
-    return;
-  }
-
-  // The root has no app of its own, so its mocks skip the in-app bulk call
-  const targets = [
-    ...browserContext.instances.map((name) => ({
-      name,
-      run: async () => {
-        const instance = requireInstance(browserContext, name);
-        await runOn(instance, instance);
-      },
-    })),
-    { name: 'the multiremote root', run: () => runOn(browserContext) },
-  ];
-  const results = await Promise.allSettled(targets.map(({ run }) => run()));
-  const failures = results.flatMap((result, i) =>
-    result.status === 'rejected' ? [{ name: targets[i].name, error: result.reason as unknown }] : [],
+  const targets = getMockTargets(browserContext);
+  await runOnMockTargets(
+    commandName,
+    targets.map((mockTarget) => ({ ...mockTarget, target })),
   );
-  if (failures.length === 0) {
-    return;
-  }
-  const message = `${commandName} failed on ${failures
-    .map(({ name, error }) => `${name}: ${errorMessage(error)}`)
-    .join('; ')}`;
-  throw failures.length === 1
-    ? new Error(message, { cause: failures[0].error })
-    : new AggregateError(
-        failures.map(({ error }) => error),
-        message,
-      );
 }
 
-export async function clearAllMocks(this: TauriServiceContext | undefined, commandPrefix?: string): Promise<void> {
-  await runOnMocks('clearAllMocks', this, 'mockClear', commandPrefix);
+export async function clearAllMocks(this: TauriServiceContext | undefined, target?: string): Promise<void> {
+  await runOnMocks('clearAllMocks', this, target);
 }
 
-export async function resetAllMocks(this: TauriServiceContext | undefined, commandPrefix?: string): Promise<void> {
-  await runOnMocks('resetAllMocks', this, 'mockReset', commandPrefix, (browser) =>
-    browser.execute<void, [string]>((prefix) => {
-      // @ts-expect-error - window.__wdio_mocks__ is defined by injection script
-      if (window.__wdio_mocks__) {
-        // @ts-expect-error - Reset each mock
-        for (const [commandName, mock] of Object.entries(window.__wdio_mocks__)) {
-          // Filter by prefix if provided
-          if (!prefix || commandName.startsWith(prefix)) {
-            // @ts-expect-error - mock has mockReset method
-            if (mock && typeof mock.mockReset === 'function') {
-              // @ts-expect-error - mock has mockReset method
-              mock.mockReset();
-            }
+export async function resetAllMocks(this: TauriServiceContext | undefined, target?: string): Promise<void> {
+  await runOnMocks('resetAllMocks', this, target);
+}
+
+export async function restoreAllMocks(this: TauriServiceContext | undefined, target?: string): Promise<void> {
+  await runOnMocks('restoreAllMocks', this, target);
+}
+
+interface InAppMocks {
+  __wdio_mocks__?: Record<string, { mockReset?: () => void } | undefined>;
+}
+
+function resetMocksInApp(browser: WebdriverIO.Browser, pattern: string): Promise<unknown> {
+  return browser.execute<void, [string]>((source) => {
+    // @ts-expect-error - window exists in browser context
+    const mocks = (window as InAppMocks).__wdio_mocks__;
+    if (mocks) {
+      const matcher = source ? new RegExp(source) : undefined;
+      for (const [commandName, mock] of Object.entries(mocks)) {
+        if (!matcher || matcher.test(commandName)) {
+          if (mock && typeof mock.mockReset === 'function') {
+            mock.mockReset();
           }
         }
       }
-    }, commandPrefix ?? ''),
-  );
+    }
+  }, pattern);
 }
 
-export async function restoreAllMocks(this: TauriServiceContext | undefined, commandPrefix?: string): Promise<void> {
-  await runOnMocks('restoreAllMocks', this, 'mockRestore', commandPrefix, (browser) =>
-    browser.execute<void, [string]>((prefix) => {
-      // @ts-expect-error - window.__wdio_mocks__ is defined by injection script
-      if (window.__wdio_mocks__) {
-        if (!prefix) {
-          // No prefix: clear all mocks
-          // @ts-expect-error - window.__wdio_mocks__ is defined by injection script
-          window.__wdio_mocks__ = {};
-        } else {
-          // With prefix: selectively delete matching mocks
-          // @ts-expect-error - window.__wdio_mocks__ is defined by injection script
-          for (const commandName of Object.keys(window.__wdio_mocks__)) {
-            if (commandName.startsWith(prefix)) {
-              // @ts-expect-error - window.__wdio_mocks__ is defined by injection script
-              delete window.__wdio_mocks__[commandName];
-            }
+function restoreMocksInApp(browser: WebdriverIO.Browser, pattern: string): Promise<unknown> {
+  return browser.execute<void, [string]>((source) => {
+    // @ts-expect-error - window exists in browser context
+    const app = window as InAppMocks;
+    if (app.__wdio_mocks__) {
+      if (!source) {
+        app.__wdio_mocks__ = {};
+      } else {
+        const matcher = new RegExp(source);
+        for (const commandName of Object.keys(app.__wdio_mocks__)) {
+          if (matcher.test(commandName)) {
+            delete app.__wdio_mocks__[commandName];
           }
         }
       }
-    }, commandPrefix ?? ''),
-  );
+    }
+  }, pattern);
 }
+
+const BULK_COMMANDS: Record<BulkCommand, { op: MockLifecycleOp; bulkAppCall?: BulkAppCall }> = {
+  clearAllMocks: { op: 'mockClear' },
+  resetAllMocks: { op: 'mockReset', bulkAppCall: resetMocksInApp },
+  restoreAllMocks: { op: 'mockRestore', bulkAppCall: restoreMocksInApp },
+};
 
 export function isMockFunction(fn: unknown): fn is import('@wdio/native-types').TauriMockInstance {
   return (

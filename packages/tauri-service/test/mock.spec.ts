@@ -17,6 +17,7 @@ vi.mock('../src/mockStore.js', () => ({
   default: {
     deleteMock: vi.fn(),
     getMock: vi.fn(),
+    getMocks: vi.fn(() => []),
     setMock: vi.fn(),
   },
 }));
@@ -26,22 +27,27 @@ vi.mock('../src/commands/execute.js', () => ({
 }));
 
 import { execute as tauriExecute } from '../src/commands/execute.js';
-import { createMock } from '../src/mock.js';
+import { createMock, getMockBatchHooks, type MockApplyData, registerNativeMockAgain } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
+import { clearWindowState } from '../src/window.js';
+import { setCurrentWindowLabel } from '../src/windowState.js';
 
 const mockExecute = vi.mocked(tauriExecute);
 
 function makeBrowser(): WebdriverIO.Browser {
-  return { isMultiremote: false } as unknown as WebdriverIO.Browser;
+  return { isMultiremote: false, sessionId: 'test-session' } as unknown as WebdriverIO.Browser;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(mockStore.getMocks).mockReturnValue([]);
+  clearWindowState();
   mockExecute.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  clearWindowState();
 });
 
 describe('createMock', () => {
@@ -55,6 +61,96 @@ describe('createMock', () => {
     const browser = makeBrowser();
     const mock = await createMock('my_cmd', browser);
     expect(mock.__isTauriMock).toBe(true);
+  });
+
+  it('should give native and browser-mode mocks batch hooks', async () => {
+    const nativeBrowser = makeBrowser();
+    mockExecute.mockResolvedValueOnce('popup');
+    const nativeMock = await createMock('read_clipboard', nativeBrowser);
+    expect(getMockBatchHooks(nativeMock)?.accessor).toStrictEqual({
+      kind: 'native',
+      command: 'read_clipboard',
+      windowLabel: 'popup',
+    });
+    expect(typeof getMockBatchHooks(nativeMock)?.applyCalls).toBe('function');
+
+    mockExecute.mockResolvedValueOnce(undefined);
+    const unlabelledMock = await createMock('ping', nativeBrowser);
+    expect(getMockBatchHooks(unlabelledMock)?.accessor).toStrictEqual({
+      kind: 'native',
+      command: 'ping',
+      windowLabel: undefined,
+    });
+
+    const browserMode = {
+      isMultiremote: false,
+      __wdioBrowserMode__: true,
+      execute: vi.fn().mockResolvedValue(undefined),
+    } as unknown as WebdriverIO.Browser;
+    const browserMock = await createMock('greet', browserMode);
+    expect(getMockBatchHooks(browserMock)?.accessor).toStrictEqual({ kind: 'browser', command: 'greet' });
+    expect(typeof getMockBatchHooks(browserMock)?.applyCalls).toBe('function');
+  });
+
+  it('should apply incremental, unchanged, reset, and stale batch slices cleanly', async () => {
+    const browser = makeBrowser();
+    mockExecute.mockResolvedValueOnce('main');
+    const mock = await createMock('batch_cmd', browser);
+    const applyCalls = (data: MockApplyData) => getMockBatchHooks(mock)?.applyCalls(data);
+
+    applyCalls({ unchanged: true, calls: [], results: [], invocationCallOrder: [] });
+    expect(mock.mock.calls).toEqual([]);
+
+    applyCalls({
+      start: 0,
+      calls: [['a']],
+      results: [{ type: 'return', value: 1 }],
+      invocationCallOrder: [10],
+    });
+    expect(mock.mock.calls).toEqual([['a']]);
+
+    applyCalls({
+      start: 1,
+      calls: [['b'], ['c']],
+      results: [
+        { type: 'return', value: 2 },
+        { type: 'return', value: 3 },
+      ],
+      invocationCallOrder: [11, 12],
+    });
+    expect(mock.mock.calls).toEqual([['a'], ['b'], ['c']]);
+    expect(mock.mock.invocationCallOrder).toEqual([10, 11, 12]);
+
+    applyCalls({
+      start: 2,
+      calls: [['c'], ['d']],
+      results: [
+        { type: 'return', value: 3 },
+        { type: 'return', value: 4 },
+      ],
+      invocationCallOrder: [12, 13],
+    });
+    expect(mock.mock.calls).toEqual([['a'], ['b'], ['c'], ['d']]);
+
+    applyCalls({
+      reset: true,
+      start: 0,
+      calls: [['fresh']],
+      results: [{ type: 'return', value: 'ok' }],
+      invocationCallOrder: [20],
+    });
+    expect(mock.mock.calls).toEqual([['fresh']]);
+    expect(mock.mock.invocationCallOrder).toEqual([20]);
+
+    mockExecute.mockResolvedValueOnce(undefined);
+    await mock.mockClear();
+    applyCalls({
+      start: 1,
+      calls: [['stale']],
+      results: [{ type: 'return', value: 'stale' }],
+      invocationCallOrder: [21],
+    });
+    expect(mock.mock.calls).toEqual([]);
   });
 
   it('should set mock name to tauri.<command>', async () => {
@@ -204,6 +300,61 @@ describe('createMock', () => {
       await mock.mockRestore();
 
       expect(mockStore.deleteMock).toHaveBeenCalledWith(browser, 'tauri.my_cmd');
+    });
+
+    it('should retry a failed unregistration in native mode, then stop once it succeeds', async () => {
+      const browser = makeBrowser();
+      const mock = await createMock('my_cmd', browser);
+      mockExecute.mockClear();
+      mockExecute.mockRejectedValueOnce(new Error('window busy')).mockResolvedValueOnce(undefined);
+
+      await expect(mock.mockRestore()).rejects.toMatchObject({ message: 'window busy' });
+      await mock.mockRestore();
+      await mock.mockRestore();
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+    });
+
+    it('should leave a newer native mock alone on repeat or post-failure retry', async () => {
+      const browser = makeBrowser();
+      const old = await createMock('my_cmd', browser);
+      mockExecute.mockRejectedValueOnce(new Error('window busy'));
+      await expect(old.mockRestore()).rejects.toMatchObject({ message: 'window busy' });
+      const newer = await createMock('my_cmd', browser);
+      vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.my_cmd', newer]]);
+      mockExecute.mockClear();
+      vi.mocked(mockStore.deleteMock).mockClear();
+
+      await old.mockRestore();
+
+      expect(mockExecute).not.toHaveBeenCalled();
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
+    });
+
+    it('should guard browser-mode mockRestore against repeat calls and newer mocks', async () => {
+      const execute = vi.fn().mockResolvedValue(undefined);
+      const browser = { isMultiremote: false, __wdioBrowserMode__: true, execute } as unknown as WebdriverIO.Browser;
+      const old = await createMock('my_cmd', browser);
+      execute.mockClear();
+      execute.mockRejectedValueOnce(new Error('page closed')).mockResolvedValueOnce(undefined);
+
+      await expect(old.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      await old.mockRestore();
+      await old.mockRestore();
+      expect(execute).toHaveBeenCalledTimes(2);
+
+      const second = await createMock('my_cmd', browser);
+      execute.mockRejectedValueOnce(new Error('page closed'));
+      await expect(second.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+      const newer = await createMock('my_cmd', browser);
+      vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.my_cmd', newer]]);
+      execute.mockClear();
+      vi.mocked(mockStore.deleteMock).mockClear();
+
+      await second.mockRestore();
+
+      expect(execute).not.toHaveBeenCalled();
+      expect(mockStore.deleteMock).not.toHaveBeenCalled();
     });
   });
 
@@ -358,6 +509,165 @@ describe('createMock', () => {
       mockExecute.mockResolvedValueOnce({ calls: [], results: [], invocationCallOrder: [] });
       const result = await wrapper.update();
       expect(result).toBeDefined();
+    });
+  });
+
+  describe('window routing', () => {
+    it('should route every mock operation to the window the mock was registered in', async () => {
+      const browser = makeBrowser();
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', browser);
+
+      setCurrentWindowLabel(browser, 'settings');
+      mockExecute.mockClear();
+
+      await mock.mockReturnValue('clip');
+      await mock.mockReturnValueOnce('clip-once');
+      await mock.mockResolvedValue('res');
+      await mock.mockResolvedValueOnce('res-once');
+      await mock.mockRejectedValue(new Error('err'));
+      await mock.mockRejectedValueOnce(new Error('err-once'));
+      await mock.mockImplementation(() => 'impl');
+      await mock.mockImplementationOnce(() => 'impl-once');
+      await mock.mockReturnThis();
+      mockExecute.mockResolvedValueOnce({ calls: [], results: [], invocationCallOrder: [] });
+      await mock.update();
+      await mock.mockClear();
+      await mock.mockReset();
+      mockExecute.mockResolvedValueOnce('cb-result');
+      await mock.withImplementation(
+        () => 'temp',
+        () => 'cb-result',
+      );
+      await mock.mockRestore();
+
+      // 15, as withImplementation syncs the mock once its callback returns.
+      expect(mockExecute).toHaveBeenCalledTimes(15);
+      for (const call of mockExecute.mock.calls) {
+        expect(call[0]).toBe(browser);
+        expect(call[2]).toEqual({ windowLabel: 'main', __wdioOptions__: true });
+      }
+    });
+
+    it('should register again, after a navigation, in the window the mock was registered in', async () => {
+      const browser = makeBrowser();
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', browser);
+      setCurrentWindowLabel(browser, 'settings');
+      mockExecute.mockClear().mockResolvedValueOnce(false);
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      expect(mockExecute.mock.calls[1][1]).toContain('window.__wdio_mocks__["read_clipboard"] = mockFn');
+      for (const call of mockExecute.mock.calls) {
+        expect(call[2]).toEqual({ windowLabel: 'main', __wdioOptions__: true });
+      }
+    });
+
+    it('should not register again while the page still holds the mock', async () => {
+      mockExecute.mockResolvedValueOnce('main');
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear().mockResolvedValueOnce(true);
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).toHaveBeenCalledOnce();
+    });
+
+    it('should not register again a mock with no window label, which would land in the current window', async () => {
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear();
+
+      await registerNativeMockAgain(mock);
+
+      expect(mockExecute).not.toHaveBeenCalled();
+    });
+
+    it('should use the window label the registration script returns', async () => {
+      const browser = makeBrowser();
+      mockExecute.mockResolvedValueOnce('popup');
+
+      const mock = await createMock('read_clipboard', browser);
+      setCurrentWindowLabel(browser, 'settings');
+      mockExecute.mockClear();
+
+      await mock.mockReturnValue('from-popup');
+      await mock.mockRestore();
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      for (const call of mockExecute.mock.calls) {
+        expect(call[2]).toEqual({ windowLabel: 'popup', __wdioOptions__: true });
+      }
+    });
+
+    it("should follow the session's window when registration returns no label", async () => {
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockClear();
+
+      await mock.mockReturnValue('x');
+      await mock.mockRestore();
+
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      for (const call of mockExecute.mock.calls) {
+        expect(call[2]).toStrictEqual({ windowLabel: undefined, __wdioOptions__: true });
+      }
+    });
+
+    describe.each([
+      ['embedded', "Window 'popup' not found. Available: [main]"],
+      ['external', 'Execute error: Window with label \'popup\' not found. Available windows: ["main"]'],
+    ])('once the mock window has closed (%s provider)', (_provider, closedError) => {
+      async function mockInClosedWindow() {
+        mockExecute.mockResolvedValueOnce('popup');
+        const mock = await createMock('read_clipboard', makeBrowser());
+        mockExecute.mockResolvedValueOnce({ calls: [['a']], results: [], invocationCallOrder: [1] });
+        await mock.update();
+        mockExecute.mockRejectedValue(new Error(closedError));
+        return mock;
+      }
+
+      it('should keep the calls synced before it closed, and drop the mock from the store', async () => {
+        const mock = await mockInClosedWindow();
+        await mock.update();
+        expect(mock.mock.calls).toEqual([['a']]);
+        expect(mockStore.deleteMock).toHaveBeenCalledWith(expect.anything(), 'tauri.read_clipboard');
+      });
+
+      it('should clear, reset and restore without an error, and leave the app and store alone once dropped', async () => {
+        const mock = await mockInClosedWindow();
+        await mock.mockClear();
+        expect(mock.mock.calls).toEqual([]);
+        expect(mockStore.deleteMock).toHaveBeenCalledOnce();
+        mockExecute.mockClear();
+        await mock.mockReset();
+        await mock.mockRestore();
+        expect(mockExecute).not.toHaveBeenCalled();
+        expect(mockStore.deleteMock).toHaveBeenCalledOnce();
+      });
+
+      it('should not register again, and drop the mock from the store', async () => {
+        const mock = await mockInClosedWindow();
+        await registerNativeMockAgain(mock);
+        expect(mockStore.deleteMock).toHaveBeenCalledWith(expect.anything(), 'tauri.read_clipboard');
+        mockExecute.mockClear();
+        await registerNativeMockAgain(mock);
+        expect(mockExecute).not.toHaveBeenCalled();
+      });
+
+      it('should still reject a setter', async () => {
+        const mock = await mockInClosedWindow();
+        await expect(mock.mockReturnValue('x')).rejects.toMatchObject({ message: closedError });
+      });
+    });
+
+    it('should still reject an update that fails for another reason', async () => {
+      mockExecute.mockResolvedValueOnce('popup');
+      const mock = await createMock('read_clipboard', makeBrowser());
+      mockExecute.mockRejectedValueOnce(new Error('Direct eval HTTP error: 500 Internal Server Error'));
+      await expect(mock.update()).rejects.toMatchObject({
+        message: 'Direct eval HTTP error: 500 Internal Server Error',
+      });
     });
   });
 });

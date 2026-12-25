@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -34,7 +34,13 @@ export async function execWithEnv(
     // Set up timeout
     if (timeout > 0) {
       timeoutId = setTimeout(() => {
-        childProcess.kill('SIGTERM');
+        // With shell: true the child on Windows is cmd.exe, so kill the whole tree or the retry
+        // inherits the timed-out run's driver and app.
+        if (process.platform === 'win32' && childProcess.pid !== undefined) {
+          spawnSync('taskkill', ['/pid', String(childProcess.pid), '/T', '/F'], { stdio: 'ignore' });
+        } else {
+          childProcess.kill('SIGTERM');
+        }
         reject(new Error(`Command timed out after ${timeout}ms: ${command}`));
       }, timeout);
     }

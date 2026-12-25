@@ -67,21 +67,40 @@ jobs:
       pull-requests: write
 
     steps:
+      # standing-pr publish only runs from the PR's merge commit, and the target branch may have moved past it.
+      - name: Resolve standing PR merge commit
+        id: merge
+        if: ${{ inputs.standing_pr_number != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.standing_pr_number }}
+        run: |
+          set -euo pipefail
+          sha=$(gh pr view "$PR" --repo "$REPO" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          if [ -z "$sha" ]; then
+            echo "::error::PR #$PR has not merged, so there is nothing to publish"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.target_branch }}
+          ref: ${{ steps.merge.outputs.sha || inputs.target_branch }}
           fetch-depth: 0
           ssh-key: ${{ secrets.ssh_key }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          # The runner's cached Node can predate the packages' engines floor.
+          check-latest: true
           registry-url: "https://registry.npmjs.org"
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -97,7 +116,7 @@ jobs:
         # setup-dart also performs the OIDC token exchange for `dart pub publish` (this job grants
         # id-token: write), which is how automated pub.dev publishing authenticates.
         if: ${{ contains(inputs.scope, 'flutter') || inputs.scope == 'all' }}
-        uses: dart-lang/setup-dart@v1
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
 
       - name: Install GTK development libraries
         if: ${{ contains(inputs.scope, 'tauri') || contains(inputs.scope, 'dioxus') || inputs.scope == 'all' }}
@@ -229,13 +248,16 @@ jobs:
 
       - name: Configure Git
         if: ${{ !inputs.dry_run }}
+        env:
+          STANDING_PR: ${{ inputs.standing_pr_number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config --global --add safe.directory "${{ github.workspace }}"
           git config --local gc.auto 0
-          # Ensure we're on a branch with proper remote tracking
-          if ! git symbolic-ref HEAD > /dev/null 2>&1; then
+          # Ensure we're on a branch with proper remote tracking, except the standing-PR publish, which must
+          # stay on its merge commit.
+          if [ -z "$STANDING_PR" ] && ! git symbolic-ref HEAD > /dev/null 2>&1; then
             echo "Currently in detached HEAD, checking out branch..."
             git checkout -B ${{ inputs.target_branch || 'main' }} origin/${{ inputs.target_branch || 'main' }} 2>/dev/null || git checkout ${{ inputs.target_branch || 'main' }}
           fi
@@ -243,7 +265,7 @@ jobs:
       - name: Run ReleaseKit
         id: releasekit
         if: ${{ inputs.standing_pr_number == '' }}
-        uses: goosewobbler/releasekit@v0.42.1
+        uses: goosewobbler/releasekit@4159ca786791b44d8ab52a93641393115af65d14 # v0.49.0
         with:
           mode: release
           node-version: "24"
@@ -278,31 +300,48 @@ jobs:
       - name: Run ReleaseKit (standing PR publish)
         id: releasekit-standing
         if: ${{ inputs.standing_pr_number != '' }}
-        uses: goosewobbler/releasekit@v0.42.1
-        with:
-          mode: standing-pr-publish
-          node-version: "24"
-          pr: ${{ inputs.standing_pr_number }}
-          json: "true"
-          project-dir: .
-          verbose: "true"
-          summary: "true"
-          skip-checkout: "true"
+        run: pnpm exec releasekit standing-pr publish --pr "$PR" --verbose
         env:
+          PR: ${{ inputs.standing_pr_number }}
           GITHUB_TOKEN: ${{ github.token }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.crates_io_token }}
           OLLAMA_API_KEY: ${{ secrets.ollama_api_key }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
 
-      # Reconcile the standing PR against the just-released HEAD (closes it if nothing's left, else
-      # rebuilds the release branch) and refresh feeder-PR previews — replaces the former
-      # reconcile-after-* jobs. The push reuses the checkout's SSH deploy key so the standing PR's CI
-      # re-runs; a GITHUB_TOKEN push wouldn't trigger it. Only the scoped-release path leaves a stale
-      # standing PR (the standing-pr-publish path is the PR being merged), and never on a dry run.
-      - name: Refresh standing PR after release
-        if: ${{ inputs.standing_pr_number == '' && !inputs.dry_run }}
-        run: pnpm exec releasekit refresh-after-release
+      - name: Remove release:retry label
+        # So each application of the label is one retry.
+        if: ${{ always() && inputs.standing_pr_number != '' }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.standing_pr_number }}
+        run: |
+          set -euo pipefail
+          labelled=$(gh pr view "$PR" --repo "$REPO" --json labels --jq 'any(.labels[]; .name == "release:retry")')
+          if [ "$labelled" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/release%3Aretry" > /dev/null
+            echo "Removed release:retry from PR #$PR"
+          fi
+
+      # Reconciles the standing PR with the new tags (closes it if nothing's left, else rebuilds the release
+      # branch) and refreshes feeder-PR previews. The SSH deploy key push re-runs the standing PR's CI; a
+      # GITHUB_TOKEN push wouldn't. A standing-PR publish ran on the merge commit, so move to the branch tip first.
+      # After a standing-PR publish nothing is left stale, so a failure here doesn't fail the release; the next push
+      # rebuilds the PR.
+      - name: Refresh standing PR after release
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: ${{ inputs.standing_pr_number != '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$STANDING_PR" ]; then
+            git fetch origin "$TARGET_BRANCH"
+            git checkout --force -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
+            pnpm install --frozen-lockfile
+          fi
+          pnpm exec releasekit refresh-after-release
+        env:
+          STANDING_PR: ${{ inputs.standing_pr_number }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
           GITHUB_TOKEN: ${{ github.token }}
           OLLAMA_API_KEY: ${{ secrets.ollama_api_key }}
           OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}

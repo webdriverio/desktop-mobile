@@ -54,7 +54,7 @@ pub async fn switch_to_window(
     return Err(WebDriverErrorResponse::no_such_window());
   }
   Err(WebDriverErrorResponse::unsupported_operation(
-    "window switching is not supported by the embedded driver: the IPC channel is not per-window. Use browser.dioxus.switchWindow() instead, which routes through the bridge.",
+    "window switching is not supported by the embedded driver: the IPC channel is not per-window",
   ))
 }
 

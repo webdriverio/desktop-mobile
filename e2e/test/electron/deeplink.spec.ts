@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 import { createDeeplinkHelpers } from '../../lib/deeplink.js';
 
 // Global type declarations for deeplink testing
@@ -123,7 +122,7 @@ describe('Deeplink Testing (browser.electron.triggerDeeplink)', () => {
 
   describe('Error Handling', () => {
     it('should reject invalid URL format', async () => {
-      await expect(browser.electron.triggerDeeplink('not a valid url')).rejects.toThrow();
+      await expect(browser.electron.triggerDeeplink('not a valid url')).rejects.toThrow(/Invalid deeplink URL/);
     });
 
     it('should reject http protocol', async () => {

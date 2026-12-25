@@ -1,20 +1,6 @@
 # Deeplink Testing
 
-The service provides the ability to test custom protocol handlers and deeplinks in your Tauri application using the `browser.tauri.triggerDeeplink()` method.
-
-## Overview
-
-### What is Deeplink Testing?
-
-Deeplink testing allows you to verify that your Tauri application correctly handles custom protocol URLs (e.g., `myapp://action?param=value`). This is essential when your app registers as a protocol handler and needs to respond to URLs opened from external sources.
-
-### When Should You Use It?
-
-Use `browser.tauri.triggerDeeplink()` when you need to:
-- Test that your app correctly handles custom protocol URLs
-- Verify deeplink parameter parsing and routing logic
-- Test protocol handler registration and activation, on the providers that open the URL through the OS (see [How the Deeplink Reaches Your App](#how-the-deeplink-reaches-your-app))
-- Validate deeplink-driven workflows in your application
+`browser.tauri.triggerDeeplink(url)` sends a custom-scheme URL, such as `myapp://open?file=test.txt`, to your app's deep-link handlers, so you can test how it handles them. How the URL reaches the app depends on the driver provider; see [How the Deeplink Reaches Your App](#how-the-deeplink-reaches-your-app).
 
 ## Prerequisites
 
@@ -139,6 +125,12 @@ The in-app event skips the OS, so a few things differ from a real launch:
 - No second instance starts, so a single-instance callback that reads the URL from its arguments doesn't run. With the single-instance plugin's `deep-link` feature, those URLs reach `onOpenUrl` too, so handle them there.
 - Your app's capabilities must allow `wdio:allow-emit-deep-link`, which `wdio:default` includes.
 - Rust `on_open_url` handlers run on the main thread on every platform, as a real deep link runs them on macOS and Windows. On Linux, a real deep link runs them on the single-instance plugin's D-Bus thread. `triggerDeeplink()` returns without waiting for them, so wait for their effect in your test.
+
+## Multiremote
+
+With the `embedded` provider, and CrabNebula on macOS, an instance's `triggerDeeplink()` reaches only that instance's app, and the root's reaches every instance once.
+
+With `external`, and CrabNebula on Windows and Linux, the URL opens through the OS, which can't pick one of two copies of the same app: it starts another copy instead. So in a session where two instances run the same app, `triggerDeeplink()` throws, on every instance and on the root. When each instance runs a different app, it still works, but the OS opens the URL in the app that handles its scheme, whichever instance called, and a root call opens it only once.
 
 ## App Implementation
 

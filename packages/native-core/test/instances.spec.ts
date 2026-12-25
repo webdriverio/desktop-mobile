@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { forEachInstance, type InstanceContext, normaliseInstanceCaps, requireInstance } from '../src/instances.js';
+import {
+  forEachInstance,
+  type InstanceContext,
+  normaliseInstanceCaps,
+  requireInstance,
+  sharedInstanceCapsError,
+} from '../src/instances.js';
 
 type Caps = { browserName?: string; 'app:options'?: { binary: string } };
 
@@ -225,5 +231,72 @@ describe('requireInstance', () => {
     expect(() => requireInstance(multiremoteBrowser({}), 'missing')).toThrow(
       'Multiremote browser has no instance named "missing"',
     );
+  });
+});
+
+describe('sharedInstanceCapsError', () => {
+  it('should name the multiremote instances that share one capabilities object', () => {
+    const caps: Caps = { browserName: 'a' };
+
+    const error = sharedInstanceCapsError({
+      first: { capabilities: { browserName: 'b' } },
+      second: { capabilities: caps },
+      third: { capabilities: caps },
+    });
+
+    expect(error).toContain('"second" and "third" share one capabilities object');
+  });
+
+  it('should pass multiremote instances with their own capabilities objects', () => {
+    const caps: Caps = { browserName: 'a' };
+
+    expect(
+      sharedInstanceCapsError({ first: { capabilities: caps }, second: { capabilities: { ...caps } } }),
+    ).toBeUndefined();
+  });
+
+  it('should pass an array that lists one capabilities object twice', () => {
+    const caps: Caps = { browserName: 'a' };
+
+    expect(sharedInstanceCapsError([caps, caps])).toBeUndefined();
+  });
+
+  it('should check each group of a parallel multiremote array', () => {
+    const caps: Caps = { browserName: 'a' };
+
+    const error = sharedInstanceCapsError([
+      { first: { capabilities: { browserName: 'b' } } },
+      { second: { capabilities: caps }, third: { capabilities: caps } },
+    ]);
+
+    expect(error).toContain('"second" and "third" share one capabilities object');
+  });
+
+  it('should pass one capabilities object reused across parallel multiremote groups', () => {
+    const caps: Caps = { browserName: 'a' };
+
+    expect(
+      sharedInstanceCapsError([{ first: { capabilities: caps } }, { first: { capabilities: caps } }]),
+    ).toBeUndefined();
+  });
+
+  it('should compare the objects the target selects', () => {
+    const inner: Caps = { browserName: 'a' };
+    const target = (caps: Caps & { alwaysMatch?: Caps }) => caps.alwaysMatch;
+
+    expect(
+      sharedInstanceCapsError(
+        { first: { capabilities: { alwaysMatch: inner } }, second: { capabilities: { alwaysMatch: inner } } },
+        target,
+      ),
+    ).toContain('"first" and "second" share one capabilities object');
+  });
+
+  it('should skip instances the target leaves out', () => {
+    const caps: Caps = { browserName: 'chrome' };
+
+    expect(
+      sharedInstanceCapsError({ first: { capabilities: caps }, second: { capabilities: caps } }, () => undefined),
+    ).toBeUndefined();
   });
 });

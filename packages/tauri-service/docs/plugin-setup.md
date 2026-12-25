@@ -3,6 +3,7 @@
 ## Overview
 
 The `tauri-plugin-wdio` is a **required** Tauri plugin that enables WebdriverIO testing of Tauri applications. It provides:
+
 - **Execute API** - Run JavaScript in the app's frontend from tests, and call its commands
 - **Mocking Support** - Mock Tauri backend commands for isolated testing
 - **Log Forwarding** - Capture console logs from both frontend and backend
@@ -41,6 +42,7 @@ Error: Tauri plugin not available. Make sure @wdio/tauri-plugin is installed and
 ### What Works Without the Plugin
 
 Only basic WebDriver operations work without the plugin:
+
 - Element interactions (click, type, etc.)
 - Navigation and page access
 - Basic WebDriver commands
@@ -48,6 +50,7 @@ Only basic WebDriver operations work without the plugin:
 ### What Requires the Plugin
 
 All advanced testing features require the plugin:
+
 - ✅ `browser.tauri.execute()` - Run JavaScript in the frontend and call commands
 - ✅ `browser.tauri.mock()` - Mock backend commands
 - ✅ All mocking operations
@@ -63,7 +66,7 @@ Add the plugin to your `src-tauri/Cargo.toml`:
 ```toml
 [dependencies]
 tauri = { version = "2", features = ["..your other features.."] }
-tauri-plugin-wdio = "1"
+tauri-plugin-wdio = "2"
 ```
 
 ### Step 2: Register Plugin in Rust
@@ -148,6 +151,7 @@ Make sure `withGlobalTauri` is enabled in `src-tauri/tauri.conf.json`:
 Import the frontend plugin in your main frontend entry file (usually `index.html` or `main.ts`):
 
 **In HTML:**
+
 ```html
 <script type="module">
   import '@wdio/tauri-plugin';
@@ -155,6 +159,7 @@ Import the frontend plugin in your main frontend entry file (usually `index.html
 ```
 
 **In TypeScript/JavaScript:**
+
 ```typescript
 import '@wdio/tauri-plugin';
 ```
@@ -162,6 +167,7 @@ import '@wdio/tauri-plugin';
 `@wdio/tauri-plugin` uses your app's `@tauri-apps/api` (2.10 or later) rather than bringing its own copy.
 
 This import must happen **before** your tests run. The plugin auto-initializes on import and sets up:
+
 - `window.wdioTauri` API
 - Console forwarding
 - Invoke interception for mocking
@@ -206,6 +212,7 @@ it('should execute JavaScript', async () => {
 ### "Tauri plugin not available" Error
 
 This means the plugin is not detected. Check:
+
 1. **Plugin registered in Rust**
 
    ```rust
@@ -234,23 +241,23 @@ This means the plugin is not detected. Check:
 ### "window.wdioTauri is undefined" Error
 
 The frontend plugin didn't initialize. Make sure:
+
 1. The import statement is in your **main entry point**, before tests run
 2. You're not running in an iframe or separate context
-3. The app has time to initialize (add a small delay if needed):
+3. The plugin has initialized. `window` is the app's, so check it with `browser.execute`, and wait for it:
 
 ```typescript
 it('should have wdioTauri', async () => {
-  // Give plugin time to initialize
-  await browser.pause(500);
-
-  const hasPlugin = 'wdioTauri' in window;
-  expect(hasPlugin).toBe(true);
+  await browser.waitUntil(() => browser.execute(() => 'wdioTauri' in window), {
+    timeoutMsg: 'window.wdioTauri never appeared',
+  });
 });
 ```
 
 ### Mocking Doesn't Work
 
 Make sure:
+
 1. Plugin is installed and available (see verification methods above)
 2. You're using `browser.tauri.mock()`, not trying to mock directly
 3. The mock is set up **before** calling the command:
@@ -266,9 +273,12 @@ await browser.tauri.execute(({ core }) => core.invoke('my_command'));
 const mock = await browser.tauri.mock('my_command');
 ```
 
+4. The app's CSP allows Tauri's IPC: `connect-src` includes `ipc:` and `http://ipc.localhost`. If it doesn't, Tauri falls back to its `postMessage` IPC, and mocks no longer see the commands the app invokes.
+
 ### Plugin Compilation Errors
 
 If you get Rust compilation errors:
+
 1. **Ensure Rust toolchain is up to date**
 
    ```bash
@@ -291,7 +301,7 @@ If you get Rust compilation errors:
 
    ```toml
    tauri = { version = "2", ... }
-   tauri-plugin-wdio = "1"
+   tauri-plugin-wdio = "2"
    ```
 
 ## Plugin Architecture
@@ -299,6 +309,7 @@ If you get Rust compilation errors:
 ### How It Works
 
 The plugin consists of two parts:
+
 1. **Rust Backend** (`packages/tauri-plugin/src/`)
    - Provides Tauri commands: `execute`, `log_frontend`, `debug_plugin`
    - Handles script execution via `window.eval()`
@@ -307,12 +318,13 @@ The plugin consists of two parts:
 2. **Frontend JavaScript** (`packages/tauri-plugin/guest-js/`)
    - Auto-initializes on import
    - Exposes `window.wdioTauri` API
-   - Intercepts `window.__TAURI__.core.invoke` for mocking
+   - Routes the commands the app invokes to `browser.tauri.mock()` mocks
    - Forwards console logs to Tauri logger
 
 ### Plugin Lifecycle
 
 When you import `@wdio/tauri-plugin`:
+
 1. Plugin code loads and detects Tauri APIs
 2. Sets up console forwarding
 3. Sets up invoke interception for mocking
@@ -323,6 +335,7 @@ When you import `@wdio/tauri-plugin`:
 ### Permissions Detail
 
 The `wdio:default` permission includes every plugin command:
+
 - `wdio:allow-execute` - Execute JavaScript in frontend context
 - `wdio:allow-emit-deep-link` - Emit a deep link for `triggerDeeplink()`
 - `wdio:allow-log-frontend` - Forward frontend logs
@@ -348,6 +361,7 @@ If you want a smaller surface, you can grant a subset — `wdio:allow-execute` a
 ### Should I Include the Plugin in Production?
 
 **No**, the plugin is **test-only**. For production builds:
+
 1. **Conditionally register the plugin**
 
    ```rust
@@ -372,7 +386,7 @@ If you want a smaller surface, you can grant a subset — `wdio:allow-execute` a
    wdio = ["dep:tauri-plugin-wdio"]
 
    [dependencies]
-   tauri-plugin-wdio = { version = "1", optional = true }
+   tauri-plugin-wdio = { version = "2", optional = true }
    ```
 
    ```rust
@@ -399,6 +413,7 @@ If you want a smaller surface, you can grant a subset — `wdio:allow-execute` a
 ### Plugin Security
 
 The plugin:
+
 - Only accepts code from WebdriverIO service (not from page scripts)
 - Cannot access browser or system permissions without being granted
 - Is disabled in production builds
@@ -407,6 +422,7 @@ The plugin:
 ## Next Steps
 
 Once the plugin is installed and verified:
+
 1. Read [Quick Start](./quick-start.md) for minimal test setup
 2. See [API Reference](./api-reference.md) for available functions
 3. Check [Usage Examples](./usage-examples.md) for testing patterns
@@ -416,9 +432,11 @@ Once the plugin is installed and verified:
 
 This plugin embeds a W3C WebDriver HTTP server directly in your Tauri application. The default `embedded` provider needs it; the `external` and `crabnebula` providers don't.
 
+In builds that register it, the plugin also adds `window.__wdio_element_events` to every page and frame: the helpers its element and key commands call. With them come capture `blur` and `focusout` listeners on the window, so a field the plugin typed into fires its `change` before the page's listeners see it lose focus, as in a browser. Listeners added before the plugin's still run first: those from an earlier init script, and, where the plugin's init script didn't run, those the page adds before a command installs the helpers. After `document.open()`, which removes the plugin's listeners, all the page's listeners run first.
+
 ### Requirements
 
-- Tauri v2.10+
+- Tauri v2.13+
 - The `embedded` provider in use (the default; or set `driverProvider: 'embedded'` explicitly)
 
 ### Installation
@@ -427,10 +445,10 @@ This plugin embeds a W3C WebDriver HTTP server directly in your Tauri applicatio
 
 ```toml
 [dependencies]
-tauri-plugin-wdio-webdriver = "1"
+tauri-plugin-wdio-webdriver = "2"
 ```
 
-The next step registers it only in debug builds, so release builds never start its WebDriver server.
+The next step registers it only in debug builds, so release builds never start its WebDriver server. In a debug build, it starts the server only when the app is launched with `TAURI_WEBDRIVER_PORT` set, which the service does, so `tauri dev` opens no port.
 
 #### 2. Register Plugin in Rust
 
@@ -467,7 +485,7 @@ fn main() {
 
 ### Configuration
 
-The embedded WebDriver server runs on port `4445` by default. To customize:
+The service starts the embedded WebDriver server on port `4445` by default. To customize:
 
 ```typescript
 // In wdio.conf.ts
@@ -482,17 +500,20 @@ services: [
 ];
 ```
 
-Or set the port via environment variable:
+Or set the port in the test runner's environment:
+
 ```bash
 TAURI_WEBDRIVER_PORT=4445 npx wdio run wdio.conf.ts
 ```
 
 ### How It Works
 
-1. The service spawns your Tauri app with `TAURI_WEBDRIVER_PORT` environment variable
-2. The app starts an HTTP WebDriver server on that port
+1. The service spawns your Tauri app with the `TAURI_WEBDRIVER_PORT` environment variable set
+2. The plugin starts an HTTP WebDriver server on that port, bound to `127.0.0.1`. Without the variable, it starts nothing
 3. WebdriverIO connects directly to that port (no tauri-driver intermediary)
 4. On test completion, the service terminates the app
+
+A web page can't reach the server; see [Security](../../tauri-plugin-webdriver/README.md#security) in the plugin's README.
 
 ### Differences from External Driver
 
@@ -507,4 +528,4 @@ TAURI_WEBDRIVER_PORT=4445 npx wdio run wdio.conf.ts
 
 - [Tauri Plugin Documentation](https://v2.tauri.app/develop/plugins/)
 - [WebdriverIO Documentation](https://webdriver.io/docs)
-- [Tauri Application Setup](./quick-start.md#tauri-application-setup)
+- [Setting Up a Tauri App](./quick-start.md#setting-up-a-tauri-app)

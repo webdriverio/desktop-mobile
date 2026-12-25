@@ -1,11 +1,13 @@
-// biome-ignore-all lint/correctness/noUnusedVariables: the Rust drivers paste this file into page scripts that call its functions
+// biome-ignore-all lint/correctness/noUnusedVariables: the Rust drivers install this file's declarations in the page for their scripts to call
 // Page-side helpers for the embedded drivers' element commands: the focus moves and form events
 // a user's input causes in a browser. A published crate can only include its own files, so
 // tauri-plugin-wdio-webdriver and wdio-dioxus-embedded-driver each keep an identical copy.
-// test/scripts/element-events.spec.ts tests it and checks the copies match.
+// test/element-events.spec.ts tests it and checks the copies match.
+// Tauri runs this file once in each page and frame, and Dioxus once in the top page. Both give their
+// scripts the names it declares with `function` or `const` at the start of a line.
 
 // The inputs that take typed text. Chromium counts only these for implicit submission, where the
-// HTML spec also counts the date and time inputs. Tauri's key_input.rs reads this declaration.
+// HTML spec also counts the date and time inputs.
 const WDIO_TEXT_FIELD_TYPES = ['text', 'search', 'url', 'tel', 'email', 'password', 'number'];
 
 const WDIO_CLEARABLE_INPUT_TYPES = [
@@ -41,6 +43,15 @@ function wdioDeepActiveElement() {
   return el;
 }
 
+// WebKitGTK can send only `focusout`, not `blur`, while its window isn't focused.
+const WDIO_FOCUS_LOSS_EVENTS = ['blur', 'focusout'];
+
+// A page element named `host`, such as `<img name="host">`, hides a document's or a form's own `host`,
+// and a walk up the tree reading it would loop, so this reads it only off a shadow root.
+function wdioShadowHost(node) {
+  return node instanceof ShadowRoot ? node.host : undefined;
+}
+
 // Records that `el` owes a `change` once it loses focus, unless its value is `value` again by then.
 // An earlier record for `el` wins, as it holds the value from before the first edit.
 function wdioRecordPendingChange(el, value) {
@@ -48,32 +59,42 @@ function wdioRecordPendingChange(el, value) {
     return;
   }
   wdioFirePendingChange();
-  const root = el.getRootNode();
-  // Capturing on the field's root runs before the field's own blur listeners, so `change` precedes
-  // `blur` however focus leaves, as in a browser.
-  const onBlur = (event) => {
-    if (event.target === el) {
-      wdioFirePendingChange(el);
-    }
-  };
-  root.addEventListener('blur', onBlur, true);
-  window.__wdio_pending_change = { el, value, root, onBlur };
+  const root = Node.prototype.getRootNode.call(el);
+  for (const type of WDIO_FOCUS_LOSS_EVENTS) {
+    root.addEventListener(type, wdioFocusLoss, true);
+  }
+  window.__wdio_pending_change = { el, value, root };
 }
 
-// WebView2 skips `blur` on scripted focus moves while its window isn't focused, so the driver
-// calls this around its own focus moves, and a field that lost focus without a `blur` fires the
-// `change` it owes. Workaround for #886; drop once the drivers emulate focus.
-function wdioFlushPendingChange() {
+// Fires the owed `change` before page listeners see the field lose focus, as a browser does. It listens
+// in the capture phase on the window from when the helpers install. While a change is owed, it also
+// listens on the field's root: a focus move inside a shadow root never reaches the window, and
+// `document.open()` removes the window's listener. At the window, a field in a shadow root shows up as
+// its host, and only a composed event counts, as a page's own `blur` on the host usually isn't one.
+function wdioFocusLoss(event) {
   const record = window.__wdio_pending_change;
-  if (record && record.root.activeElement !== record.el) {
-    wdioFirePendingChange();
+  for (let node = record?.el; node; node = wdioShadowHost(Node.prototype.getRootNode.call(node))) {
+    if (node === event.target) {
+      if (node === record.el || event.composed) {
+        wdioFirePendingChange(record.el);
+      }
+      return;
+    }
   }
 }
 
-function wdioFocus(el) {
-  wdioFlushPendingChange();
-  el.focus();
-  wdioFlushPendingChange();
+for (const type of WDIO_FOCUS_LOSS_EVENTS) {
+  window.addEventListener(type, wdioFocusLoss, true);
+}
+
+// The built-in focus() for `el`, such as HTMLElement's or SVGElement's. A native Tab never calls a
+// focus() a component overrides, so neither does the drivers' Tab.
+function wdioNativeFocus(el) {
+  let focus;
+  for (let proto = Object.getPrototypeOf(el); proto; proto = Object.getPrototypeOf(proto)) {
+    focus = Object.getOwnPropertyDescriptor(proto, 'focus')?.value ?? focus;
+  }
+  return focus;
 }
 
 // A field the page has removed fires nothing, as its component may be gone.
@@ -90,7 +111,9 @@ function wdioTakePendingChange(el) {
   if (!record || (el && record.el !== el)) {
     return undefined;
   }
-  record.root.removeEventListener('blur', record.onBlur, true);
+  for (const type of WDIO_FOCUS_LOSS_EVENTS) {
+    record.root.removeEventListener(type, wdioFocusLoss, true);
+  }
   window.__wdio_pending_change = undefined;
   return record;
 }
@@ -138,11 +161,8 @@ function wdioKeyClick(el) {
   }
 }
 
-// Enter's default action. It goes to the element focused after the keydown, as a browser's keypress
-// does, after any `change` owed by a field that a keydown handler moved focus from.
-function wdioEnterKey() {
-  wdioFlushPendingChange();
-  const el = wdioDeepActiveElement();
+// Enter's default action on `el`, the element focused after the keydown, as in a browser.
+function wdioEnterKey(el) {
   wdioCommitOnEnter(el);
   wdioSubmitOnEnter(el);
   wdioKeyClick(el);
@@ -160,6 +180,223 @@ function wdioSpaceUp(el, blocked) {
   if (!blocked && pressed === el) {
     wdioKeyClick(el);
   }
+}
+
+// Tab's default action. After the last stop, or before the first with Shift, focus leaves the page,
+// as Chrome moves it to the browser's own controls.
+function wdioTabKey(event) {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) {
+    return;
+  }
+  const start = wdioDeepActiveElement();
+  // When a blur or change handler sends focus back to the field Tab is leaving, the move is cancelled
+  // and Tab ends there, as in Chrome. If the field never lost focus, the stop refused to take it.
+  let left = false;
+  const onFocusLoss = () => {
+    left = true;
+  };
+  for (const type of WDIO_FOCUS_LOSS_EVENTS) {
+    start.addEventListener(type, onFocusLoss, true);
+  }
+  // The engine won't focus some stops, such as a link with an invalid tabindex, so Tab tries each in
+  // turn until one takes focus, even if a focus trap then sends it straight back.
+  const next = wdioTabCandidates(event.shiftKey, start).find((candidate) => {
+    // Like Chrome, select a text field's value as it takes focus: after the old field's blur and change
+    // handlers, which may set the value, and before its own focus handlers, which may move the caret.
+    const isTextField = candidate.tagName === 'INPUT' && WDIO_TEXT_FIELD_TYPES.includes(candidate.type);
+    // Only while the field still has focus: in Chromium, select() would focus it again.
+    const select = () => {
+      if (wdioDeepActiveElement() === candidate) {
+        HTMLInputElement.prototype.select.call(candidate);
+      }
+    };
+    let focused = false;
+    const onFocus = () => {
+      focused = true;
+      if (isTextField) {
+        select();
+      }
+    };
+    candidate.addEventListener('focus', onFocus, true);
+    wdioNativeFocus(candidate).call(candidate);
+    candidate.removeEventListener('focus', onFocus, true);
+    // WebKitGTK can skip `focus` while its window isn't focused, so select here instead.
+    if (isTextField && !focused) {
+      select();
+    }
+    return focused || left || wdioDeepActiveElement() !== start;
+  });
+  for (const type of WDIO_FOCUS_LOSS_EVENTS) {
+    start.removeEventListener(type, onFocusLoss, true);
+  }
+  if (!next) {
+    wdioDeepActiveElement().blur();
+  }
+}
+
+// The stops Tab tries from `current`, in order: those after it, or before it with Shift. If `current`
+// isn't a stop, such as an element with tabindex -1, they start from the nearest stop after it in tree
+// order, or before it with Shift, and there are none if no stop lies that way.
+function wdioTabCandidates(backward, current) {
+  const { stops, treeOrder } = wdioTabStops(current);
+  const order = backward ? [...stops].reverse() : stops;
+  // With nothing focused, the active element is the body, and Tab starts at the first stop.
+  if (current === document.body) {
+    return order;
+  }
+  const at = order.indexOf(current);
+  if (at !== -1) {
+    return order.slice(at + 1);
+  }
+  const position = treeOrder.get(current);
+  if (position === undefined) {
+    return order;
+  }
+  const distance = (stop) => (backward ? position - treeOrder.get(stop) : treeOrder.get(stop) - position);
+  const nearest = order.reduce(
+    (best, stop) => (distance(stop) > 0 && (best === undefined || distance(stop) < distance(best)) ? stop : best),
+    undefined,
+  );
+  return nearest === undefined ? [] : order.slice(order.indexOf(nearest));
+}
+
+// The elements Tab stops on, in order, and each visited element's position in the rendered tree. The
+// document, each shadow tree and each slot sort their own stops, positive tabindex first, and a host's
+// or slot's stops go where the host or slot is. A negative tabindex on a host or slot leaves them out.
+function wdioTabStops(current) {
+  const treeOrder = new Map();
+  let modal;
+  const scopeStops = (elements) => {
+    const entries = [];
+    const visit = (el) => {
+      treeOrder.set(el, treeOrder.size);
+      const style = getComputedStyle(el);
+      if (el.hasAttribute('inert') || style.display === 'none') {
+        return;
+      }
+      if (wdioModal(el)) {
+        modal = el;
+      }
+      const tabIndex = wdioTabIndex(el);
+      const isStop = tabIndex >= 0 && style.visibility === 'visible';
+      let scope;
+      if (el.shadowRoot) {
+        scope = el.shadowRoot.children;
+      } else if (el.localName === 'slot') {
+        scope = wdioSlotted(el);
+      }
+      if (!scope) {
+        if (isStop) {
+          entries.push({ index: tabIndex, stops: [el] });
+        }
+        for (const child of wdioRenderedChildren(el)) {
+          visit(child);
+        }
+        return;
+      }
+      // A host or slot without a valid tabindex sorts as tabindex 0.
+      const parsed = Number.parseInt(el.getAttribute('tabindex'), 10);
+      const index = Number.isNaN(parsed) ? 0 : parsed;
+      if (index >= 0) {
+        const host = isStop && el.shadowRoot && !el.shadowRoot.delegatesFocus ? [el] : [];
+        entries.push({ index, stops: [...host, ...scopeStops(scope)] });
+      }
+    };
+    for (const el of elements) {
+      visit(el);
+    }
+    const positive = entries.filter((entry) => entry.index > 0).sort((a, b) => a.index - b.index);
+    return [...positive, ...entries.filter((entry) => entry.index === 0)].flatMap((entry) => entry.stops);
+  };
+  let stops = scopeStops([document.documentElement]);
+  // A modal dialog makes the rest of the page inert.
+  if (modal) {
+    stops = stops.filter((stop) => wdioRendersInside(modal, stop));
+  }
+  return { stops: stops.filter((stop) => wdioRadioStop(stop, current, stops)), treeOrder };
+}
+
+// The element's tabindex value, or -1 if it can't take focus.
+function wdioTabIndex(el) {
+  if (Element.prototype.matches.call(el, ':disabled')) {
+    return -1;
+  }
+  if (el.hasAttribute('tabindex')) {
+    return el.tabIndex ?? -1;
+  }
+  switch (el.localName) {
+    case 'a':
+      return el.hasAttribute('href') ? 0 : -1;
+    case 'input':
+      return el.type === 'hidden' ? -1 : 0;
+    case 'button':
+    case 'select':
+    case 'textarea':
+    case 'iframe':
+    case 'object':
+    case 'embed':
+      return 0;
+    case 'audio':
+    case 'video':
+      return el.hasAttribute('controls') ? 0 : -1;
+    case 'summary':
+      return el.parentElement?.localName === 'details' && wdioSummary(el.parentElement) === el ? 0 : -1;
+    default:
+      return el.isContentEditable && !el.parentElement?.isContentEditable ? 0 : -1;
+  }
+}
+
+// `:modal` is a syntax error in engines that don't support it.
+function wdioModal(el) {
+  try {
+    return el.localName === 'dialog' && el.matches(':modal');
+  } catch {
+    return false;
+  }
+}
+
+// A closed <details> shows only its summary.
+function wdioRenderedChildren(el) {
+  if (el.localName === 'details' && !el.hasAttribute('open')) {
+    const summary = wdioSummary(el);
+    return summary ? [summary] : [];
+  }
+  return wdioChildren(el);
+}
+
+// Read through Element.prototype, because a form's named controls hide its own properties: with a
+// control named "children", `form.children` is that control.
+function wdioChildren(el) {
+  return Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(el);
+}
+
+function wdioSummary(details) {
+  return Array.from(details.children).find((child) => child.localName === 'summary');
+}
+
+// A slot shows the nodes assigned to it, or its own children when none are.
+function wdioSlotted(slot) {
+  const assigned = slot.assignedNodes();
+  return assigned.length > 0 ? assigned.filter((node) => node.nodeType === Node.ELEMENT_NODE) : slot.children;
+}
+
+// A radio group is one stop: its checked radio, or if Tab can't stop on that, whichever radio Tab
+// reaches first. From a radio in the group, Tab skips the group's other radios.
+function wdioRadioStop(el, current, stops) {
+  if (el === current || !wdioNamedRadio(el)) {
+    return true;
+  }
+  const root = el.getRootNode();
+  const inGroup = (other) =>
+    wdioNamedRadio(other) && other.name === el.name && other.form === el.form && other.getRootNode() === root;
+  if (current && inGroup(current)) {
+    return false;
+  }
+  return el.checked || !stops.some((stop) => stop.checked && inGroup(stop));
+}
+
+function wdioNamedRadio(el) {
+  return el.localName === 'input' && el.type === 'radio' && el.name !== '';
 }
 
 // Element Click's press, as Chrome sends it: a cancelled pointerdown or mousedown keeps focus where
@@ -202,7 +439,8 @@ function wdioRelease(el) {
   if (wdioOwnMethod(el, 'click')) {
     el.click();
   } else {
-    el.dispatchEvent(new PointerEvent('click', { ...wdioPointer(init), detail: 1 }));
+    // Chrome's click comes from the primary mouse but isn't marked primary.
+    el.dispatchEvent(new PointerEvent('click', { ...wdioPointer(init), detail: 1, isPrimary: false }));
   }
 }
 
@@ -231,20 +469,23 @@ function wdioMouseDown(el, init) {
 // Moves focus as a mousedown on `el` does: to `el` or its nearest ancestor a click can focus, or off
 // the focused element when there is none.
 function wdioFocusForClick(el) {
-  wdioFlushPendingChange();
   const previous = wdioDeepActiveElement();
   let moved = false;
-  const onFocus = () => {
+  const onFocusChange = () => {
     moved = true;
   };
-  document.addEventListener('focus', onFocus, true);
+  // `focusin` and `focusout`, as WebKitGTK can skip `focus` and `blur` while its window isn't focused.
+  const focusEvents = ['focusin', 'focusout'];
+  for (const type of focusEvents) {
+    document.addEventListener(type, onFocusChange, true);
+  }
   // `activeElement` reports a shadow host when focus is anywhere in its tree; that only counts as the
   // host holding focus when it delegates focus.
   const holdsFocus = (node) =>
     node.getRootNode().activeElement === node && (!node.shadowRoot?.activeElement || node.shadowRoot.delegatesFocus);
   let node = el;
   // The walk follows the tree as rendered, through the slot that shows a slotted element.
-  for (; node && node !== document.body; node = node.assignedSlot || node.parentNode || node.host) {
+  for (; node && node !== document.body; node = node.assignedSlot || node.parentNode || wdioShadowHost(node)) {
     if (typeof node.focus !== 'function') {
       continue;
     }
@@ -267,14 +508,15 @@ function wdioFocusForClick(el) {
       break;
     }
   }
-  document.removeEventListener('focus', onFocus, true);
+  for (const type of focusEvents) {
+    document.removeEventListener(type, onFocusChange, true);
+  }
   if (!node || node === document.body) {
     const active = wdioDeepActiveElement();
     if (active !== document.body) {
       active.blur();
     }
   }
-  wdioFlushPendingChange();
 }
 
 // A label's focus() focuses its field, and Chromium's focuses a scrolling box, which no mousedown does.
@@ -305,9 +547,9 @@ function wdioOwnMethod(node, name) {
   return node instanceof HTMLElement && node[name] !== HTMLElement.prototype[name];
 }
 
-// Whether `el` is `node` or inside it, looking through shadow roots.
-function wdioContains(node, el) {
-  for (let current = el; current; current = current.parentNode || current.host) {
+// Whether `el` renders inside `node`, as slotted content does inside the slot's shadow tree.
+function wdioRendersInside(node, el) {
+  for (let current = el; current; current = current.assignedSlot || current.parentNode || wdioShadowHost(current)) {
     if (current === node) {
       return true;
     }
@@ -315,32 +557,48 @@ function wdioContains(node, el) {
   return false;
 }
 
-// Element Clear (W3C): returns 'not editable', 'empty' (leaving the element alone) or 'cleared'.
-// Clearing fires `change` only if the value differs from its last committed one.
+// Whether `el` is `node` or inside it, looking through shadow roots.
+function wdioContains(node, el) {
+  for (let current = el; current; current = current.parentNode || wdioShadowHost(current)) {
+    if (current === node) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Element Clear, firing events and moving focus as chromedriver does, not as a user's edit would.
+// Returns 'not editable', 'empty' or 'cleared'.
 function wdioClearElement(el) {
   const field = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && WDIO_CLEARABLE_INPUT_TYPES.includes(el.type));
   if (field ? el.readOnly || el.matches(':disabled') : !el.isContentEditable) {
     return 'not editable';
   }
-  if (field ? el.value === '' : el.innerHTML === '') {
+  // Chromedriver clears every number input that reads '', as unparseable text does, and leaves
+  // it focused (see the final blur).
+  const emptyNumber = el.tagName === 'INPUT' && el.type === 'number' && el.value === '';
+  if (field && el.value === '' && !emptyNumber) {
     return 'empty';
   }
-  wdioFocus(el);
-  const record = wdioTakePendingChange(el);
-  const committedValue = record ? record.value : el.value;
+  el.focus();
+  const active = wdioDeepActiveElement();
+  if (active !== el) {
+    active.blur();
+  }
+  wdioTakePendingChange(el);
   if (field) {
+    const hadValue = el.value !== '';
     const prototype = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, '');
+    if (hadValue) {
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   } else {
     el.innerHTML = '';
   }
-  el.dispatchEvent(
-    new InputEvent('input', { bubbles: true, cancelable: true, composed: true, inputType: 'deleteContentBackward' }),
-  );
-  if (field && el.value !== committedValue) {
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+  if (!emptyNumber) {
+    wdioDeepActiveElement().blur();
   }
-  el.blur();
   return 'cleared';
 }
 
@@ -354,7 +612,7 @@ function wdioSetValueControl(el, typed) {
   if (el.readOnly || el.matches(':disabled')) {
     return 'immutable';
   }
-  wdioFocus(el);
+  el.focus();
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   const previousValue = el.value;
   setValue.call(el, typed);

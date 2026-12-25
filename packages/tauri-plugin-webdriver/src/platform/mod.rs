@@ -12,6 +12,8 @@ pub use windows::AsyncScriptState;
 pub use windows::ScriptExecutionLocks;
 
 mod pointer_input;
+#[cfg(any(target_os = "windows", test))]
+mod script_result;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -66,6 +68,15 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   macos::register_webview_handlers(webview);
   #[cfg(target_os = "linux")]
   linux::register_webview_handlers(webview);
+}
+
+/// Turns on focus emulation once a WebDriver session starts. Windows only, as WebKit still fires
+/// `focusout` in a background window.
+pub fn start_focus_emulation<R: Runtime>(app: &tauri::AppHandle<R>) {
+  #[cfg(target_os = "windows")]
+  windows::start_focus_emulation(app);
+  #[cfg(not(target_os = "windows"))]
+  let _ = app;
 }
 
 /// Start the macOS headless run-loop pump as early as possible — from the plugin's `setup` hook, on

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -8,13 +9,14 @@ use serde_json::Value;
 use tauri::webview::PlatformWebview;
 use tauri::{Manager, Runtime, WebviewWindow};
 use tokio::sync::oneshot;
+use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
   ICoreWebView2, ICoreWebView2CapturePreviewCompletedHandler, ICoreWebView2Controller,
   ICoreWebView2Environment6, ICoreWebView2ExecuteScriptCompletedHandler,
-  ICoreWebView2PrintToPdfCompletedHandler, ICoreWebView2ScriptDialogOpeningEventHandler,
-  ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2_7,
-  COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE,
-  COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
+  ICoreWebView2ExecuteScriptWithResultCompletedHandler, ICoreWebView2PrintToPdfCompletedHandler,
+  ICoreWebView2ScriptDialogOpeningEventHandler, ICoreWebView2WebMessageReceivedEventHandler,
+  ICoreWebView2_21, ICoreWebView2_7, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+  COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
 };
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::HGLOBAL;
@@ -25,7 +27,10 @@ use windows::Win32::System::Com::{
 use windows_core::BOOL;
 
 use crate::platform::alert_state::{AlertState, AlertStateManager, AlertType, PendingAlert};
-use crate::platform::{wrap_script_for_frame_context, FrameId, PlatformExecutor, PrintOptions};
+use crate::platform::{
+  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId,
+  PlatformExecutor, PrintOptions,
+};
 use crate::server::response::WebDriverErrorResponse;
 use crate::webdriver::Timeouts;
 
@@ -137,29 +142,41 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
   /// Core WebView2 script execution — no per-webview lock.
   /// Callers that need serialization must acquire the lock from
   /// `ScriptExecutionLocks` before calling this method.
-  async fn evaluate_js_inner(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
+  async fn evaluate_js_inner(
+    &self,
+    script: &str,
+    frame_context: &[FrameId],
+  ) -> Result<Value, WebDriverErrorResponse> {
     let (tx, rx) = oneshot::channel();
     let script_preview: String = script.chars().take(100).collect();
-    let script_owned = wrap_script_for_frame_context(script, &self.frame_context);
+    let script_owned = wrap_script_for_frame_context(script, frame_context);
 
     let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
     let result = self.window.with_webview({
       let tx = tx.clone();
       move |webview| unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-
-        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+        if let Ok(webview2) = core_webview2(&webview) {
           let script_hstring = HSTRING::from(&script_owned);
+          let script_pcwstr = PCWSTR(script_hstring.as_ptr());
 
-          let handler: ICoreWebView2ExecuteScriptCompletedHandler =
-            ExecuteScriptHandler::new(tx.clone()).into();
+          let call = if let Ok(webview21) = webview2.cast::<ICoreWebView2_21>() {
+            let handler: ICoreWebView2ExecuteScriptWithResultCompletedHandler =
+              ExecuteScriptWithResultHandler::new(tx.clone()).into();
+            webview21.ExecuteScriptWithResult(script_pcwstr, &handler)
+          } else {
+            // Older runtimes lack ExecuteScriptWithResult, and ExecuteScript reports a thrown
+            // exception as a successful null.
+            let handler: ICoreWebView2ExecuteScriptCompletedHandler =
+              ExecuteScriptHandler::new(tx.clone()).into();
+            webview2.ExecuteScript(script_pcwstr, &handler)
+          };
 
-          if let Err(e) = webview2.ExecuteScript(PCWSTR(script_hstring.as_ptr()), &handler) {
-            tracing::error!("ExecuteScript call failed for script '{}...': {e:?}", script_preview);
+          if let Err(e) = call {
+            tracing::error!("Script call failed for script '{}...': {e:?}", script_preview);
             if let Ok(mut guard) = tx.lock() {
               if let Some(tx) = guard.take() {
-                let _ = tx.send(Err(format!("ExecuteScript failed: {e:?}")));
+                let _ = tx.send(Err(format!("Script call failed: {e:?}")));
               }
             }
           }
@@ -199,18 +216,20 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
   }
 }
 
-/// Register `WebView2` handlers at webview creation time.
-/// This is called from the plugin's `on_webview_ready` hook to ensure
-/// the script dialog handler is registered before any navigation completes.
+/// Registers `WebView2` handlers when a webview is created, and turns on focus emulation if a
+/// WebDriver session has started. The plugin's `on_webview_ready` hook calls it, so the script dialog
+/// handler is registered before any navigation completes.
 pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   // Get per-window alert state from the manager
   let manager = webview.app_handle().state::<AlertStateManager>();
   let alert_state = manager.get_or_create(webview.label());
 
   let _ = webview.with_webview(move |webview| unsafe {
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    if let Ok(webview2) = core_webview2(&webview) {
+      if FOCUS_EMULATION.load(Ordering::SeqCst) {
+        emulate_page_focus(&webview2);
+      }
 
-    if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
       // Disable default script dialogs so ScriptDialogOpening event fires
       if let Ok(settings) = webview2.Settings() {
         if let Err(e) = settings.SetAreDefaultScriptDialogsEnabled(false) {
@@ -238,6 +257,48 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   });
 }
 
+/// The `ICoreWebView2` behind a webview, from inside `with_webview`.
+unsafe fn core_webview2(webview: &PlatformWebview) -> windows::core::Result<ICoreWebView2> {
+  let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+  rebind_controller(webview).CoreWebView2()
+}
+
+/// Set by the first WebDriver session, so webviews created after it emulate focus too.
+static FOCUS_EMULATION: AtomicBool = AtomicBool::new(false);
+
+/// Turns on focus emulation in every webview window once a WebDriver session starts, so an ordinary run
+/// of a build with the plugin keeps the window's real focus.
+pub fn start_focus_emulation<R: Runtime>(app: &tauri::AppHandle<R>) {
+  if FOCUS_EMULATION.swap(true, Ordering::SeqCst) {
+    return;
+  }
+  for window in app.webview_windows().into_values() {
+    let _ = window.with_webview(|webview| unsafe {
+      if let Ok(webview2) = core_webview2(&webview) {
+        emulate_page_focus(&webview2);
+      }
+    });
+  }
+}
+
+/// Makes `WebView2` treat the page as focused even while its window is in the background, where
+/// scripted focus moves otherwise fire no `focus`, `blur`, `focusin` or `focusout`.
+unsafe fn emulate_page_focus(webview2: &ICoreWebView2) {
+  let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|result, json| {
+    if let Err(e) = result {
+      tracing::error!("Failed to turn on focus emulation: {e:?} {json}");
+    }
+    Ok(())
+  }));
+  let method = HSTRING::from("Emulation.setFocusEmulationEnabled");
+  let params = HSTRING::from(r#"{"enabled":true}"#);
+  if let Err(e) =
+    webview2.CallDevToolsProtocolMethod(PCWSTR(method.as_ptr()), PCWSTR(params.as_ptr()), &handler)
+  {
+    tracing::error!("Failed to turn on focus emulation: {e:?}");
+  }
+}
+
 #[async_trait]
 impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
   // =========================================================================
@@ -256,11 +317,11 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
   // Core JavaScript Execution
   // =========================================================================
 
-  async fn evaluate_js(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
+  async fn evaluate_js_raw(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
     let locks = self.window.state::<ScriptExecutionLocks>();
     let lock = locks.get(self.window.label());
     let _guard = lock.lock().await;
-    self.evaluate_js_inner(script).await
+    self.evaluate_js_inner(script, &self.frame_context).await
   }
 
   // =========================================================================
@@ -273,7 +334,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
 
     let result = self.window.with_webview(move |webview| {
       unsafe {
-        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+        if let Ok(webview2) = core_webview2(&webview) {
           // Create an in-memory stream for the PNG image
           let stream = match CreateStreamOnHGlobal(HGLOBAL::default(), true) {
             Ok(s) => s,
@@ -373,9 +434,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let margin_right = options.margin_right;
 
     let result = self.window.with_webview(move |webview| unsafe {
-      let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-
-      let webview2 = match rebind_controller(&webview).CoreWebView2() {
+      let webview2 = match core_webview2(&webview) {
         Ok(wv) => wv,
         Err(e) => {
           if let Ok(mut guard) = tx.lock() {
@@ -529,10 +588,38 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     &self,
     script: &str,
     args: &[Value],
+    ref_prefix: &str,
+  ) -> Result<Value, WebDriverErrorResponse> {
+    self.run_async_script(script, args, Some(ref_prefix), &self.frame_context).await
+  }
+
+  async fn execute_direct_eval(
+    &self,
+    script: &str,
+    args: &[Value],
+    ref_prefix: Option<&str>,
+  ) -> Result<Value, WebDriverErrorResponse> {
+    // The app's IPC lives in the top document, so `browser.tauri.execute()` ignores the frame
+    self.run_async_script(script, args, ref_prefix, &[]).await
+  }
+}
+
+impl<R: Runtime + 'static> WindowsExecutor<R> {
+  async fn run_async_script(
+    &self,
+    script: &str,
+    args: &[Value],
+    ref_prefix: Option<&str>,
+    frame_context: &[FrameId],
   ) -> Result<Value, WebDriverErrorResponse> {
     let args_json = serde_json::to_string(args)
       .map_err(|e| WebDriverErrorResponse::invalid_argument(&e.to_string()))?;
+    let (refs_js, result_js) = match ref_prefix {
+      Some(prefix) => (script_result_refs_js(prefix), "__wdio_refs.withRefs(r)"),
+      None => (String::new(), "r"),
+    };
 
+    let deserialize_arg_js = deserialize_arg_js();
     let async_id = uuid::Uuid::new_v4().to_string();
 
     // Get async state and register this operation
@@ -544,9 +631,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     if !async_state.mark_handler_registered(&label) {
       let app_clone = app.clone();
       let handler_result = self.window.with_webview(move |webview| unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-
-        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+        if let Ok(webview2) = core_webview2(&webview) {
           let state = app_clone.state::<AsyncScriptState>();
           register_message_handler(&webview2, state.inner());
         }
@@ -564,35 +649,19 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     // Build wrapper script using postMessage
     let wrapper = format!(
       r"(function() {{
-                var ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
-                function deserializeArg(arg) {{
-                    if (arg === null || arg === undefined) return arg;
-                    if (Array.isArray(arg)) return arg.map(deserializeArg);
-                    if (typeof arg === 'object') {{
-                        if (arg[ELEMENT_KEY]) {{
-                            var el = window['__wd_el_' + arg[ELEMENT_KEY].replace(/-/g, '')];
-                            if (!el) throw new Error('stale element reference');
-                            return el;
-                        }}
-                        var result = {{}};
-                        for (var key in arg) {{
-                            if (arg.hasOwnProperty(key)) result[key] = deserializeArg(arg[key]);
-                        }}
-                        return result;
-                    }}
-                    return arg;
-                }}
+                {refs_js}
+                {deserialize_arg_js}
                 var __done = function(r) {{
                     window.chrome.webview.postMessage(JSON.stringify({{
                         handler: '{HANDLER_NAME}',
                         id: '{async_id}',
-                        result: r,
+                        result: {result_js},
                         error: null
                     }}));
                 }};
-                var __args = {args_json}.map(deserializeArg);
-                __args.push(__done);
                 try {{
+                    var __args = {args_json}.map(deserializeArg);
+                    __args.push(__done);
                     (function() {{ {script} }}).apply(null, __args);
                 }} catch (e) {{
                     window.chrome.webview.postMessage(JSON.stringify({{
@@ -612,7 +681,10 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let _guard = lock.lock().await;
 
     // Execute the wrapper using the unlocked inner method (we already hold the lock).
-    self.evaluate_js_inner(&wrapper).await?;
+    if let Err(error) = self.evaluate_js_inner(&wrapper, frame_context).await {
+      async_state.cancel(&async_id);
+      return Err(error);
+    }
 
     // Wait for result with timeout (lock is still held; released when _guard drops).
     let timeout_ms = self.timeouts.script_ms;
@@ -644,25 +716,47 @@ mod handlers {
   #![allow(clippy::inline_always, clippy::ref_as_ptr)]
 
   use serde_json::Value;
+  use webview2_com::take_pwstr;
   use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2CapturePreviewCompletedHandler,
     ICoreWebView2CapturePreviewCompletedHandler_Impl, ICoreWebView2Deferral,
     ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2ExecuteScriptCompletedHandler_Impl,
+    ICoreWebView2ExecuteScriptResult, ICoreWebView2ExecuteScriptWithResultCompletedHandler,
+    ICoreWebView2ExecuteScriptWithResultCompletedHandler_Impl,
     ICoreWebView2PrintToPdfCompletedHandler, ICoreWebView2PrintToPdfCompletedHandler_Impl,
     ICoreWebView2ScriptDialogOpeningEventArgs, ICoreWebView2ScriptDialogOpeningEventHandler,
-    ICoreWebView2ScriptDialogOpeningEventHandler_Impl, ICoreWebView2WebMessageReceivedEventArgs,
-    ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2WebMessageReceivedEventHandler_Impl,
-    COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT, COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM,
-    COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT,
+    ICoreWebView2ScriptDialogOpeningEventHandler_Impl, ICoreWebView2ScriptException,
+    ICoreWebView2WebMessageReceivedEventArgs, ICoreWebView2WebMessageReceivedEventHandler,
+    ICoreWebView2WebMessageReceivedEventHandler_Impl, COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
+    COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM, COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT,
   };
-  use windows::core::{implement, Interface};
+  use windows::core::{implement, Interface, PWSTR};
 
   use super::{
     AlertState, AlertType, AsyncScriptState, CaptureResultSender, PendingAlert, PrintResultSender,
-    ScriptResultSender, SendableComPtr, HANDLER_NAME,
+    ScriptResultSender, SendableComPtr, BOOL, HANDLER_NAME,
   };
   use crate::platform::alert_state::AlertResponse;
+  use crate::platform::script_result::{exception_text, parse_script_json};
   use std::sync::Arc;
+
+  fn send_script_result(tx: &ScriptResultSender, response: Result<Value, String>) {
+    if let Ok(mut guard) = tx.lock() {
+      if let Some(tx) = guard.take() {
+        let _ = tx.send(response);
+      }
+    }
+  }
+
+  /// Reads a string that WebView2 allocated for the caller, and frees it.
+  unsafe fn take_string(
+    get: impl FnOnce(*mut PWSTR) -> windows::core::Result<()>,
+  ) -> Option<String> {
+    let mut ptr = PWSTR::null();
+    let read = get(&raw mut ptr);
+    let text = take_pwstr(ptr);
+    read.ok().map(|()| text)
+  }
 
   #[implement(ICoreWebView2ExecuteScriptCompletedHandler)]
   pub struct ExecuteScriptHandler {
@@ -685,19 +779,67 @@ mod handlers {
         Err(format!("Script execution failed: {errorcode:?}"))
       } else {
         let json_str = unsafe { resultobjectasjson.to_string().unwrap_or_default() };
-        match serde_json::from_str(&json_str) {
-          Ok(value) => Ok(value),
-          Err(_) => Ok(Value::String(json_str)),
-        }
+        Ok(parse_script_json(json_str))
       };
 
-      if let Ok(mut guard) = self.tx.lock() {
-        if let Some(tx) = guard.take() {
-          let _ = tx.send(response);
-        }
-      }
+      send_script_result(&self.tx, response);
       Ok(())
     }
+  }
+
+  #[implement(ICoreWebView2ExecuteScriptWithResultCompletedHandler)]
+  pub struct ExecuteScriptWithResultHandler {
+    pub tx: ScriptResultSender,
+  }
+
+  impl ExecuteScriptWithResultHandler {
+    pub fn new(tx: ScriptResultSender) -> Self {
+      Self { tx }
+    }
+  }
+
+  impl ICoreWebView2ExecuteScriptWithResultCompletedHandler_Impl
+    for ExecuteScriptWithResultHandler_Impl
+  {
+    fn Invoke(
+      &self,
+      errorcode: windows::core::HRESULT,
+      result: windows::core::Ref<'_, ICoreWebView2ExecuteScriptResult>,
+    ) -> windows::core::Result<()> {
+      let response = if errorcode.is_err() {
+        Err(format!("Script execution failed: {errorcode:?}"))
+      } else if let Some(result) = result.as_ref() {
+        unsafe { read_script_result(result) }
+      } else {
+        Err("Script execution returned no result".to_string())
+      };
+
+      send_script_result(&self.tx, response);
+      Ok(())
+    }
+  }
+
+  unsafe fn read_script_result(result: &ICoreWebView2ExecuteScriptResult) -> Result<Value, String> {
+    let mut succeeded = BOOL::default();
+    result
+      .Succeeded(&raw mut succeeded)
+      .map_err(|e| format!("Failed to read the script result: {e:?}"))?;
+    if succeeded.as_bool() {
+      return take_string(|ptr| result.ResultAsJson(ptr))
+        .map(parse_script_json)
+        .ok_or_else(|| "Failed to read the script result".to_string());
+    }
+    let exception =
+      result.Exception().map_err(|e| format!("Failed to read the script exception: {e:?}"))?;
+    Err(exception_message(&exception))
+  }
+
+  unsafe fn exception_message(exception: &ICoreWebView2ScriptException) -> String {
+    exception_text(
+      take_string(|ptr| exception.Message(ptr)),
+      || take_string(|ptr| exception.Name(ptr)),
+      || take_string(|ptr| exception.ToJson(ptr)),
+    )
   }
 
   #[implement(ICoreWebView2CapturePreviewCompletedHandler)]
@@ -854,11 +996,9 @@ mod handlers {
         let Some(args_owned) = args.clone() else {
           return Ok(());
         };
-        let mut msg_ptr = windows::core::PWSTR::null();
-        if args_owned.WebMessageAsJson(&raw mut msg_ptr).is_err() {
-          return Ok(()); // Failed to get message
-        }
-        let msg_text = msg_ptr.to_string().unwrap_or_default();
+        let Some(msg_text) = take_string(|ptr| args_owned.WebMessageAsJson(ptr)) else {
+          return Ok(());
+        };
 
         // `WebMessageAsJson` returns the message as a JSON value.
         // Since JS sends `JSON.stringify({...})`, the message is a string,
@@ -937,26 +1077,13 @@ mod handlers {
           return Ok(());
         }
 
-        // Get message
-        let mut message_ptr = windows::core::PWSTR::null();
-        if args.Message(&raw mut message_ptr).is_err() {
+        let Some(message) = take_string(|ptr| args.Message(ptr)) else {
           tracing::error!("Failed to get script dialog message");
           return Ok(());
-        }
-        let message = message_ptr.to_string().unwrap_or_default();
+        };
 
         // Get default text for prompts
-        let mut default_text_ptr = windows::core::PWSTR::null();
-        let default_text = if args.DefaultText(&raw mut default_text_ptr).is_ok() {
-          let text = default_text_ptr.to_string().unwrap_or_default();
-          if text.is_empty() {
-            None
-          } else {
-            Some(text)
-          }
-        } else {
-          None
-        };
+        let default_text = take_string(|ptr| args.DefaultText(ptr)).filter(|text| !text.is_empty());
 
         // Map WebView2 dialog kind to our AlertType
         let alert_type = if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT {
@@ -1039,8 +1166,8 @@ mod handlers {
 }
 
 use handlers::{
-  CapturePreviewHandler, ExecuteScriptHandler, ScriptDialogOpeningHandler,
-  WebMessageReceivedHandler,
+  CapturePreviewHandler, ExecuteScriptHandler, ExecuteScriptWithResultHandler,
+  ScriptDialogOpeningHandler, WebMessageReceivedHandler,
 };
 
 // =============================================================================

@@ -6,6 +6,7 @@ import getPort from 'get-port';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import ElectronLaunchService from '../src/launcher.js';
+import { createElectronCapabilities } from '../src/session.js';
 import { mockProcessProperty, revertProcessProperty } from './helpers.js';
 
 let LaunchService: typeof ElectronLaunchService;
@@ -896,6 +897,84 @@ describe('Electron Launch Service', () => {
         });
       });
 
+      it('should not duplicate the default `--no-sandbox` when goog:chromeOptions.args already includes it', async () => {
+        delete options.appArgs;
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'goog:chromeOptions': {
+              args: ['--no-sandbox', '--disable-gpu'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--no-sandbox', '--disable-gpu']);
+      });
+
+      it('should append the default `--no-sandbox` when appArgs is not set and goog:chromeOptions.args omits it', async () => {
+        delete options.appArgs;
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'goog:chromeOptions': {
+              args: ['--disable-gpu'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--disable-gpu', '--no-sandbox']);
+      });
+
+      it('should preserve repeated values and flags in appArgs when preparing capabilities', async () => {
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            browserName: 'electron',
+            browserVersion: '26.2.2',
+            'wdio:electronServiceOptions': {
+              appArgs: ['--input', 'a.txt', '--output', 'a.txt', '-p', '1', '-p', '2'],
+            },
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual([
+          '--input',
+          'a.txt',
+          '--output',
+          'a.txt',
+          '-p',
+          '1',
+          '-p',
+          '2',
+        ]);
+      });
+
+      it('should pass standalone createElectronCapabilities appArgs once without duplication', async () => {
+        const standaloneCap = createElectronCapabilities({
+          appBinaryPath: 'workspace/my-test-app/dist/my-test-app',
+          appArgs: ['--input', 'a.txt', '--output', 'a.txt'],
+        });
+        const capabilities: WebdriverIO.Capabilities[] = [
+          {
+            ...standaloneCap,
+            browserVersion: '26.2.2',
+          },
+        ];
+        await instance?.onPrepare({} as never, capabilities);
+        expect(capabilities[0]['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt', '--output', 'a.txt']);
+      });
+
+      it('should pass appArgs once when the config lists one capability object twice', async () => {
+        const cap: WebdriverIO.Capabilities = {
+          browserName: 'electron',
+          browserVersion: '26.2.2',
+          'wdio:electronServiceOptions': { appArgs: ['--input', 'a.txt'] },
+        };
+        await instance?.onPrepare({} as never, [cap, cap]);
+        expect(cap['goog:chromeOptions']?.args).toStrictEqual(['--input', 'a.txt']);
+      });
+
       it('should set the expected capabilities when the detected app path exists for a Forge dependency', async () => {
         delete options.appBinaryPath;
         (getBinaryPath as Mock).mockResolvedValueOnce({
@@ -1221,6 +1300,76 @@ describe('Electron Launch Service', () => {
             },
           },
         });
+      });
+
+      it('should reject multiremote instances that share one capabilities object', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, { app1: { capabilities: caps }, app2: { capabilities: caps } }),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
+      it('should reject multiremote instances whose W3C wrappers share one alwaysMatch object', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, {
+            app1: { capabilities: { alwaysMatch: caps, firstMatch: [] } },
+            app2: { capabilities: { alwaysMatch: caps, firstMatch: [] } },
+          }),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
+      it('should reject instances that share one capabilities object within a parallel multiremote group', async () => {
+        const caps = { browserName: 'electron', browserVersion: '32.0.1' };
+
+        await expect(
+          instance?.onPrepare({} as never, [{ app1: { capabilities: caps }, app2: { capabilities: caps } }]),
+        ).rejects.toMatchObject({
+          name: 'SevereServiceError',
+          message: expect.stringContaining('"app1" and "app2" share one capabilities object'),
+        });
+      });
+
+      it('should accept a parallel multiremote group with Chrome capabilities holding an undefined value', async () => {
+        await expect(
+          instance?.onPrepare({} as never, [
+            {
+              app: { capabilities: { browserName: 'electron', browserVersion: '32.0.1' } },
+              chrome: { capabilities: { browserName: 'chrome', browserVersion: undefined } },
+            },
+          ]),
+        ).resolves.toBeUndefined();
+      });
+
+      it('should accept a parallel multiremote group with mobile capabilities holding an undefined value', async () => {
+        await expect(
+          instance?.onPrepare({} as never, [
+            {
+              app: { capabilities: { browserName: 'electron', browserVersion: '32.0.1' } },
+              phone: { capabilities: { platformName: 'Android', 'appium:udid': undefined } },
+            },
+          ]),
+        ).resolves.toBeUndefined();
+      });
+
+      it('should allow browser instances that share one capabilities object', async () => {
+        const chromeCaps = { browserName: 'chrome' };
+
+        await expect(
+          instance?.onPrepare({} as never, {
+            app: { capabilities: { browserName: 'electron', browserVersion: '32.0.1' } },
+            chromeA: { capabilities: chromeCaps },
+            chromeB: { capabilities: chromeCaps },
+          }),
+        ).resolves.toBeUndefined();
       });
 
       it('should set the expected capabilities when parallel multiremote', async () => {

@@ -1,6 +1,17 @@
 import { DEFAULT_TEARDOWN_TIMEOUT_MS } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const logSpies = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock('@wdio/native-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wdio/native-utils')>();
+  return { ...actual, createLogger: () => logSpies };
+});
+
 const connectMock = vi.fn().mockResolvedValue(undefined);
 const sendMock = vi.fn();
 const switchTargetMock = vi.fn().mockResolvedValue(undefined);
@@ -40,6 +51,7 @@ vi.mock('../src/webdriverEval.js', async (importOriginal) => {
 import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import type { ElectrobunServiceAPI } from '@wdio/native-types';
 import ElectrobunWorkerService from '../src/service.js';
+import type { ElectrobunServiceOptions } from '../src/types.js';
 import { createWebDriverEvalBridge, WebDriverEvalBridge } from '../src/webdriverEval.js';
 
 type Installed = { electrobun: ElectrobunServiceAPI };
@@ -64,6 +76,7 @@ function makeBrowser(
       current = handle;
     }),
     getUrl: vi.fn(async () => windows.find((w) => w.handle === current)?.url ?? ''),
+    url: vi.fn().mockResolvedValue(undefined),
   } as unknown as WebdriverIO.Browser;
 }
 
@@ -96,6 +109,26 @@ describe('ElectrobunWorkerService', () => {
       expect(connectMock).toHaveBeenCalledTimes(1);
     });
 
+    it('should warn once that captureFrontendLogs has no effect over CDP', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+      await service.before(nativeCap(9351), [], makeBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureFrontendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should not warn about captureFrontendLogs when it is unset', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({}, {});
+
+      await service.before(nativeCap(9350), [], makeBrowser());
+
+      expect(logSpies.warn.mock.calls.some(([msg]) => String(msg).includes('captureFrontendLogs'))).toBe(false);
+    });
+
     it('should attach the CDP bridge from ms:edgeOptions.debuggerAddress (WebView2/Edge)', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({}, {});
@@ -119,6 +152,19 @@ describe('ElectrobunWorkerService', () => {
 
       // Ends on the content window so $/click target the app, not about:blank.
       expect(vi.mocked(browser.switchToWindow).mock.calls.at(-1)?.[0]).toBe('win-main');
+    });
+
+    it("should pick the window whose handle is the active target's ID, even when another shares its URL", async () => {
+      const browser = makeBrowser([
+        { handle: 't-2', url: 'views://mainview/index.html' },
+        { handle: 't-main', url: 'views://mainview/index.html' },
+      ]);
+      const service = new ElectrobunWorkerService({}, {});
+
+      await service.before(nativeCap(), [], browser);
+
+      expect(vi.mocked(browser.switchToWindow).mock.calls).toEqual([['t-main']]);
+      expect(browser.getUrl).not.toHaveBeenCalled();
     });
 
     it('should install browser.electrobun with the full API surface', async () => {
@@ -178,6 +224,54 @@ describe('ElectrobunWorkerService', () => {
       expect(cdpBridgeCtor).not.toHaveBeenCalled();
     });
 
+    it('should navigate to the devServerUrl from the capability options', async () => {
+      const browser = makeBrowser();
+      const capabilities = {
+        'wdio:electrobunServiceOptions': { mode: 'browser' as const, devServerUrl: 'http://localhost:4000' },
+      };
+      const service = new ElectrobunWorkerService({ devServerUrl: 'http://localhost:3000' }, capabilities);
+
+      await service.before(capabilities, [], browser);
+
+      expect(browser.url).toHaveBeenCalledExactlyOnceWith('http://localhost:4000');
+    });
+
+    it('should navigate each multiremote instance to its own devServerUrl', async () => {
+      const instanceA = makeBrowser();
+      const instanceB = makeBrowser();
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+        url: vi.fn(),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      const caps = {
+        browserA: { capabilities: { 'wdio:electrobunServiceOptions': { devServerUrl: 'http://localhost:4000' } } },
+        browserB: { capabilities: {} },
+      };
+      const service = new ElectrobunWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:3000' }, caps);
+
+      await service.before(caps, [], mrBrowser);
+
+      expect(instanceA.url).toHaveBeenCalledExactlyOnceWith('http://localhost:4000');
+      expect(instanceB.url).toHaveBeenCalledExactlyOnceWith('http://localhost:3000');
+      expect(mrBrowser.url).not.toHaveBeenCalled();
+    });
+
+    it('should name the multiremote instance that has no devServerUrl', async () => {
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA'],
+        getInstance: () => makeBrowser(),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      const caps = { browserA: { capabilities: {} } };
+      const service = new ElectrobunWorkerService({ mode: 'browser' }, caps);
+
+      await expect(service.before(caps, [], mrBrowser)).rejects.toMatchObject({
+        message: 'devServerUrl is required for browser mode but was not set for multiremote instance "browserA"',
+      });
+    });
+
     it('should NOT skip the attach for a stray devServerUrl without mode: browser', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({ devServerUrl: 'http://localhost:3000' }, {});
@@ -215,7 +309,28 @@ describe('ElectrobunWorkerService', () => {
       const result = await (browser as unknown as Installed).electrobun.execute('1 + 1');
 
       expect(result).toBe('ok');
-      expect(sendMock.mock.calls[0][1].expression).toBe('(async function () { return (1 + 1); })()');
+      expect(sendMock.mock.calls[0][1].expression).toContain('await (async function () { return (1 + 1\n);})()');
+    });
+
+    it("should turn DOM nodes in the result into the session's element references", async () => {
+      sendMock.mockImplementationOnce(async (_method: string, { expression }: { expression: string }) => {
+        const mark = /__wdio_node_[0-9a-f]{32}__/.exec(expression)?.[0] as string;
+        return { result: { value: { [mark]: 1, value: { el: { [mark]: 0 } } } } };
+      });
+      const browser = makeBrowser();
+      const ref = { 'element-6066-11e4-a52e-4f735466cecf': 'node-1' };
+      const sessionExecute = vi.fn().mockResolvedValue([ref]);
+      Object.assign(browser, { execute: sessionExecute });
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(nativeCap(), [], browser);
+
+      const result = await (browser as unknown as Installed).electrobun.execute('return { el: document.body }');
+
+      expect(result).toEqual({ el: ref });
+      expect(sessionExecute).toHaveBeenCalledWith(
+        expect.stringContaining('delete window[arguments[0]]'),
+        expect.stringMatching(/^__wdio_electrobun_nodes_[0-9a-f]{32}$/),
+      );
     });
 
     it('should throw when Runtime.evaluate reports exceptionDetails', async () => {
@@ -415,6 +530,211 @@ describe('ElectrobunWorkerService', () => {
       // The instances themselves still get a real, working API.
       expect((instanceA as unknown as Partial<Installed>).electrobun).toBeDefined();
     });
+
+    it("should connect each instance's bridge with its own CDP options over the service-level ones", async () => {
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: () => ({}),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      const caps = {
+        browserA: {
+          capabilities: {
+            ...nativeCap(9401),
+            'wdio:electrobunServiceOptions': { cdpConnectionTimeout: 30_000, cdpConnectionRetryCount: 7 },
+          },
+        },
+        browserB: { capabilities: nativeCap(9402) },
+      };
+      const service = new ElectrobunWorkerService(
+        { cdpConnectionTimeout: 5_000, cdpConnectionRetryCount: 2, cdpConnectionRetryInterval: 250 },
+        caps,
+      );
+
+      await service.before(caps, [], mrBrowser);
+
+      expect(cdpBridgeCtor).toHaveBeenCalledWith(
+        expect.objectContaining({ port: 9401, timeout: 30_000, connectionRetryCount: 7, waitInterval: 250 }),
+      );
+      expect(cdpBridgeCtor).toHaveBeenCalledWith(
+        expect.objectContaining({ port: 9402, timeout: 5_000, connectionRetryCount: 2, waitInterval: 250 }),
+      );
+    });
+
+    it("should open each instance's dev server, without the attach or the root stub, when the instances' own options set browser mode", async () => {
+      const instanceA = { url: vi.fn() } as unknown as WebdriverIO.Browser;
+      const instanceB = { url: vi.fn() } as unknown as WebdriverIO.Browser;
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      // The debuggerAddress would make a native-mode instance attach
+      const browserModeCap = (port: number, devServerUrl: string) => ({
+        ...nativeCap(port),
+        'wdio:electrobunServiceOptions': { mode: 'browser', devServerUrl },
+      });
+      const caps = {
+        browserA: { capabilities: browserModeCap(9411, 'http://localhost:3000') },
+        browserB: { capabilities: browserModeCap(9412, 'http://localhost:3001') },
+      };
+      const service = new ElectrobunWorkerService({}, caps);
+
+      await service.before(caps, [], mrBrowser);
+
+      expect(cdpBridgeCtor).not.toHaveBeenCalled();
+      expect(instanceA.url).toHaveBeenCalledWith('http://localhost:3000');
+      expect(instanceB.url).toHaveBeenCalledWith('http://localhost:3001');
+      expect((instanceA as unknown as Partial<Installed>).electrobun).toBeUndefined();
+      expect((instanceB as unknown as Partial<Installed>).electrobun).toBeUndefined();
+      expect((mrBrowser as unknown as Partial<Installed>).electrobun).toBeUndefined();
+    });
+  });
+
+  describe('beforeTest mock options', () => {
+    async function spyOnLifecycle(electrobun: ElectrobunServiceAPI, target: string) {
+      const mock = await electrobun.mock(target);
+      return {
+        mockClear: vi.spyOn(mock, 'mockClear').mockResolvedValue(mock),
+        mockReset: vi.spyOn(mock, 'mockReset').mockResolvedValue(mock),
+        mockRestore: vi.spyOn(mock, 'mockRestore').mockResolvedValue(mock),
+      };
+    }
+
+    function optionsCap(port: number, options: ElectrobunServiceOptions): Record<string, unknown> {
+      return { ...nativeCap(port), 'wdio:electrobunServiceOptions': options };
+    }
+
+    async function setUpMultiremote(
+      serviceOptions: ElectrobunServiceOptions,
+      instanceOptions: { browserA?: ElectrobunServiceOptions; browserB?: ElectrobunServiceOptions },
+    ) {
+      const instanceA = {} as WebdriverIO.Browser;
+      const instanceB = {} as WebdriverIO.Browser;
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      const caps = {
+        browserA: { capabilities: optionsCap(9381, instanceOptions.browserA ?? {}) },
+        browserB: { capabilities: optionsCap(9382, instanceOptions.browserB ?? {}) },
+      };
+      const service = new ElectrobunWorkerService(serviceOptions, caps);
+      await service.before(caps, [], mrBrowser);
+      return {
+        service,
+        mockA: await spyOnLifecycle((instanceA as unknown as Installed).electrobun, 'api.a'),
+        mockB: await spyOnLifecycle((instanceB as unknown as Installed).electrobun, 'api.b'),
+      };
+    }
+
+    it('should run each enabled service-level option on the mocks before each test', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({ clearMocks: true, restoreMocks: true }, {});
+      await service.before(nativeCap(), [], browser);
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
+
+      await service.beforeTest();
+
+      expect(mock.mockClear).toHaveBeenCalledOnce();
+      expect(mock.mockReset).not.toHaveBeenCalled();
+      expect(mock.mockRestore).toHaveBeenCalledOnce();
+    });
+
+    it('should leave the mocks alone when no option is set', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(nativeCap(), [], browser);
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
+
+      await service.beforeTest();
+
+      expect(mock.mockClear).not.toHaveBeenCalled();
+      expect(mock.mockReset).not.toHaveBeenCalled();
+      expect(mock.mockRestore).not.toHaveBeenCalled();
+    });
+
+    it('should read the options from the capability', async () => {
+      const browser = makeBrowser();
+      const cap = optionsCap(9333, { resetMocks: true });
+      const service = new ElectrobunWorkerService({}, cap);
+      await service.before(cap, [], browser);
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
+
+      await service.beforeTest();
+
+      expect(mock.mockReset).toHaveBeenCalledOnce();
+    });
+
+    it('should do nothing in browser mode', async () => {
+      const service = new ElectrobunWorkerService(
+        { mode: 'browser', devServerUrl: 'http://localhost:3000', restoreMocks: true },
+        {},
+      );
+      await service.before({}, [], makeBrowser());
+
+      await expect(service.beforeTest()).resolves.toBeUndefined();
+    });
+
+    it('should run every enabled option when an earlier one fails', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({ clearMocks: true, restoreMocks: true }, {});
+      await service.before(nativeCap(), [], browser);
+      const mock = await spyOnLifecycle((browser as unknown as Installed).electrobun, 'api.fetchData');
+      mock.mockClear.mockRejectedValueOnce(new Error('app gone'));
+
+      await expect(service.beforeTest()).rejects.toMatchObject({
+        message: 'mockClear failed: api.fetchData: app gone',
+      });
+      expect(mock.mockRestore).toHaveBeenCalledOnce();
+    });
+
+    describe('in multiremote', () => {
+      it("should apply an instance's own option to that instance's mocks only", async () => {
+        const { service, mockA, mockB } = await setUpMultiremote({}, { browserA: { restoreMocks: true } });
+
+        await service.beforeTest();
+
+        expect(mockA.mockRestore).toHaveBeenCalledOnce();
+        expect(mockB.mockRestore).not.toHaveBeenCalled();
+      });
+
+      it("should let an instance's false override the service-level true", async () => {
+        const { service, mockA, mockB } = await setUpMultiremote(
+          { clearMocks: true },
+          { browserB: { clearMocks: false } },
+        );
+
+        await service.beforeTest();
+
+        expect(mockA.mockClear).toHaveBeenCalledOnce();
+        expect(mockB.mockClear).not.toHaveBeenCalled();
+      });
+
+      it('should finish the other instances before naming the one that failed', async () => {
+        const { service, mockA, mockB } = await setUpMultiremote({ resetMocks: true }, {});
+        mockA.mockReset.mockRejectedValueOnce(new Error('app gone'));
+
+        await expect(service.beforeTest()).rejects.toMatchObject({
+          message: 'resetAllMocks failed on browserA: mockReset failed: api.a: app gone',
+        });
+        expect(mockB.mockReset).toHaveBeenCalledOnce();
+      });
+
+      it('should report every instance that failed', async () => {
+        const { service, mockA, mockB } = await setUpMultiremote({ resetMocks: true }, {});
+        mockA.mockReset.mockRejectedValueOnce(new Error('a gone'));
+        mockB.mockReset.mockRejectedValueOnce(new Error('b gone'));
+
+        await expect(service.beforeTest()).rejects.toMatchObject({
+          message:
+            'resetAllMocks failed on browserA: mockReset failed: api.a: a gone; ' +
+            'browserB: mockReset failed: api.b: b gone',
+          errors: [{ message: 'mockReset failed: api.a: a gone' }, { message: 'mockReset failed: api.b: b gone' }],
+        });
+      });
+    });
   });
 
   describe('W3C (WebKitGTK) mode', () => {
@@ -464,6 +784,26 @@ describe('ElectrobunWorkerService', () => {
       expect(poster).toHaveBeenCalled();
     });
 
+    it("should turn DOM nodes in the result into the session's element references", async () => {
+      const browser = makeW3CBrowser();
+      poster.mockImplementation(async (script: string) => {
+        const mark = /__wdio_node_[0-9a-f]{32}__/.exec(script)?.[0] as string;
+        return { value: { ok: true, value: { [mark]: 1, value: [{ [mark]: 0 }] } } };
+      });
+      const ref = { 'element-6066-11e4-a52e-4f735466cecf': 'node-1' };
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(w3cCap, [], browser);
+      browser.execute.mockResolvedValueOnce([ref]);
+
+      const result = await (browser as unknown as Installed).electrobun.execute('return [document.body]');
+
+      expect(result).toEqual([ref]);
+      expect(browser.execute).toHaveBeenLastCalledWith(
+        expect.stringContaining('delete window[arguments[0]]'),
+        expect.stringMatching(/^__wdio_electrobun_nodes_[0-9a-f]{32}$/),
+      );
+    });
+
     it('should surface a page-level error message from execute', async () => {
       const browser = makeW3CBrowser();
       poster.mockResolvedValue({ value: { ok: false, error: 'Test error from execute' } });
@@ -508,9 +848,29 @@ describe('ElectrobunWorkerService', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should install the console shim and drain it on teardown', async () => {
+    it('should warn once that captureBackendLogs has no effect on Linux', async () => {
+      logSpies.warn.mockClear();
+      const service = new ElectrobunWorkerService({ captureBackendLogs: true }, {});
+
+      await service.before(w3cCap, [], makeW3CBrowser());
+      await service.before(w3cCap, [], makeW3CBrowser());
+
+      const warnings = logSpies.warn.mock.calls.filter(([msg]) => String(msg).includes('captureBackendLogs'));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should not install the console shim without captureFrontendLogs', async () => {
       const browser = makeW3CBrowser();
       const service = new ElectrobunWorkerService({}, {});
+      await service.before(w3cCap, [], browser);
+
+      const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
+      expect(installed).toBe(false);
+    });
+
+    it('should install the console shim with captureFrontendLogs and drain it on teardown', async () => {
+      const browser = makeW3CBrowser();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
       await service.before(w3cCap, [], browser);
 
       const installed = browser.execute.mock.calls.some((c) => String(c[0]).includes('__WDIO_ELECTROBUN_LOGS__'));
@@ -562,7 +922,7 @@ describe('ElectrobunWorkerService', () => {
             args: ['--automation'],
           },
         };
-        const service = new ElectrobunWorkerService({}, {});
+        const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
         await service.before(cap, [], browser);
         execFileSyncMock.mockClear();
         browser.execute.mockReturnValueOnce(new Promise(() => {}));
@@ -663,6 +1023,18 @@ describe('ElectrobunWorkerService', () => {
       expect(mock).toBeDefined();
       expect(poster).toHaveBeenCalled();
       expect(cdpBridgeCtor).not.toHaveBeenCalled();
+    });
+
+    it("should apply the mock options to a W3C instance's mocks before each test", async () => {
+      const browser = makeW3CBrowser();
+      const service = new ElectrobunWorkerService({ clearMocks: true }, {});
+      await service.before(w3cCap, [], browser);
+      const mock = await (browser as unknown as Installed).electrobun.mock('api.fetchData');
+      const mockClear = vi.spyOn(mock, 'mockClear').mockResolvedValue(mock);
+
+      await service.beforeTest();
+
+      expect(mockClear).toHaveBeenCalledOnce();
     });
   });
 });

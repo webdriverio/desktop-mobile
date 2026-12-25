@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 
 describe('Electron browser-mode E2E', () => {
   it('should intercept ipcRenderer.invoke via browser.electron.mock', async () => {
@@ -61,5 +60,69 @@ describe('Electron browser-mode E2E', () => {
       },
       { timeout: 5000, timeoutMsg: 'expected emitted event payload to render' },
     );
+  });
+
+  it('should reset an existing mock when mock(channel) is called again', async () => {
+    const mock = await browser.electron.mock('app:get-version');
+    await mock.mockResolvedValue('1.0.0-before-reset');
+    await $('[data-testid="fetch-version"]').click();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="version-output"]').getText()) === '1.0.0-before-reset',
+      {
+        timeout: 5000,
+        timeoutMsg: 'expected the mocked version to render',
+      },
+    );
+
+    const again = await browser.electron.mock('app:get-version');
+    await again.update();
+
+    expect(again).toBe(mock);
+    expect(again).toHaveBeenCalledTimes(0);
+
+    await $('[data-testid="fetch-version"]').click();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="version-output"]').getText()) !== '1.0.0-before-reset',
+      {
+        timeout: 5000,
+        timeoutMsg: 'expected the reset mock to have no implementation',
+      },
+    );
+    await again.update();
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('should run a withImplementation callback in the page, then restore the implementation', async () => {
+    type PageGlobals = {
+      electron: { ipcRenderer: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> } };
+    };
+    const mock = await browser.electron.mock('app:get-version');
+    await mock.mockResolvedValue('1.0.0-default');
+
+    const result = await mock.withImplementation(
+      () => '2.0.0-temporary',
+      () => (globalThis as unknown as PageGlobals).electron.ipcRenderer.invoke('app:get-version', 'callback'),
+    );
+
+    expect(result).toBe('2.0.0-temporary');
+    expect(mock.mock.calls).toEqual([['callback']]);
+
+    await $('[data-testid="fetch-version"]').click();
+
+    await browser.waitUntil(async () => (await $('[data-testid="version-output"]').getText()) === '1.0.0-default', {
+      timeout: 5000,
+      timeoutMsg: 'expected the default implementation after withImplementation',
+    });
+  });
+
+  it('should report a mocked IPC channel via isMockFunction until it is restored', async () => {
+    const mock = await browser.electron.mock('app:get-version');
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(true);
+    expect(browser.electron.isMockFunction('app:not-mocked')).toBe(false);
+
+    await mock.mockRestore();
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(false);
   });
 });

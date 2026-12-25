@@ -1,6 +1,7 @@
-import type { BrowserExtension } from '@wdio/native-types';
+import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
+import type { BrowserExtension, ElectronFunctionMock, ElectronServiceOptions } from '@wdio/native-types';
 import { waitUntilWindowAvailable } from '@wdio/native-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { clearAllMocks } from '../src/commands/clearAllMocks.js';
 import { execute } from '../src/commands/executeCdp.js';
 import { isMockFunction } from '../src/commands/isMockFunction.js';
@@ -8,8 +9,9 @@ import { mock } from '../src/commands/mock.js';
 import { mockAll } from '../src/commands/mockAll.js';
 import { resetAllMocks } from '../src/commands/resetAllMocks.js';
 import { restoreAllMocks } from '../src/commands/restoreAllMocks.js';
+import { type MockReadAccessor, setMockSyncHooks } from '../src/mockFactory.js';
 import mockStore from '../src/mockStore.js';
-import ElectronWorkerService, { browserModeStoreKey } from '../src/service.js';
+import ElectronWorkerService from '../src/service.js';
 import { clearPuppeteerSessions, ensureActiveWindowFocus } from '../src/window.js';
 import { mockProcessProperty } from './helpers.js';
 
@@ -34,7 +36,10 @@ vi.mock('../src/window.js', () => {
 });
 
 vi.mock('../src/commands/isMockFunction.js', () => ({ isMockFunction: vi.fn() }));
-vi.mock('../src/commands/mock.js', () => ({ mock: vi.fn() }));
+vi.mock('../src/commands/mock.js', async (importOriginal) => {
+  const { multiremoteRootError } = await importOriginal<typeof import('../src/commands/mock.js')>();
+  return { mock: vi.fn(), multiremoteRootError };
+});
 vi.mock('../src/commands/mockAll.js', () => ({ mockAll: vi.fn() }));
 vi.mock('../src/commands/clearAllMocks.js', () => ({ clearAllMocks: vi.fn() }));
 vi.mock('../src/commands/resetAllMocks.js', () => ({ resetAllMocks: vi.fn() }));
@@ -71,7 +76,7 @@ vi.mock('../src/mockStore', () => {
       getMock: vi.fn().mockImplementation(() => {
         throw new Error('No mock registered for key');
       }),
-      setMockWithKey: vi.fn(),
+      deleteMock: vi.fn(),
       clear: vi.fn(),
     },
   };
@@ -91,7 +96,13 @@ vi.mock('../src/logCapture', () => {
   };
 });
 
+const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
+
+vi.mock('node:child_process', () => ({ default: { spawn: mockSpawn }, spawn: mockSpawn }));
+
 let instance: ElectronWorkerService | undefined;
+
+const emptyReads = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { calls: [], results: [] }]));
 
 beforeEach(async () => {
   mockProcessProperty('platform', 'darwin');
@@ -108,6 +119,13 @@ beforeEach(() => {
 
   vi.mocked(waitUntilWindowAvailable).mockImplementation(async () => Promise.resolve());
 });
+
+function syncedMock(accessor: MockReadAccessor) {
+  const applyCalls = vi.fn();
+  const fake = { applyCalls };
+  setMockSyncHooks(fake, { accessor, applyCalls });
+  return fake;
+}
 
 describe('Electron Worker Service', () => {
   let browser: WebdriverIO.Browser;
@@ -167,6 +185,31 @@ describe('Electron Worker Service', () => {
       expect(lastCall[4]).toEqual([{ count: 3 }, 'extra']);
     });
 
+    it('should run the mock commands on the browser', async () => {
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+
+      await browser.electron.mock('app', 'getName');
+      await browser.electron.mockAll('dialog');
+      await browser.electron.clearAllMocks('app');
+      await browser.electron.resetAllMocks();
+      await browser.electron.restoreAllMocks('dialog');
+
+      expect(commands.mock).toHaveBeenCalledWith('app', 'getName');
+      expect(commands.mockAll).toHaveBeenCalledWith('dialog');
+      expect(commands.clearAllMocks).toHaveBeenCalledWith('app');
+      expect(commands.restoreAllMocks).toHaveBeenCalledWith('dialog');
+      for (const command of [
+        commands.mock,
+        commands.mockAll,
+        commands.clearAllMocks,
+        commands.resetAllMocks,
+        commands.restoreAllMocks,
+      ]) {
+        expect(vi.mocked(command).mock.contexts).toEqual([{ browser }]);
+      }
+    });
+
     it('should provide a stubbed API when CDP bridge is unavailable', async () => {
       // Mock the CDP bridge initialization to fail
       const { checkInspectFuse } = await import('../src/fuses.js');
@@ -194,10 +237,13 @@ describe('Electron Worker Service', () => {
       // triggerDeeplink does not require CDP, so it should not throw
       expect(() => serviceApi.triggerDeeplink).not.toThrow();
 
+      vi.mocked(isMockFunction).mockReturnValueOnce(false);
+      expect(serviceApi.isMockFunction(() => {})).toBe(false);
+      expect(serviceApi.isMockFunction('app.getName')).toBe(false);
+
       // Test that CDP-dependent methods throw appropriate errors
       expect(() => serviceApi.execute(() => {})).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.clearAllMocks()).toThrow('CDP bridge is not available, API is disabled');
-      expect(() => serviceApi.isMockFunction(() => {})).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.mock('app', 'getName')).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.mockAll('app')).toThrow('CDP bridge is not available, API is disabled');
       expect(() => serviceApi.resetAllMocks()).toThrow('CDP bridge is not available, API is disabled');
@@ -278,11 +324,9 @@ describe('Electron Worker Service', () => {
       await instance.before({}, [], browser);
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const mockObj = {
-        __accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
-        __applyCalls: vi.fn(),
-      };
+      const mockObj = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
       storeModule.default.getMocks.mockReturnValueOnce([['electron.app.getName', mockObj]]);
+      vi.mocked(execute).mockResolvedValueOnce(emptyReads('electron.app.getName'));
 
       const oc = vi.mocked((browser as any).overwriteCommand);
       const clickCall = oc.mock.calls.find((c: unknown[]) => c[0] === 'click');
@@ -296,10 +340,8 @@ describe('Electron Worker Service', () => {
       const original = vi.fn().mockResolvedValue('ok');
       await overrideFn?.call({} as unknown as WebdriverIO.Element, original);
 
-      // Batched scheduler hands the read-back call data to __applyCalls; this
-      // proves the override still drives mock sync after the per-mock update()
-      // path was retired.
-      expect(mockObj.__applyCalls).toHaveBeenCalledTimes(1);
+      // The override syncs mocks through the batched scheduler
+      expect(mockObj.applyCalls).toHaveBeenCalledTimes(1);
       expect(original).toHaveBeenCalled();
     });
 
@@ -320,11 +362,9 @@ describe('Electron Worker Service', () => {
       await instance.before({}, [], browser);
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const mockObj = {
-        __accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
-        __applyCalls: vi.fn(),
-      };
+      const mockObj = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
       storeModule.default.getMocks.mockReturnValueOnce([['electron.app.getName', mockObj]]);
+      vi.mocked(execute).mockResolvedValueOnce(emptyReads('electron.app.getName'));
 
       const oc = vi.mocked((browser as any).overwriteCommand);
       const clickCall = oc.mock.calls.find((c: unknown[]) => c[0] === 'click');
@@ -344,7 +384,7 @@ describe('Electron Worker Service', () => {
       // command AND drove the scheduler mock sync.
       expect(userOverride).toHaveBeenCalledOnce();
       expect(original).toHaveBeenCalled();
-      expect(mockObj.__applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockObj.applyCalls).toHaveBeenCalledTimes(1);
       expect(order).toEqual(['user', 'original']);
     });
 
@@ -354,21 +394,14 @@ describe('Electron Worker Service', () => {
 
       const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
       executeMock.mockClear();
-      executeMock.mockResolvedValue({});
+      executeMock.mockResolvedValue(
+        emptyReads('electron.app.getName', 'electron.Tray.setImage', 'electron.Tray.__constructor'),
+      );
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const mockA = {
-        __accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
-        __applyCalls: vi.fn(),
-      };
-      const mockB = {
-        __accessor: { kind: 'prototype', className: 'Tray', methodName: 'setImage' },
-        __applyCalls: vi.fn(),
-      };
-      const mockC = {
-        __accessor: { kind: 'constructor', className: 'Tray' },
-        __applyCalls: vi.fn(),
-      };
+      const mockA = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
+      const mockB = syncedMock({ kind: 'prototype', className: 'Tray', methodName: 'setImage' });
+      const mockC = syncedMock({ kind: 'constructor', className: 'Tray' });
       storeModule.default.getMocks.mockReturnValueOnce([
         ['electron.app.getName', mockA],
         ['electron.Tray.setImage', mockB],
@@ -385,33 +418,95 @@ describe('Electron Worker Service', () => {
       const original = vi.fn().mockResolvedValue('ok');
       await overrideFn.call({} as unknown as WebdriverIO.Element, original);
 
-      // Acceptance criteria: one CDP round-trip regardless of mock count.
+      // One CDP round trip, however many mocks
       expect(executeMock).toHaveBeenCalledTimes(1);
-      // Every registered mock still receives its slice via __applyCalls.
-      expect(mockA.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockB.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockC.__applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockA.applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockB.applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockC.applyCalls).toHaveBeenCalledTimes(1);
     });
 
-    it('should isolate per-reader failures in the browser-mode batch', async () => {
+    it('should keep undefined arguments in the native batch', async () => {
       instance = new ElectronWorkerService({}, {});
       await instance.before({}, [], browser);
 
-      const keyA = browserModeStoreKey(browser, 'ipc-a');
-      const keyB = browserModeStoreKey(browser, 'ipc-b');
-      const mockA = {
-        __accessor: { kind: 'browser', channel: 'ipc-a' },
-        __applyCalls: vi.fn(),
-      };
-      const mockB = {
-        __accessor: { kind: 'browser', channel: 'ipc-b' },
-        __applyCalls: vi.fn(),
-      };
+      const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
+      executeMock.mockClear();
+      const electron = { app: { getName: { mock: { calls: [['x', undefined], [{ b: undefined }]], results: [] } } } };
+      // Run the main-process read against a fake electron. CDP returns the result as JSON.
+      executeMock.mockImplementationOnce((async (
+        _browser: unknown,
+        _bridge: unknown,
+        script: unknown,
+        ...args: unknown[]
+      ) =>
+        JSON.parse(
+          JSON.stringify(await (script as (...a: unknown[]) => unknown)(electron, ...args)),
+        )) as unknown as typeof executeMock);
 
-      // Simulate the inner wrapper's per-reader try/catch: ipc-a returns real
-      // data while ipc-b's reader threw. The healthy mock should still apply
-      // its slice, and the failing one should still receive a slice (empty +
-      // __error stripped by parseCallData) so the scheduler doesn't stall.
+      const mockObj = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['electron.app.getName', mockObj as unknown as ElectronFunctionMock],
+      ]);
+
+      const oc = browser.overwriteCommand as unknown as Mock;
+      const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
+        this: WebdriverIO.Element,
+        original: (...args: unknown[]) => Promise<unknown>,
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      await overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok'));
+
+      expect(mockObj.applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockObj.applyCalls.mock.calls[0][0].calls).toStrictEqual([['x', undefined], [{ b: undefined }]]);
+    });
+
+    it("should keep a class constructor's thrown errors in the native batch", async () => {
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+
+      const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
+      executeMock.mockClear();
+      const electron = { Tray: { mock: { calls: [[]], results: [{ type: 'throw', value: new Error('no tray') }] } } };
+      // Run the main-process read against a fake electron. CDP returns the result as JSON.
+      executeMock.mockImplementationOnce((async (
+        _browser: unknown,
+        _bridge: unknown,
+        script: unknown,
+        ...args: unknown[]
+      ) =>
+        JSON.parse(
+          JSON.stringify(await (script as (...a: unknown[]) => unknown)(electron, ...args)),
+        )) as unknown as typeof executeMock);
+
+      const mockObj = syncedMock({ kind: 'constructor', className: 'Tray' });
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['electron.Tray.__constructor', mockObj as unknown as ElectronFunctionMock],
+      ]);
+
+      const oc = browser.overwriteCommand as unknown as Mock;
+      const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
+        this: WebdriverIO.Element,
+        original: (...args: unknown[]) => Promise<unknown>,
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      await overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok'));
+
+      const [result] = mockObj.applyCalls.mock.calls[0][0].results;
+      expect(result.type).toBe('throw');
+      expect(result.value).toBeInstanceOf(Error);
+      expect(result.value.message).toBe('no tray');
+    });
+
+    it("should apply the other browser-mode mocks, then throw, when one mock's calls can't be read", async () => {
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+
+      const keyA = 'electron.ipc-a';
+      const keyB = 'electron.ipc-b';
+      const mockA = syncedMock({ kind: 'browser', channel: 'ipc-a' });
+      const mockB = syncedMock({ kind: 'browser', channel: 'ipc-b' });
+
+      // The in-page reader for ipc-b threw and returned an __error marker in its place.
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
       browserExecute.mockResolvedValue({
@@ -431,37 +526,38 @@ describe('Electron Worker Service', () => {
         original: (...args: unknown[]) => Promise<unknown>,
         ...args: unknown[]
       ) => Promise<unknown>;
-      await overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok'));
 
-      // Healthy mock still receives its data — one bad reader doesn't tank the batch.
-      expect(mockA.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockA.__applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['x']] });
-      // Failing mock still gets a call (with empty calls from parseCallData) so the
-      // scheduler completes cleanly.
-      expect(mockB.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockB.__applyCalls.mock.calls[0][0]).toMatchObject({ calls: [] });
+      await expect(
+        overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
+      ).rejects.toMatchObject({
+        message: 'Mock updates failed: Browser-mode read failed for mock "electron.ipc-b": reader threw',
+        errors: [
+          expect.objectContaining({ message: 'Browser-mode read failed for mock "electron.ipc-b": reader threw' }),
+        ],
+      });
+      expect(mockA.applyCalls).toHaveBeenCalledWith(expect.objectContaining({ calls: [['x']] }));
+      expect(mockB.applyCalls).not.toHaveBeenCalled();
     });
 
-    it('should propagate per-mock __error markers from native batch to __applyCalls', async () => {
+    it("should apply the other native mocks, then throw, when one mock's calls can't be read", async () => {
       instance = new ElectronWorkerService({}, {});
       await instance.before({}, [], browser);
 
       const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
       executeMock.mockClear();
-      // Simulate the inner script catching a per-mock failure and emitting
-      // an __error marker. The outer code log.warns it and still forwards the
-      // slice to __applyCalls so the scheduler doesn't stall — empty calls
-      // reaching the outer mock are the observable signal that the read failed.
+      // The in-app read caught this mock's failure and returned an __error marker in its place.
       executeMock.mockResolvedValue({
         'electron.app.getName': { calls: [], results: [], __error: 'boom: app undefined' },
+        'electron.app.getPath': { calls: [['home']], results: [{ type: 'return', value: '/home' }] },
       });
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const mockObj = {
-        __accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
-        __applyCalls: vi.fn(),
-      };
-      storeModule.default.getMocks.mockReturnValueOnce([['electron.app.getName', mockObj]]);
+      const failingMock = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
+      const healthyMock = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getPath' });
+      storeModule.default.getMocks.mockReturnValueOnce([
+        ['electron.app.getName', failingMock],
+        ['electron.app.getPath', healthyMock],
+      ]);
 
       const oc = vi.mocked((browser as any).overwriteCommand);
       const overrideFn = oc.mock.calls.find((c: unknown[]) => c[0] === 'click')?.[1] as unknown as (
@@ -469,12 +565,19 @@ describe('Electron Worker Service', () => {
         original: (...args: unknown[]) => Promise<unknown>,
         ...args: unknown[]
       ) => Promise<unknown>;
-      await overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok'));
 
-      expect(mockObj.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockObj.__applyCalls).toHaveBeenCalledWith(
-        expect.objectContaining({ calls: [], __error: 'boom: app undefined' }),
-      );
+      await expect(
+        overrideFn.call({} as unknown as WebdriverIO.Element, vi.fn().mockResolvedValue('ok')),
+      ).rejects.toMatchObject({
+        message: 'Mock updates failed: Native read failed for mock "electron.app.getName": boom: app undefined',
+        errors: [
+          expect.objectContaining({
+            message: 'Native read failed for mock "electron.app.getName": boom: app undefined',
+          }),
+        ],
+      });
+      expect(healthyMock.applyCalls).toHaveBeenCalledWith(expect.objectContaining({ calls: [['home']] }));
+      expect(failingMock.applyCalls).not.toHaveBeenCalled();
     });
 
     it('should batch updates for ≥2 browser-mode mocks into a single browser.execute call', async () => {
@@ -482,16 +585,10 @@ describe('Electron Worker Service', () => {
       await instance.before({}, [], browser);
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const keyA = browserModeStoreKey(browser, 'ipc-a');
-      const keyB = browserModeStoreKey(browser, 'ipc-b');
-      const mockA = {
-        __accessor: { kind: 'browser', channel: 'ipc-a' },
-        __applyCalls: vi.fn(),
-      };
-      const mockB = {
-        __accessor: { kind: 'browser', channel: 'ipc-b' },
-        __applyCalls: vi.fn(),
-      };
+      const keyA = 'electron.ipc-a';
+      const keyB = 'electron.ipc-b';
+      const mockA = syncedMock({ kind: 'browser', channel: 'ipc-a' });
+      const mockB = syncedMock({ kind: 'browser', channel: 'ipc-b' });
 
       // browser.execute is the transport for browser-mode batch reads. The
       // default `(fn) => fn()` impl from beforeEach would try to invoke our
@@ -519,11 +616,11 @@ describe('Electron Worker Service', () => {
       await overrideFn.call({} as unknown as WebdriverIO.Element, original);
 
       expect(browserExecute).toHaveBeenCalledTimes(1);
-      expect(mockA.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(mockB.__applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockA.applyCalls).toHaveBeenCalledTimes(1);
+      expect(mockB.applyCalls).toHaveBeenCalledTimes(1);
       // parseCallData should have round-tripped the calls payload intact.
-      expect(mockA.__applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['x']] });
-      expect(mockB.__applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['y']] });
+      expect(mockA.applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['x']] });
+      expect(mockB.applyCalls.mock.calls[0][0]).toMatchObject({ calls: [['y']] });
     });
 
     it('should split native and browser-mode mocks across exactly two round-trips', async () => {
@@ -532,24 +629,18 @@ describe('Electron Worker Service', () => {
 
       const executeMock = vi.mocked(await import('../src/commands/executeCdp.js')).execute;
       executeMock.mockClear();
-      executeMock.mockResolvedValue({});
+      executeMock.mockResolvedValue(emptyReads('electron.app.getName'));
 
       const browserExecute = browser.execute as unknown as ReturnType<typeof vi.fn>;
       browserExecute.mockReset();
-      browserExecute.mockResolvedValue({});
+      browserExecute.mockResolvedValue(emptyReads('electron.ipc-x'));
 
       const storeModule = (await import('../src/mockStore.js')) as any;
-      const nativeMock = {
-        __accessor: { kind: 'api', apiName: 'app', funcName: 'getName' },
-        __applyCalls: vi.fn(),
-      };
-      const browserMock = {
-        __accessor: { kind: 'browser', channel: 'ipc-x' },
-        __applyCalls: vi.fn(),
-      };
+      const nativeMock = syncedMock({ kind: 'api', apiName: 'app', funcName: 'getName' });
+      const browserMock = syncedMock({ kind: 'browser', channel: 'ipc-x' });
       storeModule.default.getMocks.mockReturnValueOnce([
         ['electron.app.getName', nativeMock],
-        [browserModeStoreKey(browser, 'ipc-x'), browserMock],
+        ['electron.ipc-x', browserMock],
       ]);
 
       const oc = vi.mocked((browser as any).overwriteCommand);
@@ -565,8 +656,8 @@ describe('Electron Worker Service', () => {
       // Mixed registration: one CDP call for native, one renderer call for browser-mode.
       expect(executeMock).toHaveBeenCalledTimes(1);
       expect(browserExecute).toHaveBeenCalledTimes(1);
-      expect(nativeMock.__applyCalls).toHaveBeenCalledTimes(1);
-      expect(browserMock.__applyCalls).toHaveBeenCalledTimes(1);
+      expect(nativeMock.applyCalls).toHaveBeenCalledTimes(1);
+      expect(browserMock.applyCalls).toHaveBeenCalledTimes(1);
     });
 
     it('should run two scheduler batches when two overrides fire concurrently', async () => {
@@ -744,6 +835,34 @@ describe('Electron Worker Service', () => {
         expect(() => rootServiceApi.execute(() => {})).not.toThrow();
       });
 
+      it('should send emitEvent to every instance from the root, and name the instance it failed on', async () => {
+        instance = new ElectronWorkerService({}, {});
+        browser.requestedCapabilities = {
+          alwaysMatch: {
+            browserName: 'electron',
+            'wdio:electronServiceOptions': {},
+          },
+        };
+        const rootBrowser = {
+          instances: ['electron'],
+          getInstance: (name: string) => (name === 'electron' ? browser : undefined),
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn(),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+        await instance.before({}, [], rootBrowser);
+        const cause = new Error('emitEvent: no BrowserWindow available to receive event');
+        const instanceExecute = vi.fn().mockRejectedValue(cause);
+        browser.electron = { ...browser.electron, execute: instanceExecute } as unknown as typeof browser.electron;
+
+        await expect(rootBrowser.electron.emitEvent('did-update-info', { count: 3 })).rejects.toMatchObject({
+          message:
+            "emitEvent('did-update-info') failed on electron: emitEvent: no BrowserWindow available to receive event",
+          cause,
+        });
+        expect(instanceExecute).toHaveBeenCalledWith(expect.any(Function), 'did-update-info', [{ count: 3 }]);
+      });
+
       it('should continue with non-electron capabilities', async () => {
         instance = new ElectronWorkerService({}, {});
 
@@ -765,6 +884,41 @@ describe('Electron Worker Service', () => {
         const serviceApi = browser.electron;
 
         expect(serviceApi).toStrictEqual({});
+      });
+
+      it("should run each instance's mock commands on that instance, and the root's on the root", async () => {
+        instance = new ElectronWorkerService({}, {});
+        const requestedCapabilities = {
+          alwaysMatch: { browserName: 'electron', 'wdio:electronServiceOptions': {} },
+        };
+        const browserA = { ...browser, requestedCapabilities, electron: {} } as unknown as WebdriverIO.Browser;
+        const browserB = { ...browser, requestedCapabilities, electron: {} } as unknown as WebdriverIO.Browser;
+        const rootBrowser = {
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn(),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+
+        await browserA.electron.mock('app', 'getName');
+        await browserB.electron.mock('app', 'getName');
+        await browserA.electron.mockAll('dialog');
+        await browserB.electron.clearAllMocks();
+        await browserA.electron.resetAllMocks();
+        await rootBrowser.electron.restoreAllMocks();
+
+        const browserOf = (command: (...args: never[]) => unknown) =>
+          vi.mocked(command).mock.contexts.map((context) => (context as { browser: unknown }).browser);
+        expect(browserOf(commands.mock)).toHaveLength(2);
+        expect(browserOf(commands.mock)[0]).toBe(browserA);
+        expect(browserOf(commands.mock)[1]).toBe(browserB);
+        expect(browserOf(commands.mockAll)[0]).toBe(browserA);
+        expect(browserOf(commands.clearAllMocks)[0]).toBe(browserB);
+        expect(browserOf(commands.resetAllMocks)[0]).toBe(browserA);
+        expect(browserOf(commands.restoreAllMocks)[0]).toBe(rootBrowser);
       });
 
       it('should handle CDP bridge unavailability in multiremote instances', async () => {
@@ -811,6 +965,26 @@ describe('Electron Worker Service', () => {
         expect(() => serviceApi.resetAllMocks()).toThrow('CDP bridge is not available, API is disabled');
         expect(() => serviceApi.restoreAllMocks()).toThrow('CDP bridge is not available, API is disabled');
       });
+
+      it("should call the root's mock() and mockAll() without CDP, so they can throw the root error", async () => {
+        const { checkInspectFuse } = await import('../src/fuses.js');
+        vi.mocked(checkInspectFuse).mockResolvedValue({ canUseCdpBridge: false });
+        instance = new ElectronWorkerService({}, {});
+        const rootBrowser = {
+          instances: ['electron'],
+          getInstance: () => browser,
+          execute: vi.fn().mockResolvedValue(true),
+          isMultiremote: true,
+          overwriteCommand: vi.fn(),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+        await instance.before({}, [], rootBrowser);
+        await rootBrowser.electron.mock('app', 'getName');
+        await rootBrowser.electron.mockAll('app');
+
+        expect(vi.mocked(mock).mock.contexts).toEqual([{ browser: rootBrowser }]);
+        expect(vi.mocked(mockAll).mock.contexts).toEqual([{ browser: rootBrowser }]);
+      });
     });
   });
 
@@ -830,27 +1004,125 @@ describe('Electron Worker Service', () => {
       } as unknown as WebdriverIO.Browser;
     });
 
+    function createLifecycleMock(name = 'electron.app.getName') {
+      return { getMockName: () => name, mockClear: vi.fn(), mockReset: vi.fn(), mockRestore: vi.fn() };
+    }
+
+    function storeMocks(mocks: Map<unknown, ReturnType<typeof createLifecycleMock>>) {
+      vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+        const mock = mocks.get(owner);
+        return mock ? [[mock.getMockName(), mock as unknown as ElectronFunctionMock]] : [];
+      });
+    }
+
     it.each([
-      [`clearMocks`, commands.clearAllMocks],
-      [`resetMocks`, commands.resetAllMocks],
-      [`restoreMocks`, commands.restoreAllMocks],
-    ])('should clear all mocks when `%s` is set', async (option, fn) => {
+      [`clearMocks`, 'mockClear'],
+      [`resetMocks`, 'mockReset'],
+      [`restoreMocks`, 'mockRestore'],
+    ] as const)('should run %s on every mock before each test', async (option, op) => {
       instance = new ElectronWorkerService({ [option]: true }, {});
       await instance.before({}, [], browser);
+      const mock = createLifecycleMock();
+      storeMocks(new Map([[browser, mock]]));
+
       await instance.beforeTest();
 
-      expect(fn).toHaveBeenCalled();
+      expect(mock[op]).toHaveBeenCalledOnce();
+      expect(mockStore.getMocks).toHaveBeenCalledWith(browser);
+    });
+
+    it('should read the options set in the capabilities', async () => {
+      instance = new ElectronWorkerService({}, { 'wdio:electronServiceOptions': { restoreMocks: true } });
+      await instance.before({}, [], browser);
+      const mock = createLifecycleMock();
+      storeMocks(new Map([[browser, mock]]));
+
+      await instance.beforeTest();
+
+      expect(mock.mockRestore).toHaveBeenCalledOnce();
+      expect(mock.mockClear).not.toHaveBeenCalled();
     });
 
     it('should still reset and restore when clearing fails, then report the failure', async () => {
       instance = new ElectronWorkerService({ clearMocks: true, resetMocks: true, restoreMocks: true }, {});
       await instance.before({}, [], browser);
-      vi.mocked(commands.clearAllMocks).mockRejectedValueOnce(new Error('clear failed'));
+      const mock = createLifecycleMock();
+      mock.mockClear.mockRejectedValueOnce(new Error('clear failed'));
+      storeMocks(new Map([[browser, mock]]));
 
-      await expect(instance.beforeTest()).rejects.toMatchObject({ message: 'clear failed' });
+      await expect(instance.beforeTest()).rejects.toMatchObject({
+        message: 'mockClear failed: electron.app.getName: clear failed',
+      });
 
-      expect(commands.resetAllMocks).toHaveBeenCalled();
-      expect(commands.restoreAllMocks).toHaveBeenCalled();
+      expect(mock.mockReset).toHaveBeenCalled();
+      expect(mock.mockRestore).toHaveBeenCalled();
+    });
+
+    describe('in multiremote', () => {
+      let browserA: WebdriverIO.Browser;
+      let browserB: WebdriverIO.Browser;
+      let rootBrowser: WebdriverIO.MultiRemoteBrowser;
+      let mocks: Map<unknown, ReturnType<typeof createLifecycleMock>>;
+
+      function setUp(
+        serviceOptions: Record<string, boolean>,
+        instanceOptions: Record<'browserA' | 'browserB', Record<string, boolean>>,
+      ) {
+        browserA = {
+          requestedCapabilities: { alwaysMatch: { 'wdio:electronServiceOptions': instanceOptions.browserA } },
+        } as unknown as WebdriverIO.Browser;
+        browserB = {
+          requestedCapabilities: { 'wdio:electronServiceOptions': instanceOptions.browserB },
+        } as unknown as WebdriverIO.Browser;
+        rootBrowser = {
+          isMultiremote: true,
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+        } as unknown as WebdriverIO.MultiRemoteBrowser;
+        mocks = new Map<unknown, ReturnType<typeof createLifecycleMock>>([
+          [browserA, createLifecycleMock()],
+          [browserB, createLifecycleMock()],
+        ]);
+        storeMocks(mocks);
+        instance = new ElectronWorkerService(serviceOptions, {
+          browserA: { capabilities: {} },
+          browserB: { capabilities: {} },
+        } as unknown as WebdriverIO.Capabilities);
+        instance.browser = rootBrowser;
+      }
+
+      const mockOf = (owner: unknown) => mocks.get(owner) as ReturnType<typeof createLifecycleMock>;
+
+      it("should apply each instance's own mock options to its own mocks", async () => {
+        setUp({}, { browserA: { restoreMocks: true }, browserB: { clearMocks: true } });
+
+        await instance?.beforeTest();
+
+        expect(mockOf(browserA).mockRestore).toHaveBeenCalledOnce();
+        expect(mockOf(browserA).mockClear).not.toHaveBeenCalled();
+        expect(mockOf(browserB).mockClear).toHaveBeenCalledOnce();
+        expect(mockOf(browserB).mockRestore).not.toHaveBeenCalled();
+      });
+
+      it("should apply the service options to every instance that doesn't override them", async () => {
+        setUp({ resetMocks: true }, { browserA: { resetMocks: false }, browserB: {} });
+
+        await instance?.beforeTest();
+
+        expect(mockOf(browserA).mockReset).not.toHaveBeenCalled();
+        expect(mockOf(browserB).mockReset).toHaveBeenCalledOnce();
+      });
+
+      it('should finish the other instances before naming the one that failed', async () => {
+        setUp({ restoreMocks: true }, { browserA: {}, browserB: {} });
+        mockOf(browserB).mockRestore.mockRejectedValueOnce(new Error('session gone'));
+
+        await expect(instance?.beforeTest()).rejects.toMatchObject({
+          message: 'restoreAllMocks failed on browserB: mockRestore failed: electron.app.getName: session gone',
+        });
+
+        expect(mockOf(browserA).mockRestore).toHaveBeenCalledOnce();
+      });
     });
   });
 
@@ -1570,8 +1842,10 @@ describe('Electron Worker Service', () => {
 
         await instance.before({}, [], rootBrowser);
 
-        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('my_channel')).rejects.toThrow(
-          'browser.electron.mock() on the root multiremote browser is not supported in browser mode',
+        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('my_channel')).rejects.toMatchObject(
+          {
+            message: expect.stringContaining("browser.electron.mock() can't be called on the multiremote root"),
+          },
         );
       });
 
@@ -1620,9 +1894,9 @@ describe('Electron Worker Service', () => {
 
         await instance.before({}, [], rootBrowser);
 
-        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('read_file')).rejects.toThrow(
-          "getInstance('name').electron.mock('read_file')",
-        );
+        await expect((rootBrowser as unknown as WebdriverIO.Browser).electron.mock('read_file')).rejects.toMatchObject({
+          message: expect.stringContaining("browser.getInstance('<name>').electron.mock('read_file')"),
+        });
       });
 
       it('should allow mock() on a per-instance browser in multiremote browser mode', async () => {
@@ -1650,6 +1924,269 @@ describe('Electron Worker Service', () => {
       });
     });
   });
+
+  describe('multiremote instance options', () => {
+    type FakeLogCaptureManager = Record<'captureMainProcessLogs' | 'captureRendererLogs' | 'stopCapture', Mock>;
+
+    const createInstance = (options: ElectronServiceOptions, args: string[] = [], binary?: string) =>
+      ({
+        sessionId: 'dummyId',
+        url: vi.fn().mockResolvedValue(undefined),
+        execute: vi.fn().mockResolvedValue(undefined),
+        overwriteCommand: vi.fn(),
+        requestedCapabilities: {
+          browserName: 'chrome',
+          'goog:chromeOptions': { args, binary },
+          'wdio:electronServiceOptions': options,
+        },
+      }) as unknown as WebdriverIO.Browser;
+
+    const createRoot = (instances: Record<string, WebdriverIO.Browser>) =>
+      ({
+        instances: Object.keys(instances),
+        getInstance: (name: string) => instances[name],
+        execute: vi.fn().mockResolvedValue(undefined),
+        url: vi.fn().mockResolvedValue(undefined),
+        overwriteCommand: vi.fn(),
+        isMultiremote: true,
+      }) as unknown as WebdriverIO.MultiRemoteBrowser;
+
+    const trackLogCaptureManagers = async () => {
+      const managers: FakeLogCaptureManager[] = [];
+      const { LogCaptureManager } = await import('../src/logCapture.js');
+      vi.mocked(LogCaptureManager).mockImplementation(function () {
+        const manager = {
+          captureMainProcessLogs: vi.fn().mockResolvedValue(undefined),
+          captureRendererLogs: vi.fn().mockResolvedValue(undefined),
+          stopCapture: vi.fn(),
+        };
+        managers.push(manager);
+        return manager as unknown as InstanceType<typeof LogCaptureManager>;
+      });
+      return managers;
+    };
+
+    const spawnedUserData = () =>
+      mockSpawn.mock.calls.map(([, args]) => new URL((args as string[])[1]).searchParams.get('userData'));
+
+    beforeEach(async () => {
+      const { getPuppeteer } = await import('../src/window.js');
+      vi.mocked(getPuppeteer).mockResolvedValue({} as Awaited<ReturnType<typeof getPuppeteer>>);
+    });
+
+    describe('mode', () => {
+      it('should run browser mode when the instances set it', async () => {
+        instance = new ElectronWorkerService({}, {});
+        const browserA = createInstance({ mode: 'browser', devServerUrl: 'http://localhost:5173' });
+        const browserB = createInstance({ mode: 'browser', devServerUrl: 'http://localhost:5174' });
+
+        await instance.before({}, [], createRoot({ browserA, browserB }));
+
+        const { ElectronCdpBridge } = await import('../src/bridge.js');
+        const injectionScript = createIpcInterceptor('electron').buildBrowserIpcInjectionScript();
+        expect(ElectronCdpBridge).not.toHaveBeenCalled();
+        expect(browserA.url).toHaveBeenCalledWith('http://localhost:5173');
+        expect(browserB.url).toHaveBeenCalledWith('http://localhost:5174');
+        expect(browserA.execute).toHaveBeenCalledWith(injectionScript);
+        expect(browserB.execute).toHaveBeenCalledWith(injectionScript);
+        await expect(browserA.electron.execute(() => undefined)).rejects.toMatchObject({
+          message:
+            'browser.electron.execute() is not supported in browser mode. ' +
+            'Use browser.execute() for renderer code or browser.electron.mock() to intercept IPC.',
+        });
+      });
+
+      it('should run native mode when the instances set it over a service-level browser mode', async () => {
+        instance = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+        const browserA = createInstance({ mode: 'native' });
+
+        await instance.before({}, [], createRoot({ browserA }));
+
+        const { ElectronCdpBridge } = await import('../src/bridge.js');
+        expect(ElectronCdpBridge).toHaveBeenCalled();
+        expect(browserA.url).not.toHaveBeenCalled();
+        expect(browserA.electron.execute).toEqual(expect.any(Function));
+      });
+
+      it('should skip window focus management when the instances set browser mode', async () => {
+        instance = new ElectronWorkerService({}, {});
+        const browserA = createInstance({ mode: 'browser', devServerUrl: 'http://localhost:5173' });
+        await instance.before({}, [], createRoot({ browserA }));
+
+        await instance.beforeCommand('click', []);
+
+        expect(ensureActiveWindowFocus).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('log capture', () => {
+      it("should merge each instance's log options over the service-level ones", async () => {
+        const managers = await trackLogCaptureManagers();
+        instance = new ElectronWorkerService({ captureMainProcessLogs: true, rendererLogLevel: 'warn' }, {});
+        const browserA = createInstance({ captureRendererLogs: true });
+        const browserB = createInstance({ mainProcessLogLevel: 'debug' });
+
+        await instance.before({}, [], createRoot({ browserA, browserB }));
+
+        expect(managers).toHaveLength(2);
+        const [managerA, managerB] = managers;
+        const optionsA = {
+          captureMainProcessLogs: true,
+          captureRendererLogs: true,
+          mainProcessLogLevel: 'info',
+          rendererLogLevel: 'warn',
+        };
+        expect(managerA.captureMainProcessLogs).toHaveBeenCalledWith(expect.anything(), optionsA, 'browserA');
+        expect(managerA.captureRendererLogs).toHaveBeenCalledWith(expect.anything(), optionsA, 'browserA');
+        expect(managerB.captureMainProcessLogs).toHaveBeenCalledWith(
+          expect.anything(),
+          {
+            captureMainProcessLogs: true,
+            captureRendererLogs: false,
+            mainProcessLogLevel: 'debug',
+            rendererLogLevel: 'warn',
+          },
+          'browserB',
+        );
+        expect(managerB.captureRendererLogs).not.toHaveBeenCalled();
+      });
+
+      it('should not start log capture on the multiremote root', async () => {
+        const managers = await trackLogCaptureManagers();
+        instance = new ElectronWorkerService({ captureMainProcessLogs: true, captureRendererLogs: true }, {});
+        const root = createRoot({ browserA: createInstance({}) });
+
+        await instance.before({}, [], root);
+
+        const { getPuppeteer } = await import('../src/window.js');
+        expect(getPuppeteer).not.toHaveBeenCalledWith(root);
+        expect(managers).toHaveLength(1);
+        expect(managers[0].captureMainProcessLogs).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'browserA',
+        );
+      });
+
+      it("should stop every instance's log capture", async () => {
+        const managers = await trackLogCaptureManagers();
+        instance = new ElectronWorkerService({ captureMainProcessLogs: true }, {});
+        await instance.before({}, [], createRoot({ browserA: createInstance({}), browserB: createInstance({}) }));
+
+        instance.after();
+
+        expect(managers).toHaveLength(2);
+        expect(managers[0].stopCapture).toHaveBeenCalledTimes(1);
+        expect(managers[1].stopCapture).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('triggerDeeplink', () => {
+      beforeEach(() => {
+        mockProcessProperty('platform', 'win32');
+        mockSpawn.mockReset();
+        mockSpawn.mockReturnValue({ on: vi.fn(), unref: vi.fn() });
+      });
+
+      afterEach(() => {
+        vi.mocked(execute).mockReset();
+      });
+
+      it("should use each instance's own app binary and user data directory", async () => {
+        instance = new ElectronWorkerService({}, {});
+        const browserA = createInstance({ appBinaryPath: '/apps/a.exe' }, ['--user-data-dir=/data/a']);
+        const browserB = createInstance({ appBinaryPath: '/apps/b.exe' }, ['--user-data-dir=/data/b']);
+        await instance.before({}, [], createRoot({ browserA, browserB }));
+
+        await browserA.electron.triggerDeeplink('myapp://open');
+        await browserB.electron.triggerDeeplink('myapp://open');
+
+        expect(spawnedUserData()).toEqual(['/data/a', '/data/b']);
+      });
+
+      it("should detect each instance's user data directory from its own app", async () => {
+        instance = new ElectronWorkerService({ appBinaryPath: '/apps/app.exe' }, {});
+        const browserA = createInstance({});
+        const browserB = createInstance({});
+        vi.mocked(execute).mockImplementation(async (browser) => (browser === browserA ? '/auto/a' : '/auto/b'));
+        await instance.before({}, [], createRoot({ browserA, browserB }));
+
+        await browserA.electron.triggerDeeplink('myapp://open');
+        await browserB.electron.triggerDeeplink('myapp://open');
+        await browserA.electron.triggerDeeplink('myapp://open');
+
+        expect(spawnedUserData()).toEqual(['/auto/a', '/auto/b', '/auto/a']);
+      });
+
+      it('should trigger the deeplink on every instance from the root', async () => {
+        instance = new ElectronWorkerService({ appBinaryPath: '/apps/app.exe' }, {});
+        const root = createRoot({
+          browserA: createInstance({}, ['--user-data-dir=/data/a']),
+          browserB: createInstance({}, ['--user-data-dir=/data/b']),
+        });
+        await instance.before({}, [], root);
+
+        await root.electron.triggerDeeplink('myapp://open');
+
+        expect(spawnedUserData()).toEqual(['/data/a', '/data/b']);
+      });
+
+      it('should name the instance whose deeplink fails from the root', async () => {
+        instance = new ElectronWorkerService({}, {});
+        const root = createRoot({
+          browserA: createInstance({ appBinaryPath: '/apps/a.exe' }, ['--user-data-dir=/data/a']),
+          browserB: createInstance({}, ['--user-data-dir=/data/b']),
+        });
+        await instance.before({}, [], root);
+
+        await expect(root.electron.triggerDeeplink('myapp://open')).rejects.toMatchObject({
+          message:
+            'triggerDeeplink failed on browserB: triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
+            'Please set appBinaryPath in your wdio:electronServiceOptions.',
+        });
+      });
+
+      describe('on macOS', () => {
+        const refusal =
+          "triggerDeeplink() can't reach a multiremote instance on macOS when two instances run the same app";
+
+        beforeEach(() => {
+          mockProcessProperty('platform', 'darwin');
+        });
+
+        it('should refuse on each instance and the root when two instances run the same app', async () => {
+          instance = new ElectronWorkerService({}, {});
+          const browserA = createInstance({}, [], '/apps/App.app/Contents/MacOS/App');
+          const browserB = createInstance({}, [], '/apps/App.app/Contents/MacOS/App');
+          const root = createRoot({ browserA, browserB });
+          await instance.before({}, [], root);
+
+          await expect(browserA.electron.triggerDeeplink('myapp://open')).rejects.toMatchObject({
+            message: expect.stringContaining(refusal),
+          });
+          await expect(browserB.electron.triggerDeeplink('myapp://open')).rejects.toMatchObject({
+            message: expect.stringContaining(refusal),
+          });
+          await expect(root.electron.triggerDeeplink('myapp://open')).rejects.toMatchObject({
+            message: expect.stringContaining(`triggerDeeplink failed on browserA: ${refusal}`),
+          });
+          expect(mockSpawn).not.toHaveBeenCalled();
+        });
+
+        it('should open the URL when each instance runs its own app', async () => {
+          instance = new ElectronWorkerService({}, {});
+          const browserA = createInstance({}, ['--user-data-dir=/data/a'], '/apps/A.app/Contents/MacOS/A');
+          const browserB = createInstance({}, ['--user-data-dir=/data/b'], '/apps/B.app/Contents/MacOS/B');
+          await instance.before({}, [], createRoot({ browserA, browserB }));
+
+          await browserA.electron.triggerDeeplink('myapp://open');
+          await browserB.electron.triggerDeeplink('myapp://open');
+
+          expect(mockSpawn).toHaveBeenCalledTimes(2);
+        });
+      });
+    });
+  });
 });
 
 describe('Electron Worker Service - afterSession()', () => {
@@ -1660,5 +2197,155 @@ describe('Electron Worker Service - afterSession()', () => {
 
     expect(restoreAllMocks).not.toHaveBeenCalled();
     expect(mockStore.clear).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Electron Worker Service - electron.isMockFunction()', () => {
+  let browser: WebdriverIO.Browser;
+
+  beforeEach(async () => {
+    browser = {
+      sessionId: 'dummyId',
+      waitUntil: vi.fn().mockImplementation(async (condition) => {
+        await condition();
+      }),
+      execute: vi.fn().mockImplementation((fn) => (typeof fn === 'function' ? fn() : undefined)),
+      url: vi.fn().mockResolvedValue(undefined),
+      getWindowHandles: vi.fn().mockResolvedValue(['dummy']),
+      switchToWindow: vi.fn(),
+      getPuppeteer: vi.fn(),
+      overwriteCommand: vi.fn(),
+      electron: {},
+    } as unknown as WebdriverIO.Browser;
+  });
+
+  it('should check API function and class mock paths in native mode', async () => {
+    instance = new ElectronWorkerService({}, {});
+    await instance.before({}, [], browser);
+
+    const apiMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const ctorMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const methodMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) =>
+      owner === browser
+        ? [
+            ['electron.app.getName', apiMock],
+            ['electron.Tray.__constructor', ctorMock],
+            ['electron.Tray.setTitle', methodMock],
+          ]
+        : [],
+    );
+
+    expect(browser.electron.isMockFunction('app.getName')).toBe(true);
+    expect(browser.electron.isMockFunction('Tray')).toBe(true);
+    expect(browser.electron.isMockFunction('Tray.setTitle')).toBe(true);
+    expect(browser.electron.isMockFunction('app')).toBe(false);
+    expect(browser.electron.isMockFunction('app.getVersion')).toBe(false);
+    expect(browser.electron.isMockFunction('BrowserWindow')).toBe(false);
+    expect(commands.isMockFunction).not.toHaveBeenCalled();
+  });
+
+  it('should delegate non-string values to base isMockFunction in native mode', async () => {
+    instance = new ElectronWorkerService({}, {});
+    await instance.before({}, [], browser);
+
+    const candidate = () => {};
+    vi.mocked(commands.isMockFunction).mockReturnValueOnce(true);
+
+    expect(browser.electron.isMockFunction(candidate)).toBe(true);
+    expect(commands.isMockFunction).toHaveBeenCalledWith(candidate);
+  });
+
+  it('should check IPC channel paths and delegate values in browser mode', async () => {
+    instance = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+    await instance.before({}, [], browser);
+
+    const channelMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const suffixChannelMock = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) =>
+      owner === browser
+        ? [
+            ['electron.get-user', channelMock],
+            ['electron.foo.__constructor', suffixChannelMock],
+          ]
+        : [],
+    );
+
+    expect(browser.electron.isMockFunction('get-user')).toBe(true);
+    expect(browser.electron.isMockFunction('foo.__constructor')).toBe(true);
+    expect(browser.electron.isMockFunction('foo')).toBe(false);
+    expect(browser.electron.isMockFunction('other-channel')).toBe(false);
+
+    vi.mocked(commands.isMockFunction).mockReturnValueOnce(true);
+    expect(browser.electron.isMockFunction(channelMock)).toBe(true);
+    expect(commands.isMockFunction).toHaveBeenCalledWith(channelMock);
+  });
+
+  it('should scope string checks to each instance and aggregate on the root in multiremote', async () => {
+    const createInstance = (sessionId: string) =>
+      ({
+        sessionId,
+        isMultiremote: false,
+        waitUntil: vi.fn().mockImplementation(async (condition) => {
+          await condition();
+        }),
+        execute: vi.fn().mockImplementation((fn) => (typeof fn === 'function' ? fn() : undefined)),
+        getWindowHandles: vi.fn().mockResolvedValue(['dummy']),
+        switchToWindow: vi.fn(),
+        getPuppeteer: vi.fn(),
+        overwriteCommand: vi.fn(),
+        electron: {},
+      }) as unknown as WebdriverIO.Browser;
+
+    const browserA = createInstance('session-a');
+    const browserB = createInstance('session-b');
+    const unrelatedBrowser = createInstance('session-unrelated');
+    const root = {
+      isMultiremote: true,
+      instances: ['browserA', 'browserB'],
+      getInstance: (name: string) => (name === 'browserA' ? browserA : browserB),
+      execute: vi.fn(),
+      overwriteCommand: vi.fn(),
+      electron: {},
+    } as unknown as WebdriverIO.MultiRemoteBrowser;
+
+    instance = new ElectronWorkerService({}, {});
+    await instance.before(
+      {
+        browserA: { capabilities: { 'wdio:electronServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:electronServiceOptions': {} } },
+      } as unknown as WebdriverIO.Capabilities,
+      [],
+      root,
+    );
+
+    const mockA = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockB = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockRoot = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    const mockUnrelated = { __isElectronMock: true } as unknown as ElectronFunctionMock;
+    vi.mocked(mockStore.getMocks).mockImplementation((owner) => {
+      if (owner === browserA) {
+        return [['electron.app.getName', mockA]];
+      }
+      if (owner === browserB) {
+        return [['electron.Tray.__constructor', mockB]];
+      }
+      if (owner === root) {
+        return [['electron.clipboard.readText', mockRoot]];
+      }
+      if (owner === unrelatedBrowser) {
+        return [['electron.dialog.showOpenDialog', mockUnrelated]];
+      }
+      return [];
+    });
+
+    expect(browserA.electron.isMockFunction('app.getName')).toBe(true);
+    expect(browserA.electron.isMockFunction('Tray')).toBe(false);
+    expect(browserB.electron.isMockFunction('app.getName')).toBe(false);
+    expect(browserB.electron.isMockFunction('Tray')).toBe(true);
+    expect(root.electron.isMockFunction('app.getName')).toBe(true);
+    expect(root.electron.isMockFunction('Tray')).toBe(true);
+    expect(root.electron.isMockFunction('clipboard.readText')).toBe(true);
+    expect(root.electron.isMockFunction('dialog.showOpenDialog')).toBe(false);
   });
 });

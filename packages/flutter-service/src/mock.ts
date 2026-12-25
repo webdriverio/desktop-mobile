@@ -54,7 +54,8 @@ function notSupported(target: string, method: string): Error {
 /**
  * Create (or re-wire) the Flutter mock for `target`. The cooperative contract installs
  * itself app-side, so there's no per-target install RPC — the registry intercepts any
- * target the app wired a seam for; setting a value activates the mock.
+ * target the app wired a seam for; setting a value activates the mock. If `target` is
+ * already mocked, re-wires and returns that mock, reset.
  */
 export async function createFlutterMock(
   target: string,
@@ -139,10 +140,10 @@ export async function createFlutterMock(
   mock.mockRejectedValue = (value: unknown) => setValue('reject', value);
   mock.mockRejectedValueOnce = (value: unknown) => setValue('reject', value, true);
 
-  // Dart has no JS-function monkeypatch — these are the documented Tier-2 boundary.
-  mock.mockImplementation = () => Promise.reject(notSupported(target, 'mockImplementation'));
-  mock.mockImplementationOnce = () => Promise.reject(notSupported(target, 'mockImplementationOnce'));
-  mock.mockReturnThis = () => Promise.reject(notSupported(target, 'mockReturnThis'));
+  // FlutterMock's type leaves these out, but native-spy's versions would only change the outer mock.
+  for (const method of ['mockImplementation', 'mockImplementationOnce', 'mockReturnThis', 'withImplementation']) {
+    Object.assign(mock, { [method]: () => Promise.reject(notSupported(target, method)) });
+  }
 
   mock.mockClear = async () => {
     // Mirror the clear to the outer mock only after the inner VM clear succeeds. If the inner call
@@ -177,6 +178,9 @@ export async function createFlutterMock(
   };
 
   store.setMock(target, mock);
+  if (existing) {
+    await mock.mockReset();
+  }
   log.debug(`[${target}] flutter mock ready`);
   return mock;
 }

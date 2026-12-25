@@ -12,6 +12,7 @@
 //! to 0 — lands on the element's center rather than viewport `(0, 0)`.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,13 +20,12 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::oneshot;
-use uuid::Uuid;
 
-use super::element::ELEMENT_EVENTS_JS;
+use super::key_input::key_script;
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
 use crate::webdriver::element::ELEMENT_KEY;
+use crate::webdriver::session::Press;
 
 #[derive(Debug, Deserialize)]
 pub struct ActionsRequest {
@@ -176,30 +176,13 @@ struct PointerState {
   y: i32,
 }
 
-/// Run a script through the bridge eval channel, ignoring its return value.
 async fn eval(script: String, timeout_ms: u64) -> Result<(), WebDriverErrorResponse> {
-  let (tx, rx) = oneshot::channel();
-  let id = Uuid::new_v4().to_string();
-  wdio_dioxus_bridge::embedded::push(id, script, vec![], tx);
-  match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
-    Ok(Ok(Ok(_))) => Ok(()),
-    Ok(Ok(Err(e))) => Err(WebDriverErrorResponse::javascript_error(&e, None)),
-    Ok(Err(_)) => Err(WebDriverErrorResponse::unknown_error("eval channel closed")),
-    Err(_) => Err(WebDriverErrorResponse::script_timeout()),
-  }
+  super::element::eval(script, timeout_ms).await.map(|_| ())
 }
 
 /// Run a script that returns a `[x, y]` pair of numbers.
 async fn eval_point(script: String, timeout_ms: u64) -> Result<(i32, i32), WebDriverErrorResponse> {
-  let (tx, rx) = oneshot::channel();
-  let id = Uuid::new_v4().to_string();
-  wdio_dioxus_bridge::embedded::push(id, script, vec![], tx);
-  let value: Value = match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
-    Ok(Ok(Ok(v))) => v,
-    Ok(Ok(Err(e))) => return Err(WebDriverErrorResponse::javascript_error(&e, None)),
-    Ok(Err(_)) => return Err(WebDriverErrorResponse::unknown_error("eval channel closed")),
-    Err(_) => return Err(WebDriverErrorResponse::script_timeout()),
-  };
+  let value = super::element::eval(script, timeout_ms).await?;
   // element_center_js returns JS `null` when the element variable is undefined/null — a stale
   // element reference, which must surface as `stale element reference` (404), not `unknown error`.
   if value.is_null() {
@@ -247,12 +230,12 @@ fn pointer_event_js(
 /// surface as the matching flag on every synthesized pointer and key event (e.g. a Ctrl+click's
 /// `click` carries `ctrlKey: true`). Interleaving a modifier across sources *within one*
 /// performActions still needs tick processing — tracked in webdriverio/desktop-mobile#491.
-#[derive(Clone, Copy, Default)]
-struct Modifiers {
-  ctrl: bool,
-  shift: bool,
-  alt: bool,
-  meta: bool,
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Modifiers {
+  pub(super) ctrl: bool,
+  pub(super) shift: bool,
+  pub(super) alt: bool,
+  pub(super) meta: bool,
 }
 
 impl Modifiers {
@@ -279,14 +262,15 @@ impl Modifiers {
 }
 
 // The key tables are copies of tauri-plugin-wdio-webdriver's, since a published crate can only
-// include its own files. test/scripts/key-tables.spec.ts checks the copies match.
+// include its own files. test/key-tables.spec.ts checks the copies match.
 
 /// Maps every WebDriver special-key value (U+E000–U+E05D) to `(key, code, keyCode)` per the W3C
-/// tables and a US keyboard. A newline and a backspace character also press the Enter and
-/// Backspace keys.
-fn map_special_key(key: &str) -> Option<(&'static str, &'static str, u32)> {
+/// tables and a US keyboard. A newline, a tab and a backspace character also press the Enter, Tab
+/// and Backspace keys.
+pub(super) fn map_special_key(key: &str) -> Option<(&'static str, &'static str, u32)> {
   let mapped = match single_char(key)? {
     '\n' => ("Enter", "Enter", 13),
+    '\t' => ("Tab", "Tab", 9),
     '\u{8}' => ("Backspace", "Backspace", 8),
     '\u{E000}' => ("Unidentified", "", 0),
     '\u{E001}' => ("Cancel", "", 3),
@@ -370,17 +354,17 @@ fn map_special_key(key: &str) -> Option<(&'static str, &'static str, u32)> {
 
 /// A printable character's US-keyboard key: its `code`, its legacy `keyCode` (65 for `a` and `A`)
 /// and whether it takes Shift, or `("", 0, false)` for a character the keyboard has no key for.
-fn regular_key(key: &str) -> (String, u32, bool) {
+pub(super) fn regular_key(key: &str) -> (String, u32, bool) {
   single_char(key).and_then(us_keyboard_key).unwrap_or_default()
 }
 
 /// Whether a key value presses no key: chromedriver skips a carriage return, so a `\r\n` line
 /// ending presses Enter once.
-fn is_skipped_key(key: &str) -> bool {
+pub(super) fn is_skipped_key(key: &str) -> bool {
   key == "\r"
 }
 
-fn single_char(key: &str) -> Option<char> {
+pub(super) fn single_char(key: &str) -> Option<char> {
   let mut chars = key.chars();
   match (chars.next(), chars.next()) {
     (Some(ch), None) => Some(ch),
@@ -389,7 +373,7 @@ fn single_char(key: &str) -> Option<char> {
 }
 
 /// The `(code, keyCode, shifted)` of the US-keyboard key that types `ch`.
-fn us_keyboard_key(ch: char) -> Option<(String, u32, bool)> {
+pub(super) fn us_keyboard_key(ch: char) -> Option<(String, u32, bool)> {
   if ch.is_ascii_alphabetic() {
     let upper = ch.to_ascii_uppercase();
     return Some((format!("Key{upper}"), upper as u32, ch.is_ascii_uppercase()));
@@ -398,8 +382,6 @@ fn us_keyboard_key(ch: char) -> Option<(String, u32, bool)> {
     return Some((format!("Digit{ch}"), ch as u32, false));
   }
   let (code, key_code, shifted) = match ch {
-    // Workaround for #889; drop once Tab moves focus
-    '\t' => ("Tab", 9, false),
     ' ' => ("Space", 32, false),
     ')' => ("Digit0", 48, true),
     '!' => ("Digit1", 49, true),
@@ -436,34 +418,6 @@ fn us_keyboard_key(ch: char) -> Option<(String, u32, bool)> {
     _ => return None,
   };
   Some((code.to_string(), key_code, shifted))
-}
-
-/// JS that dispatches a `KeyboardEvent` to the focused element, then runs Enter's or Space's
-/// default action, as a browser would.
-fn key_event_js(event_type: &str, value: &str, mods: Modifiers) -> String {
-  let (key, code, key_code, mods) = match map_special_key(value) {
-    Some((key, code, key_code)) => (key, code.to_string(), key_code, mods),
-    None => {
-      let (code, key_code, shifted) = regular_key(value);
-      (value, code, key_code, Modifiers { shift: mods.shift || shifted, ..mods })
-    }
-  };
-  let modifiers = mods.js();
-  let held = mods.ctrl || mods.meta || mods.alt;
-  let default_action = match (event_type, key) {
-    // Flushes before the cancel check, as a handler that cancels Enter can still move focus.
-    ("keydown", "Enter") if !held => format!(
-      "{{\n{ELEMENT_EVENTS_JS}\nwdioFlushPendingChange(); if(!e.defaultPrevented){{ wdioEnterKey(); }}}}"
-    ),
-    (_, " ") => {
-      let call = if event_type == "keydown" { "wdioSpaceDown" } else { "wdioSpaceUp" };
-      format!("{{\n{ELEMENT_EVENTS_JS}\n{call}(t, e.defaultPrevented || {held}); }}")
-    }
-    _ => String::new(),
-  };
-  format!(
-    "(function(){{ var t=document.activeElement||document.body; if(!t) return; while(t.shadowRoot&&t.shadowRoot.activeElement){{t=t.shadowRoot.activeElement;}} var e=new KeyboardEvent({event_type:?},{{bubbles:true,cancelable:true,composed:true,key:{key:?},code:{code:?},keyCode:{key_code},which:{key_code},{modifiers}}}); t.dispatchEvent(e); {default_action}}})(); null"
-  )
 }
 
 /// JS that synthesizes a `WheelEvent` at viewport `(x, y)` with the given deltas.
@@ -550,6 +504,8 @@ pub async fn perform(
               KeyAction::KeyDown { value } | KeyAction::KeyUp { value }
                 if is_skipped_key(value) => {}
               KeyAction::KeyDown { value } => {
+                // Hold the key before dispatch, as W3C does: a modifier's own keydown carries its
+                // flag, and Release Actions lets go of a key whose keydown timed out.
                 {
                   let mut sessions = state.sessions.write().await;
                   if let Ok(session) = sessions.get_mut(&session_id) {
@@ -557,8 +513,7 @@ pub async fn perform(
                     modifiers = Modifiers::from_keys(session.action_state.pressed_keys());
                   }
                 }
-                // Recompute before dispatch so a modifier key's own keydown carries its flag.
-                eval(key_event_js("keydown", value, modifiers), timeout_ms).await?;
+                eval(key_script(value, true, &modifiers), timeout_ms).await?;
               }
               KeyAction::KeyUp { value } => {
                 {
@@ -568,7 +523,7 @@ pub async fn perform(
                     modifiers = Modifiers::from_keys(session.action_state.pressed_keys());
                   }
                 }
-                eval(key_event_js("keyup", value, modifiers), timeout_ms).await?;
+                eval(key_script(value, false, &modifiers), timeout_ms).await?;
               }
               KeyAction::Pause { .. } => {}
             }
@@ -592,18 +547,23 @@ pub async fn perform(
                 )
                 .await?;
                 down_pos.insert(*button, (pointer_state.x, pointer_state.y));
+                // Recorded after dispatch, unlike a key, as a failed perform keeps the buttons it
+                // recorded. Workaround for #926; move it before dispatch once that lands.
                 let mut sessions = state.sessions.write().await;
                 if let Ok(session) = sessions.get_mut(&session_id) {
-                  session
-                    .action_state
-                    .pressed_buttons
-                    .entry(id.clone())
-                    .or_default()
-                    .insert(*button);
+                  session.action_state.press_button(id, *button);
                 }
               }
               PointerAction::PointerUp { button } => {
                 held_mask &= !button_to_mask(*button);
+                // Let go before dispatch, so a mouseup or click handler that times out can't leave
+                // the button held.
+                {
+                  let mut sessions = state.sessions.write().await;
+                  if let Ok(session) = sessions.get_mut(&session_id) {
+                    session.action_state.release_button(id, *button);
+                  }
+                }
                 eval(
                   pointer_event_js(
                     "mouseup",
@@ -644,12 +604,6 @@ pub async fn perform(
                     }
                   }
                 }
-                let mut sessions = state.sessions.write().await;
-                if let Ok(session) = sessions.get_mut(&session_id) {
-                  if let Some(buttons) = session.action_state.pressed_buttons.get_mut(id) {
-                    buttons.remove(button);
-                  }
-                }
               }
               PointerAction::PointerMove { x, y, origin, .. } => {
                 let (target_x, target_y) =
@@ -679,11 +633,9 @@ pub async fn perform(
                 // (there's no MouseEvent equivalent), so drop its tracked state and clear the held mask.
                 let mut sessions = state.sessions.write().await;
                 if let Ok(session) = sessions.get_mut(&session_id) {
-                  if let Some(buttons) = session.action_state.pressed_buttons.remove(id) {
-                    for button in buttons {
-                      held_mask &= !button_to_mask(button);
-                      down_pos.remove(&button);
-                    }
+                  for button in session.action_state.cancel_buttons(id) {
+                    held_mask &= !button_to_mask(button);
+                    down_pos.remove(&button);
                   }
                 }
                 // The aborted press emits no click/auxclick, and a cancel breaks any pending
@@ -773,50 +725,60 @@ pub async fn release(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let (timeout_ms, pressed_keys, pressed_buttons, pointer_pos) = {
+  let (timeout_ms, scripts) = {
     let mut sessions = state.sessions.write().await;
     let session = sessions.get_mut(&session_id)?;
-    let pressed_keys = session.action_state.take_keys_to_release();
-    let pressed_buttons = std::mem::take(&mut session.action_state.pressed_buttons);
-    let pointer_pos = session.action_state.pointer_position;
-    session.action_state.pointer_position = (0, 0);
-    (session.timeouts.script_ms, pressed_keys, pressed_buttons, pointer_pos)
+    let presses = session.action_state.take_presses_to_release();
+    session.action_state.pressed_buttons.clear();
+    let pointer_pos = std::mem::take(&mut session.action_state.pointer_position);
+    (session.timeouts.script_ms, release_scripts(&presses, pointer_pos))
   };
-
-  // Release held keys; each keyup reflects the modifiers still held *after* it is released
-  // (e.g. releasing Shift while Ctrl is still down → shiftKey:false, ctrlKey:true). The mouseups
-  // below run once every key is up, so their default (empty) modifiers are correct.
-  for (i, key) in pressed_keys.iter().enumerate() {
-    let mods = Modifiers::from_keys(&pressed_keys[i + 1..]);
-    eval(key_event_js("keyup", key, mods), timeout_ms).await?;
-  }
-  let mut held_mask = pressed_buttons.values().flatten().fold(0u32, |m, b| m | button_to_mask(*b));
-  // Release every held button. `pressed_buttons` drains from a HashMap of HashSets (both unordered);
-  // collect and sort so a multi-button release dispatches its mouseups deterministically, each
-  // reporting the buttons still held *after* it (the released button is cleared from `held_mask` first).
-  let mut buttons_to_release: Vec<u32> = pressed_buttons.into_values().flatten().collect();
-  buttons_to_release.sort_unstable();
-  for button in buttons_to_release {
-    held_mask &= !button_to_mask(button);
-    eval(
-      pointer_event_js(
-        "mouseup",
-        pointer_pos.0,
-        pointer_pos.1,
-        button,
-        held_mask,
-        Modifiers::default(),
-      ),
-      timeout_ms,
-    )
-    .await?;
-  }
+  // Release everything even if one fails; the state is cleared, so nothing could retry it.
+  eval_all(scripts, |script| eval(script, timeout_ms)).await?;
 
   Ok(WebDriverResponse::null())
 }
 
+/// Runs every script and returns the first error.
+async fn eval_all<Fut: Future<Output = Result<(), WebDriverErrorResponse>>>(
+  scripts: Vec<String>,
+  mut run: impl FnMut(String) -> Fut,
+) -> Result<(), WebDriverErrorResponse> {
+  let mut first_error = None;
+  for script in scripts {
+    if let Err(error) = run(script).await {
+      first_error.get_or_insert(error);
+    }
+  }
+  first_error.map_or(Ok(()), Err)
+}
+
+/// The keyups and mouseups that release `presses`, which are in release order. Buttons go up at
+/// `(x, y)`, and each event carries the modifiers and buttons still held after it.
+fn release_scripts(presses: &[Press], (x, y): (i32, i32)) -> Vec<String> {
+  let mut held_mask = presses.iter().fold(0, |mask, press| match press {
+    Press::Button { button, .. } => mask | button_to_mask(*button),
+    Press::Key(_) => mask,
+  });
+  presses
+    .iter()
+    .enumerate()
+    .map(|(i, press)| {
+      let modifiers = Modifiers::from_keys(presses[i + 1..].iter().filter_map(Press::key));
+      match press {
+        Press::Key(key) => key_script(key, false, &modifiers),
+        Press::Button { button, .. } => {
+          held_mask &= !button_to_mask(*button);
+          pointer_event_js("mouseup", x, y, *button, held_mask, modifiers)
+        }
+      }
+    })
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
+  use super::super::key_input::after_helpers;
   use super::*;
 
   fn parse(json: &str) -> ActionsRequest {
@@ -957,85 +919,49 @@ mod tests {
     assert!(dbl.contains("buttons:0"));
   }
 
-  #[test]
-  fn key_event_js_uses_the_deep_active_element() {
-    let js = key_event_js("keydown", "Enter", Modifiers::default());
-    let active = js.find("var t=document.activeElement").unwrap();
-    let deep = js.find("t=t.shadowRoot.activeElement;").unwrap();
-    let dispatch = js.find("t.dispatchEvent(e);").unwrap();
-    assert!(active < deep && deep < dispatch);
-    assert!(js.contains("KeyboardEvent(\"keydown\""));
-    assert!(js.contains("key:\"Enter\""));
+  /// The `name: value` fields of the `KeyboardEvent` a key script dispatches.
+  fn event_init(js: &str) -> String {
+    let start = js.find("new KeyboardEvent(").unwrap();
+    let end = start + js[start..].find("});").unwrap();
+    let fields: Vec<&str> =
+      js[start..end].lines().skip(1).map(|line| line.trim().trim_end_matches(',')).collect();
+    fields.join(", ")
   }
 
   #[test]
-  fn key_event_js_fires_an_owed_change_on_enter_then_runs_its_action_unless_canceled() {
-    let m = Modifiers::default();
-    let shift = Modifiers { shift: true, ..m };
-    for enter in
-      [key_event_js("keydown", "\u{E007}", m), key_event_js("keydown", "\u{E006}", shift)]
-    {
-      let dispatch = enter.find("t.dispatchEvent(e);").unwrap();
-      let helpers = enter.find(&format!("{{\n{ELEMENT_EVENTS_JS}")).unwrap();
-      let action = &enter[helpers + ELEMENT_EVENTS_JS.len()..];
-      let flush = action.find("wdioFlushPendingChange();").unwrap();
-      let canceled = action.find("if(!e.defaultPrevented){").unwrap();
-      let enter_key = action.find("wdioEnterKey();").unwrap();
-      assert!(dispatch < helpers, "{enter}");
-      assert!(flush < canceled && canceled < enter_key, "{enter}");
-    }
-    for held in
-      [Modifiers { ctrl: true, ..m }, Modifiers { alt: true, ..m }, Modifiers { meta: true, ..m }]
-    {
-      let enter = key_event_js("keydown", "\u{E007}", held);
-      assert!(!enter.contains("wdio"), "{enter}");
-    }
-    for js in [key_event_js("keyup", "\u{E007}", m), key_event_js("keydown", "a", m)] {
-      assert!(!js.contains("wdio"), "{js}");
-    }
-  }
-
-  #[test]
-  fn key_event_js_presses_and_releases_a_button_on_space_whether_or_not_the_event_was_canceled() {
-    let m = Modifiers::default();
-    for (event_type, call) in [("keydown", "wdioSpaceDown"), ("keyup", "wdioSpaceUp")] {
-      for value in ["\u{E00D}", " "] {
-        let js = key_event_js(event_type, value, Modifiers { shift: true, ..m });
-        let dispatch = js.find("t.dispatchEvent(e);").unwrap();
-        let space = js.find(&format!("{call}(t, e.defaultPrevented || false);")).unwrap();
-        assert!(dispatch < space && js.contains(ELEMENT_EVENTS_JS), "{js}");
-      }
-      let ctrl = key_event_js(event_type, " ", Modifiers { ctrl: true, ..m });
-      assert!(ctrl.contains(&format!("{call}(t, e.defaultPrevented || true);")), "{ctrl}");
-    }
-    assert!(!key_event_js("keydown", "a", m).contains("wdioSpace"));
-  }
-
-  #[test]
-  fn key_event_js_translates_special_key_codepoints() {
+  fn key_script_translates_special_key_codepoints() {
     // WDIO sends Key.Enter as the PUA codepoint \u{E007}; the DOM key must be "Enter", not the raw char.
     let m = Modifiers::default();
-    assert!(key_event_js("keydown", "\u{E007}", m).contains("key:\"Enter\""));
-    assert!(key_event_js("keyup", "\u{E004}", m).contains("key:\"Tab\""));
-    assert!(key_event_js("keydown", "\u{E015}", m).contains("key:\"ArrowDown\""));
-    // Right-hand modifier variants normalize to the same DOM key name as the left/generic ones.
-    assert!(key_event_js("keydown", "\u{E050}", m).contains("key:\"Shift\""));
-    assert!(key_event_js("keydown", "\u{E051}", m).contains("key:\"Control\""));
-    assert!(key_event_js("keydown", "\u{E053}", m).contains("key:\"Meta\""));
-    // Printable characters pass through unchanged.
-    assert!(key_event_js("keydown", "a", m).contains("key:\"a\""));
+    for (value, key) in [
+      ("\u{E007}", "Enter"),
+      ("\u{E004}", "Tab"),
+      ("\u{E015}", "ArrowDown"),
+      ("a", "a"),
+      // Right-hand modifier variants normalize to the same DOM key name as the left/generic ones.
+      ("\u{E050}", "Shift"),
+      ("\u{E051}", "Control"),
+      ("\u{E053}", "Meta"),
+    ] {
+      let init = event_init(&key_script(value, true, &m));
+      assert!(init.starts_with(&format!("key: {key:?},")), "{value:?}: {init}");
+    }
   }
 
   #[test]
-  fn key_event_js_carries_physical_code() {
+  fn key_script_carries_physical_code() {
     let m = Modifiers::default();
     // Special keys and printable chars both get a `code` so apps reading event.code (shortcuts) work.
-    assert!(key_event_js("keydown", "\u{E007}", m).contains("code:\"Enter\""));
-    assert!(key_event_js("keydown", "a", m).contains("code:\"KeyA\""));
-    assert!(key_event_js("keydown", "7", m).contains("code:\"Digit7\""));
-    // Left/right modifier variants share a `key` but get distinct `code`s.
-    assert!(key_event_js("keydown", "\u{E008}", m).contains("code:\"ShiftLeft\""));
-    assert!(key_event_js("keydown", "\u{E050}", m).contains("code:\"ShiftRight\""));
+    for (value, code) in [
+      ("\u{E007}", "Enter"),
+      ("a", "KeyA"),
+      ("7", "Digit7"),
+      // Left/right modifier variants share a `key` but get distinct `code`s.
+      ("\u{E008}", "ShiftLeft"),
+      ("\u{E050}", "ShiftRight"),
+    ] {
+      let init = event_init(&key_script(value, true, &m));
+      assert!(init.contains(&format!(", code: {code:?},")), "{value:?}: {init}");
+    }
   }
 
   #[test]
@@ -1100,7 +1026,6 @@ mod tests {
       ("~", ("Backquote", 192, true)),
       ("[", ("BracketLeft", 219, false)),
       ("\\", ("Backslash", 220, false)),
-      ("\t", ("Tab", 9, false)),
       ("]", ("BracketRight", 221, false)),
       ("'", ("Quote", 222, false)),
       ("\"", ("Quote", 222, true)),
@@ -1127,21 +1052,34 @@ mod tests {
   }
 
   #[test]
-  fn key_event_js_sends_the_key_code_and_shift_a_browser_sends() {
+  fn key_script_sends_the_key_code_and_shift_a_browser_sends() {
     let m = Modifiers::default();
     for (value, expected) in [
-      ("a", r#"key:"a",code:"KeyA",keyCode:65,which:65,ctrlKey:false,shiftKey:false"#),
-      ("A", r#"key:"A",code:"KeyA",keyCode:65,which:65,ctrlKey:false,shiftKey:true"#),
-      ("!", r#"key:"!",code:"Digit1",keyCode:49,which:49,ctrlKey:false,shiftKey:true"#),
-      ("é", r#"key:"é",code:"",keyCode:0,which:0,ctrlKey:false,shiftKey:false"#),
-      ("\u{E00F}", r#"key:"PageDown",code:"PageDown",keyCode:34,which:34,"#),
-      ("\u{E01B}", r#"key:"1",code:"Numpad1",keyCode:97,which:97,"#),
+      (
+        "a",
+        r#"key: "a", code: "KeyA", keyCode: 65, which: 65, ctrlKey: false, metaKey: false, shiftKey: false"#,
+      ),
+      (
+        "A",
+        r#"key: "A", code: "KeyA", keyCode: 65, which: 65, ctrlKey: false, metaKey: false, shiftKey: true"#,
+      ),
+      (
+        "!",
+        r#"key: "!", code: "Digit1", keyCode: 49, which: 49, ctrlKey: false, metaKey: false, shiftKey: true"#,
+      ),
+      (
+        "é",
+        r#"key: "é", code: "", keyCode: 0, which: 0, ctrlKey: false, metaKey: false, shiftKey: false"#,
+      ),
+      ("\u{E00F}", r#"key: "PageDown", code: "PageDown", keyCode: 34, which: 34,"#),
+      ("\u{E01B}", r#"key: "1", code: "Numpad1", keyCode: 97, which: 97,"#),
     ] {
-      let js = key_event_js("keydown", value, m);
-      assert!(js.contains(expected), "{value:?}: {js}");
+      let init = event_init(&key_script(value, true, &m));
+      assert!(init.starts_with(expected), "{value:?}: {init}");
     }
     let ctrl = Modifiers { ctrl: true, ..m };
-    assert!(key_event_js("keydown", "!", ctrl).contains("ctrlKey:true,shiftKey:true"));
+    let init = event_init(&key_script("!", true, &ctrl));
+    assert!(init.contains("ctrlKey: true, metaKey: false, shiftKey: true"), "{init}");
   }
 
   #[test]
@@ -1150,13 +1088,18 @@ mod tests {
     assert_eq!(map_special_key("\n"), map_special_key("\u{E007}"));
     assert_eq!(map_special_key("\u{8}"), map_special_key("\u{E003}"));
     assert!(is_skipped_key("\r") && map_special_key("\r").is_none());
-    let newline = key_event_js("keydown", "\n", m);
-    assert!(newline.contains(r#"key:"Enter",code:"Enter",keyCode:13,"#), "{newline}");
-    assert!(newline.contains("wdioEnterKey();"));
-    let backspace = key_event_js("keydown", "\u{8}", m);
-    assert!(backspace.contains(r#"key:"Backspace",code:"Backspace",keyCode:8,"#), "{backspace}");
-    let tab = key_event_js("keydown", "\t", m);
-    assert!(tab.contains(r#"key:"\t",code:"Tab",keyCode:9,"#), "{tab}");
+    let newline = key_script("\n", true, &m);
+    assert!(event_init(&newline).starts_with(r#"key: "Enter", code: "Enter", keyCode: 13,"#));
+    assert!(newline.contains("wdioEnterKey(activeEl);"));
+    let backspace = key_script("\u{8}", true, &m);
+    assert!(
+      event_init(&backspace).starts_with(r#"key: "Backspace", code: "Backspace", keyCode: 8,"#)
+    );
+    assert!(after_helpers(&backspace).contains("deleteContentBackward"));
+    assert_eq!(map_special_key("\t"), map_special_key("\u{E004}"));
+    let tab = key_script("\t", true, &m);
+    assert!(event_init(&tab).starts_with(r#"key: "Tab", code: "Tab", keyCode: 9,"#), "{tab}");
+    assert!(tab.contains("wdioTabKey(keyEvent);"), "{tab}");
   }
 
   #[test]
@@ -1167,16 +1110,55 @@ mod tests {
     assert!(click.contains("ctrlKey:true"));
     assert!(click.contains("shiftKey:true"));
     assert!(click.contains("altKey:false"));
-    assert!(key_event_js("keydown", "a", held).contains("ctrlKey:true"));
+    assert!(event_init(&key_script("a", true, &held)).contains("ctrlKey: true"));
     // No modifier held → all flags false.
     assert!(pointer_event_js("click", 1, 2, 0, 0, Modifiers::default()).contains("ctrlKey:false"));
 
     // The release path computes each keyup's modifiers from the keys still held after it — so a
     // Shift keyup while Control remains down reports shiftKey:false, ctrlKey:true.
     let after_shift_released = Modifiers::from_keys(&["\u{E009}".to_string()]);
-    let shift_up = key_event_js("keyup", "\u{E008}", after_shift_released);
-    assert!(shift_up.contains("shiftKey:false"));
-    assert!(shift_up.contains("ctrlKey:true"));
+    let shift_up = event_init(&key_script("\u{E008}", false, &after_shift_released));
+    assert!(shift_up.contains("ctrlKey: true, metaKey: false, shiftKey: false"), "{shift_up}");
+  }
+
+  #[test]
+  fn release_sends_each_event_with_the_buttons_and_modifiers_still_held() {
+    let presses = [
+      Press::Button { source_id: "mouse".to_string(), button: 2 },
+      Press::Key("\u{E008}".to_string()),
+      Press::Button { source_id: "mouse".to_string(), button: 0 },
+    ];
+
+    let scripts = release_scripts(&presses, (3, 4));
+
+    let [right_up, shift_up, left_up] = &scripts[..] else { panic!("{scripts:?}") };
+    assert!(right_up.contains("MouseEvent(\"mouseup\""), "{right_up}");
+    assert!(right_up.contains("button:2,buttons:1,ctrlKey:false,shiftKey:true"), "{right_up}");
+    assert!(event_init(shift_up).contains("shiftKey: false"), "{shift_up}");
+    assert!(left_up.contains("button:0,buttons:0,ctrlKey:false,shiftKey:false"), "{left_up}");
+  }
+
+  #[test]
+  fn release_runs_every_script_after_a_failure_and_returns_the_first_error() {
+    let ran = std::cell::RefCell::new(Vec::new());
+    let scripts = ["a", "b", "c"].map(String::from).to_vec();
+
+    let result = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(eval_all(
+      scripts,
+      |script| {
+        ran.borrow_mut().push(script.clone());
+        async move {
+          if script == "c" {
+            Ok(())
+          } else {
+            Err(WebDriverErrorResponse::unknown_error(&script))
+          }
+        }
+      },
+    ));
+
+    assert_eq!(*ran.borrow(), ["a", "b", "c"]);
+    assert_eq!(result.unwrap_err().message, "a");
   }
 
   #[test]

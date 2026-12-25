@@ -14,7 +14,8 @@
 
 import type { CdpBridge } from '@wdio/native-cdp-bridge';
 import { fn as vitestFn } from '@wdio/native-spy';
-import type { AbstractFn, MockResult, ReactNativeMock } from '@wdio/native-types';
+import { parseCallData } from '@wdio/native-spy/interceptor';
+import type { AbstractFn, ReactNativeMock } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 
 import { evaluateInRealm, jsonLiteral } from './commands/execute.js';
@@ -36,55 +37,6 @@ import type { ReactNativeMockStore } from './mockStore.js';
 import type { InnerMockSetterMethod } from './mockTypes.js';
 
 const log = createLogger(SERVICE_NAME, 'bridge');
-
-interface CallData {
-  calls: unknown[][];
-  results: MockResult[];
-  invocationCallOrder: number[];
-}
-
-function reconstructErrors(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(reconstructErrors);
-  }
-  const obj = value as Record<string, unknown>;
-  if (obj.__wdioError === true) {
-    const err = new Error(typeof obj.message === 'string' ? obj.message : '');
-    if (typeof obj.name === 'string') {
-      err.name = obj.name;
-    }
-    if (typeof obj.stack === 'string') {
-      err.stack = obj.stack;
-    }
-    return err;
-  }
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(obj)) {
-    out[key] = reconstructErrors(obj[key]);
-  }
-  return out;
-}
-
-function parseCallData(raw: unknown): CallData {
-  if (!raw || typeof raw !== 'object') {
-    return { calls: [], results: [], invocationCallOrder: [] };
-  }
-  const r = raw as Record<string, unknown>;
-  const calls = Array.isArray(r.calls)
-    ? (r.calls as unknown[][]).map((args) => (Array.isArray(args) ? args.map(reconstructErrors) : args) as unknown[])
-    : [];
-  const results = Array.isArray(r.results)
-    ? (r.results as MockResult[]).map((res) => ({ type: res.type, value: reconstructErrors(res.value) }))
-    : [];
-  return {
-    calls,
-    results,
-    invocationCallOrder: Array.isArray(r.invocationCallOrder) ? (r.invocationCallOrder as number[]) : [],
-  };
-}
 
 function implSource(implFn: AbstractFn, target: string): string {
   const source = implFn.toString();
@@ -119,16 +71,15 @@ export async function createMock(
   target: string,
   bridge: CdpBridge,
   store: ReactNativeMockStore,
+  options: { resetExisting?: boolean } = {},
 ): Promise<ReactNativeMock> {
+  const { resetExisting = true } = options;
   log.debug(`[${target}] createMock — installing inner recorder`);
   const mockContext = `browser.reactNative.mock("${target}")`;
 
   // Reinstall the inner spy on the current bridge, then rewire all closures.
-  // Called at first creation AND when re-using an existing mock after the bridge re-attaches
-  // (ensureHermes re-runs createMock for each stored mock once connect() swaps in a fresh
-  // CdpBridge): the existing mock's closures pointed at the old (now-closed) CdpBridge and would throw
-  // on any subsequent call — rewiring them here keeps the outer mock's call history intact
-  // while routing all CDP operations to the new connection.
+  // Re-mocking resets the existing mock afterwards; ensureHermes reconnect passes
+  // resetExisting: false so re-attaching a fresh CdpBridge keeps the test's mocks intact.
   await evaluateInRealm<void>(bridge, buildInstallScript(target), mockContext);
 
   const existing = store.getMock(target);
@@ -278,6 +229,9 @@ export async function createMock(
   };
 
   store.setMock(target, mock);
+  if (existing && resetExisting) {
+    await mock.mockReset();
+  }
   log.debug(`[${target}] mock ready`);
   return mock;
 }

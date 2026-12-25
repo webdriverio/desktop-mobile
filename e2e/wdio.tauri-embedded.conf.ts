@@ -8,6 +8,8 @@ import { createEnvironmentContext } from './config/envSchema.js';
 import { webkitDisplayServer } from './lib/display.js';
 import { fileExists, getLogDirName, resolveTauriFixtureBinary, safeJsonParse } from './lib/utils.js';
 
+process.env.DRIVER_PROVIDER = 'embedded';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -96,11 +98,12 @@ switch (envContext.testType) {
     specs = ['./test/tauri/standalone/*.spec.ts'];
     break;
   case 'window':
-    // Window tests - only window-specific functionality
-    specs = ['./test/tauri/window.spec.ts'];
+    // Window tests - only window-specific functionality. They share one app, so they run one at a time, with the
+    // spec that closes a window last.
+    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
+    maxInstances = 1;
     break;
   case 'deeplink':
-    // Deeplink tests require single-instance mode and sequential execution
     specs = ['./test/tauri/deeplink.spec.ts'];
     maxInstances = 1;
     break;
@@ -113,13 +116,9 @@ switch (envContext.testType) {
     maxInstances = 1;
     // Exclude:
     // - window tests (require splash)
-    // - deeplink tests (require single-instance)
-    // - trace-debug tests (WebKit limitation - not captured in embedded mode)
-    exclude = [
-      './test/tauri/window.spec.ts',
-      './test/tauri/deeplink.spec.ts',
-      './test/tauri/logging.tauri-driver.spec.ts',
-    ];
+    // - deeplink tests (run on their own)
+    // - tauri-driver-only tests (*.tauri-driver.spec.ts, not applicable to the embedded driver)
+    exclude = ['./test/tauri/window*.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.tauri-driver.spec.ts'];
     // Note: logging.embedded.spec.ts is included to document the limitation
     break;
 }
@@ -127,7 +126,6 @@ switch (envContext.testType) {
 // Configure capabilities
 type TauriCapability = {
   browserName?: 'tauri';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'tauri:options': {
     application: string;
     args?: string[];
@@ -138,6 +136,7 @@ type TauriCapability = {
     driverProvider: 'embedded';
     embeddedPort?: number;
     env?: Record<string, string>;
+    restoreMocks?: boolean;
     captureBackendLogs?: boolean;
     captureFrontendLogs?: boolean;
     backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
@@ -167,19 +166,42 @@ if (envContext.isMultiremote) {
     baseEnv.ENABLE_SPLASH_WINDOW = 'true';
   }
 
-  // Each instance gets a unique embedded port (base 4445)
+  // A takes its args from appArgs and B from tauri:options.args. Both prefer port 4445, so B gets another
+  // free port, which the session reaches only through the launcher.
   capabilities = {
     browserA: {
       capabilities: {
         browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
         'tauri:options': {
           application: appBinaryPath,
-          args: ['--browser=A'],
         },
         'wdio:tauriServiceOptions': {
           appBinaryPath: appBinaryPath,
           appArgs: ['--browser=A'],
+          driverProvider: 'embedded',
+          embeddedPort: 4445,
+          env: baseEnv,
+          // Only A sets restoreMocks, so a test can check the option applies per instance.
+          restoreMocks: true,
+          // Enable log capture for logging tests
+          captureBackendLogs: true,
+          captureFrontendLogs: true,
+          backendLogLevel: 'info',
+          frontendLogLevel: 'info',
+        },
+      },
+    },
+    browserB: {
+      capabilities: {
+        browserName: 'tauri',
+        'tauri:options': {
+          application: appBinaryPath,
+          args: ['--browser=B'],
+        },
+        'wdio:tauriServiceOptions': {
+          appBinaryPath: appBinaryPath,
+          // Never reaches the app: tauri:options.args replaces appArgs.
+          appArgs: ['--browser=decoy'],
           driverProvider: 'embedded',
           embeddedPort: 4445,
           env: baseEnv,
@@ -190,50 +212,16 @@ if (envContext.isMultiremote) {
           frontendLogLevel: 'info',
         },
       },
-      hostname: '127.0.0.1',
-      port: 4445, // Embedded WebDriver port
-    },
-    browserB: {
-      capabilities: {
-        browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
-        'tauri:options': {
-          application: appBinaryPath,
-          args: ['--browser=B'],
-        },
-        'wdio:tauriServiceOptions': {
-          appBinaryPath: appBinaryPath,
-          appArgs: ['--browser=B'],
-          driverProvider: 'embedded',
-          embeddedPort: 4446,
-          env: baseEnv,
-          // Enable log capture for logging tests
-          captureBackendLogs: true,
-          captureFrontendLogs: true,
-          backendLogLevel: 'info',
-          frontendLogLevel: 'info',
-        },
-      },
-      hostname: '127.0.0.1',
-      port: 4446, // Embedded WebDriver port
     },
   };
 } else {
-  const baseEnv: Record<string, string> = {};
-  if (envContext.isSplashEnabled) {
-    baseEnv.ENABLE_SPLASH_WINDOW = 'true';
-  }
-  if (envContext.testType === 'deeplink') {
-    baseEnv.ENABLE_SINGLE_INSTANCE = 'true';
-  }
-
+  // No ENABLE_SINGLE_INSTANCE on deeplink runs. Without the plugin, a triggerDeeplink() that wrongly opens the URL
+  // through the OS starts a second app on Linux and Windows instead of reaching this one, so the deeplink specs fail.
   capabilities = [
     {
       browserName: 'tauri',
-      'wdio:enforceWebDriverClassic': true,
       'tauri:options': {
         application: appBinaryPath,
-        args: ['foo', 'bar=baz'],
       },
       'wdio:tauriServiceOptions': {
         appBinaryPath: appBinaryPath,

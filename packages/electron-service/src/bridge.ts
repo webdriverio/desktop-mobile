@@ -15,7 +15,10 @@ type SendParams<T extends Methods> = MethodParams<T> extends [] ? [] : [MethodPa
 export const getDebuggerEndpoint = (capabilities: WebdriverIO.Capabilities) => {
   log.trace('Try to detect the node debugger endpoint');
 
-  const debugArg = capabilities['goog:chromeOptions']?.args?.find((item) => item.startsWith('--inspect='));
+  // The launcher appends its own --inspect, and the last one given wins
+  const debugArg = [...(capabilities['goog:chromeOptions']?.args ?? [])]
+    .reverse()
+    .find((item) => item.startsWith('--inspect='));
   log.trace(`Detected debugger args: ${debugArg}`);
 
   const debugUrl = debugArg ? debugArg.split('=')[1] : undefined;

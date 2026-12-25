@@ -18,6 +18,8 @@ export type { AppiumServerConnection };
 const session = createMobileSession<ReactNativeServiceGlobalOptions, ReactNativeCapabilities>({
   LauncherClass: ReactNativeLaunchService,
   WorkerClass: ReactNativeWorkerService,
+  capabilityKey: CUSTOM_CAPABILITY_NAME,
+  apiName: 'reactNative',
   logNamespace: SERVICE_NAME,
   label: 'React Native standalone',
 });
@@ -25,8 +27,8 @@ const session = createMobileSession<ReactNativeServiceGlobalOptions, ReactNative
 /**
  * Create a React Native standalone session. Drives launcher.onPrepare (capability
  * mutation) then opens the Appium session and installs `browser.reactNative.*`.
- * Appium itself is expected to be running; `connection` overrides its address
- * (defaults to `localhost:4723/`).
+ * The second argument takes the service's global options, `connectionRetryTimeout`, and
+ * the running Appium server's `hostname`, `port`, `path` and `protocol` (defaults to `localhost:4723/`).
  */
 export const init = session.init;
 

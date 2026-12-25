@@ -73,6 +73,7 @@ const CORE_INFRA_WORKFLOWS = new Set([
 const META_WORKFLOWS = new Set([
   'codeql.yml',
   'crate-drift.yml',
+  'wdio-v9.yml',
   'pr-title.yml',
   'auto-label-issues.yml',
   'expense.yml',
@@ -105,7 +106,7 @@ const SHARED_PACKAGES = new Set(['bundler']);
 // Types-only packages ship nothing but type declarations (erased at compile time), so a change
 // to one can only break COMPILATION — caught by the always-on build + unit jobs — never a
 // service's runtime. They therefore need no per-service E2E. Guarded by
-// test/scripts/native-types-types-only.spec.ts, which fails if real runtime code ever lands here.
+// test/native-types-types-only.spec.ts, which fails if real runtime code ever lands here.
 const TYPES_ONLY_PACKAGES = new Set(['native-types']);
 
 export function discoverServices(repoRoot: string): string[] {

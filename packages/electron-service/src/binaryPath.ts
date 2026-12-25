@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { allOfficialArchsForPlatformAndVersion } from '@electron/packager';
 import type {
   AppBuildInfo,
   BinaryPathResult,
@@ -21,8 +20,8 @@ interface BinaryOptions {
   platform: SupportedPlatform;
   appName: string;
   config: ForgeBuildInfo['config'] | BuilderBuildInfo['config'];
-  electronVersion?: string;
   projectDir: string;
+  hostArch?: string;
 }
 
 function sanitizeAppNameForPath(appName: string, platform: SupportedPlatform): string {
@@ -30,13 +29,44 @@ function sanitizeAppNameForPath(appName: string, platform: SupportedPlatform): s
   return platform === 'linux' ? appName.toLowerCase().replace(/ /g, '-') : appName;
 }
 
+// Every arch searched on each platform, in the order tried after the ones the host runs
+const ARCHS: Record<SupportedPlatform, BuilderArch[]> = {
+  darwin: ['universal', 'arm64', 'x64'],
+  linux: ['x64', 'arm64', 'armv7l'],
+  win32: ['x64', 'arm64', 'ia32'],
+};
+
+// The archs a host runs besides its own, emulated or in 32-bit mode
+const ALSO_RUNS: Record<SupportedPlatform, Partial<Record<BuilderArch, BuilderArch[]>>> = {
+  darwin: { arm64: ['universal', 'x64'], x64: ['universal'] },
+  linux: {},
+  win32: { arm64: ['x64', 'ia32'], x64: ['ia32'] },
+};
+
+// process.arch and electron-builder's defaultArch can both spell armv7l as `arm`
+function toArch(name?: string): BuilderArch | undefined {
+  const arch = name === 'arm' ? 'armv7l' : name;
+  return arch === 'x64' || arch === 'arm64' || arch === 'ia32' || arch === 'armv7l' || arch === 'universal'
+    ? arch
+    : undefined;
+}
+
+// The first folder holding the app wins, so search the builds the host can run before the rest
+function getArchOrder(platform: SupportedPlatform, hostArch?: string): BuilderArch[] {
+  return [...new Set([...getRunnableArchs(platform, hostArch), ...ARCHS[platform]])];
+}
+
+function getRunnableArchs(platform: SupportedPlatform, hostArch?: string): BuilderArch[] {
+  const host = toArch(hostArch);
+  return host && ARCHS[platform].includes(host) ? [host, ...(ALSO_RUNS[platform][host] ?? [])] : [];
+}
+
 function getForgeDistDir(
   config: ForgeBuildInfo['config'],
   appName: string,
   platform: SupportedPlatform,
-  electronVersion?: string,
+  archs: BuilderArch[],
 ): string[] {
-  const archs = allOfficialArchsForPlatformAndVersion(platform, electronVersion);
   const forgeOutDir = config?.outDir || 'out';
 
   // Forge may create directories with different naming conventions depending on the platform
@@ -49,32 +79,24 @@ function getForgeDistDir(
   // Remove duplicates in case sanitization doesn't change the name
   const uniqueNames = [...new Set(possibleNames)];
 
-  return archs.flatMap((arch: string) =>
-    uniqueNames.map((name) => path.join(forgeOutDir, `${name}-${platform}-${arch}`)),
-  );
+  return archs.flatMap((arch) => uniqueNames.map((name) => path.join(forgeOutDir, `${name}-${platform}-${arch}`)));
 }
 
-function getBuilderDistDir(config: BuilderBuildInfo['config'], platform: SupportedPlatform): string[] {
+const BUILDER_PLATFORM_KEY = { darwin: 'mac', linux: 'linux', win32: 'win' } as const;
+
+function getBuilderDistDir(
+  config: BuilderBuildInfo['config'],
+  platform: SupportedPlatform,
+  archs: BuilderArch[],
+): string[] {
   const builderOutDirName = config?.directories?.output || 'dist';
-  const builderOutDirMap = (arch: BuilderArch) => ({
-    darwin: path.join(builderOutDirName, arch === 'x64' ? 'mac' : `mac-${arch}`),
-    linux: path.join(builderOutDirName, arch === 'x64' ? 'linux-unpacked' : `linux-${arch}-unpacked`),
-    win32: path.join(builderOutDirName, 'win-unpacked'),
-  });
-  // return [builderOutDirMap[platform]];
-  if (platform === 'darwin') {
-    // macOS output dir depends on the arch used
-    // - we check all of the possible dirs
-    const archs: BuilderArch[] = ['arm64', 'armv7l', 'ia32', 'universal', 'x64'];
-    return archs.map((arch) => builderOutDirMap(arch)[platform]);
-  } else if (platform === 'linux') {
-    // Linux output dir depends on the arch used (e.g., linux-arm64-unpacked for ARM64)
-    const archs: BuilderArch[] = ['arm64', 'armv7l', 'ia32', 'x64'];
-    return archs.map((arch) => builderOutDirMap(arch)[platform]);
-  } else {
-    // other platforms have a single output dir which is not dependent on the arch
-    return [builderOutDirMap('x64')[platform]];
-  }
+  const key = BUILDER_PLATFORM_KEY[platform];
+  // electron-builder adds the arch to every folder name but the platform's defaultArch
+  const defaultArch = toArch(config?.[key]?.defaultArch) ?? 'x64';
+  const unpacked = platform === 'darwin' ? '' : '-unpacked';
+  return archs.map((arch) =>
+    path.join(builderOutDirName, `${key}${arch === defaultArch ? '' : `-${arch}`}${unpacked}`),
+  );
 }
 
 function getPlatformBinaryPath(
@@ -127,15 +149,54 @@ function getBinaryName(options: BinaryOptions): string {
   return appName;
 }
 
-function getOutDir(options: BinaryOptions): string[] {
-  const { buildTool, config, appName, platform, electronVersion, projectDir } = options;
+function getOutDir(options: BinaryOptions, archs: BuilderArch[]): string[] {
+  const { buildTool, config, appName, platform, projectDir } = options;
 
   const outDirs =
     buildTool === SUPPORTED_BUILD_TOOL.forge
-      ? getForgeDistDir(config as ForgeBuildInfo['config'], appName, platform, electronVersion)
-      : getBuilderDistDir(config as BuilderBuildInfo['config'], platform);
+      ? getForgeDistDir(config as ForgeBuildInfo['config'], appName, platform, archs)
+      : getBuilderDistDir(config as BuilderBuildInfo['config'], platform, archs);
 
   return outDirs.map((dir) => path.join(projectDir, dir));
+}
+
+function getCandidatePaths(options: BinaryOptions, archs: BuilderArch[]): string[] {
+  const binaryName = getBinaryName(options);
+  return getOutDir(options, archs).map((dir) => getPlatformBinaryPath(dir, binaryName, options.platform, options));
+}
+
+function toBinaryOptions(
+  packageJsonPath: string,
+  appBuildInfo: AppBuildInfo,
+  platform: SupportedPlatform,
+  hostArch: string,
+): BinaryOptions {
+  return {
+    buildTool: appBuildInfo.isForge ? SUPPORTED_BUILD_TOOL.forge : SUPPORTED_BUILD_TOOL.builder,
+    platform,
+    appName: appBuildInfo.appName,
+    config: appBuildInfo.config,
+    projectDir: path.dirname(packageJsonPath),
+    hostArch,
+  };
+}
+
+// Builds the host runs are searched first, so landing on any other build means there wasn't one
+function unrunnableBuildWarning(binaryPath: string, options: BinaryOptions): PathGenerationError | undefined {
+  const { platform, hostArch } = options;
+  const runnable = getRunnableArchs(platform, hostArch);
+  const buildArch = ARCHS[platform].find((arch) => getCandidatePaths(options, [arch]).includes(binaryPath));
+  const [host] = runnable;
+  if (!host || !buildArch || runnable.includes(buildArch)) {
+    return undefined;
+  }
+  return {
+    type: 'CONFIG_WARNING',
+    message:
+      `No ${host} build of the app was found, so the service is using the ${buildArch} build at ${binaryPath}, which this ${host} machine likely can't run. ` +
+      `Build the app for ${host}, or set appBinaryPath. ` +
+      "The machine's arch comes from Node.js, so if Node.js itself runs emulated, such as an x64 Node.js on Apple Silicon, ignore this.",
+  };
 }
 
 /**
@@ -145,7 +206,6 @@ function getOutDir(options: BinaryOptions): string[] {
 export function generateBinaryPaths(
   packageJsonPath: string,
   appBuildInfo: AppBuildInfo,
-  electronVersion?: string,
   p = process,
 ): PathGenerationResult {
   const errors: PathGenerationError[] = [];
@@ -183,19 +243,10 @@ export function generateBinaryPaths(
     }
 
     // Generate paths based on build tool configuration
-    const options: BinaryOptions = {
-      buildTool: appBuildInfo.isForge ? SUPPORTED_BUILD_TOOL.forge : SUPPORTED_BUILD_TOOL.builder,
-      platform: p.platform,
-      appName: appBuildInfo.appName,
-      config: appBuildInfo.config,
-      electronVersion,
-      projectDir: path.dirname(packageJsonPath),
-    };
+    const options = toBinaryOptions(packageJsonPath, appBuildInfo, p.platform, p.arch);
 
     try {
-      const outDirs = getOutDir(options);
-      const binaryName = getBinaryName(options);
-      paths = outDirs.map((dir) => getPlatformBinaryPath(dir, binaryName, options.platform, options));
+      paths = getCandidatePaths(options, getArchOrder(options.platform, options.hostArch));
 
       // Add warning if configuration seems incomplete
       if (appBuildInfo.isBuilder && !appBuildInfo.config?.directories?.output) {
@@ -272,18 +323,16 @@ export function generateBinaryPaths(
  * Returns detailed information about both path generation and validation
  * @param packageJsonPath path to the nearest package.json
  * @param appBuildInfo build information about the Electron application
- * @param electronVersion version of Electron to use
  * @param p process object (used for testing purposes)
  * @returns detailed result with binary path and diagnostic information
  */
 export async function getBinaryPath(
   packageJsonPath: string,
   appBuildInfo: AppBuildInfo,
-  electronVersion?: string,
   p = process,
 ): Promise<BinaryPathResult> {
   // Phase 1: Generate possible binary paths
-  const pathGeneration = generateBinaryPaths(packageJsonPath, appBuildInfo, electronVersion, p);
+  const pathGeneration = generateBinaryPaths(packageJsonPath, appBuildInfo, p);
 
   // Phase 2: Validate generated paths
   let pathValidation: PathValidationResult;
@@ -301,11 +350,21 @@ export async function getBinaryPath(
 
   // Combine results - TypeScript needs explicit narrowing
   if (pathGeneration.ok && pathValidation.ok) {
+    const binaryPath = pathValidation.value.validPath;
+    const hostWarning = isSupportedPlatform(p.platform)
+      ? unrunnableBuildWarning(binaryPath, toBinaryOptions(packageJsonPath, appBuildInfo, p.platform, p.arch))
+      : undefined;
+    const generation: PathGenerationResult = hostWarning
+      ? {
+          ok: true,
+          value: { ...pathGeneration.value, warnings: [...(pathGeneration.value.warnings ?? []), hostWarning] },
+        }
+      : pathGeneration;
     return {
       ok: true,
       value: {
-        binaryPath: pathValidation.value.validPath,
-        pathGeneration,
+        binaryPath,
+        pathGeneration: generation,
         pathValidation,
       },
     };

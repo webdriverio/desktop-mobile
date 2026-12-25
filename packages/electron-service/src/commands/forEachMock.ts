@@ -1,11 +1,58 @@
-import { type MockLifecycleOp, runBulkMockOp } from '@wdio/native-utils';
+import { forEachInstance, instanceFailuresError, settleOnEach } from '@wdio/native-core';
+import { isMultiremote, type MockLifecycleOp, runBulkMockOp, targetMatcher } from '@wdio/native-utils';
 
-import mockStore from '../mockStore.js';
+import mockStore, { type MockOwner } from '../mockStore.js';
 
-export async function forEachMock(apiName: string | undefined, op: MockLifecycleOp): Promise<void> {
-  // Browser-mode keys add `\x00<instanceId>` after the mock name. Strip it so error messages show only the name.
-  const mocks = mockStore.getMocks().map(([key, mock]) => [key.split('\x00')[0], mock] as const);
-  await runBulkMockOp(mocks, op, {
-    matches: (name) => !apiName || name.startsWith(`electron.${apiName}`),
+export interface ElectronServiceContext {
+  browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
+}
+
+export interface MockOwnerTarget {
+  name?: string;
+  owner: MockOwner;
+  caps?: WebdriverIO.Capabilities;
+}
+
+export async function getMockOwners(browser: MockOwner): Promise<MockOwnerTarget[]> {
+  if (!isMultiremote(browser)) {
+    return [{ owner: browser }];
+  }
+  const targets: MockOwnerTarget[] = [];
+  await forEachInstance(browser, (instance, { name, caps }) => {
+    targets.push({ name, owner: instance, caps });
   });
+  return targets;
+}
+
+export async function runOnMockOwners(
+  commandName: string,
+  targets: MockOwnerTarget[],
+  run: (owner: MockOwner) => Promise<unknown>,
+): Promise<void> {
+  const { failures } = await settleOnEach(targets, ({ owner }) => run(owner));
+  if (failures.length === 0) {
+    return;
+  }
+  // A single session has no instance name to add
+  if (failures.length === 1 && failures[0].name === undefined) {
+    throw failures[0].error;
+  }
+  throw instanceFailuresError(commandName, failures);
+}
+
+export async function runMockOp(owner: MockOwner, op: MockLifecycleOp, target?: string): Promise<void> {
+  await runBulkMockOp(mockStore.getMocks(owner), op, { matches: targetMatcher(target, 'electron') });
+}
+
+export async function forEachMock(
+  commandName: string,
+  context: ElectronServiceContext | undefined,
+  op: MockLifecycleOp,
+  target?: string,
+): Promise<void> {
+  const browser = context?.browser ?? globalThis.browser;
+  if (!browser) {
+    throw new Error(`${commandName} requires a valid browser context`);
+  }
+  await runOnMockOwners(commandName, await getMockOwners(browser), (owner) => runMockOp(owner, op, target));
 }

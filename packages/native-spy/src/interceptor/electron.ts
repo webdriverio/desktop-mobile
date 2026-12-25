@@ -1,9 +1,17 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
-import { errorReconstructExpr, mockLookupExpr, WDIO_MOCK_SETUP_SCRIPT } from './injection.js';
+import {
+  buildBatchCallDataReadScript,
+  buildCallDataReadScript,
+  errorReconstructExpr,
+  mockLookupExpr,
+  scriptStringLiteral,
+  WDIO_MOCK_SETUP_SCRIPT,
+} from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { safeJson } from './serialize.js';
+import type { BatchCallDataTarget } from './syncProtocol.js';
 
 export class ElectronAdapter implements FrameworkAdapter {
   readonly framework = 'electron' as const;
@@ -13,31 +21,19 @@ export class ElectronAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Make sure browser mode is initialized in your test config.'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`electron.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`electron.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
 }`;
   }
 
   buildCallDataReadScript(mockName: string): string {
-    const lookup = mockLookupExpr(mockName);
-    return `(_electron) => {
-  const mockObj = ${lookup};
-  if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
-  const m = mockObj.mock;
-  const errorReplacer = function(_k, v) {
-    if (v instanceof Error) {
-      return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-    }
-    return v;
-  };
-  return {
-    calls: JSON.parse(JSON.stringify(m.calls || [], errorReplacer)),
-    results: JSON.parse(JSON.stringify(m.results || [], errorReplacer)),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
-}`;
+    return buildCallDataReadScript('_electron', mockName);
+  }
+
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return buildBatchCallDataReadScript('_electron', mocks);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {
@@ -70,8 +66,8 @@ export class ElectronAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_electron) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -87,7 +83,7 @@ export class ElectronAdapter implements FrameworkAdapter {
   const callback = (${callbackFnSource});
   const mockObj = ${lookup};
   if (typeof mockObj?.withImplementation !== 'function') {
-    throw new Error(${JSON.stringify(`${mockName} is not mocked in this window`)});
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
   }
   let result;
   await mockObj.withImplementation(impl, async () => { result = await callback(); });

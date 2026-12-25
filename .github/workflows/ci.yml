@@ -137,6 +137,7 @@ jobs:
         packages/tauri-plugin
         packages/tauri-plugin-webdriver
       test-crates: |
+        packages/tauri-plugin
         packages/tauri-plugin-webdriver
       generated-permissions-crates: |
         packages/tauri-plugin
@@ -422,6 +423,11 @@ jobs:
           - os: ubuntu-latest
             display-name: Linux
             module-type: esm
+          # CJS, because a Linux ESM row also reruns the tests on Weston.
+          - os: ubuntu-latest
+            display-name: Linux, Node 22
+            module-type: cjs
+            node-version: "22"
           - os: windows-latest
             display-name: Windows
             module-type: cjs
@@ -439,11 +445,19 @@ jobs:
             module-type: cjs
           - os: macos-15-intel
             display-name: macOS-Intel
+            module-type: esm
+          # ARM64 runs one module type: how the service loads doesn't depend on the CPU.
+          - os: ubuntu-24.04-arm
+            display-name: Linux-ARM64
+            module-type: esm
+          - os: windows-11-arm
+            display-name: Windows-ARM64
             module-type: esm
     uses: ./.github/workflows/_ci-package.reusable.yml
     secrets: inherit
     with:
       os: ${{ matrix.os }}
+      node-version: ${{ matrix.node-version || '24' }}
       service: "electron"
       module-type: ${{ matrix.module-type }}
       build_id: ${{ needs.build.outputs.build_id }}
@@ -1142,7 +1156,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: 👷 Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: 🛠️ Setup Development Environment
         uses: ./.github/workflows/actions/setup-workspace

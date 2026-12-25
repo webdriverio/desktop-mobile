@@ -9,8 +9,6 @@
     "ignoreUnknown": false,
     "includes": [
       "**",
-      // ignore the invalid syntax fixture
-      "!fixtures/config-formats/invalid-syntax.ts",
       // ignore coverage files
       "!**/coverage",
       // ignore electron build files
@@ -66,6 +64,7 @@
     "rules": {
       "preset": "recommended",
       "style": {
+        "noNestedTernary": "error",
         "useBlockStatements": "error"
       }
     }

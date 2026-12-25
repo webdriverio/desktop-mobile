@@ -105,7 +105,7 @@ switch (envContext.testType) {
     break;
   case 'window':
     // Window tests - only window-specific functionality
-    specs = ['./test/tauri/window.spec.ts'];
+    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
     break;
   case 'deeplink':
     // Deeplink tests require single-instance mode and sequential execution
@@ -119,19 +119,13 @@ switch (envContext.testType) {
     // - window tests (require splash)
     // - deeplink tests (require single-instance)
     // - embedded-only tests (*.embedded.spec.ts, not applicable to tauri-driver)
-    exclude = [
-      './test/tauri/window.spec.ts',
-      './test/tauri/deeplink.spec.ts',
-      './test/tauri/logging.embedded.spec.ts',
-      './test/tauri/special-keys.embedded.spec.ts',
-    ];
+    exclude = ['./test/tauri/window*.spec.ts', './test/tauri/deeplink.spec.ts', './test/tauri/*.embedded.spec.ts'];
     break;
 }
 
 // Configure capabilities
 type TauriCapability = {
   browserName?: 'tauri';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'tauri:options': {
     application: string;
     args?: string[];
@@ -140,6 +134,7 @@ type TauriCapability = {
     appBinaryPath: string;
     appArgs: string[];
     env?: Record<string, string>;
+    restoreMocks?: boolean;
     captureBackendLogs?: boolean;
     captureFrontendLogs?: boolean;
     backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
@@ -169,20 +164,21 @@ if (envContext.isMultiremote) {
     baseEnv.ENABLE_SPLASH_WINDOW = 'true';
   }
 
-  // The service automatically handles data directory isolation for multiremote instances
+  // The service automatically handles data directory isolation for multiremote instances.
+  // A takes its args from appArgs and B from tauri:options.args.
   capabilities = {
     browserA: {
       capabilities: {
         browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
         'tauri:options': {
           application: appBinaryPath,
-          args: ['--browser=A'],
         },
         'wdio:tauriServiceOptions': {
           appBinaryPath: appBinaryPath,
           appArgs: ['--browser=A'],
           env: baseEnv,
+          // Only A sets restoreMocks, so a test can check the option applies per instance.
+          restoreMocks: true,
           // Enable log capture for logging tests
           captureBackendLogs: true,
           captureFrontendLogs: true,
@@ -196,14 +192,14 @@ if (envContext.isMultiremote) {
     browserB: {
       capabilities: {
         browserName: 'tauri',
-        'wdio:enforceWebDriverClassic': true,
         'tauri:options': {
           application: appBinaryPath,
           args: ['--browser=B'],
         },
         'wdio:tauriServiceOptions': {
           appBinaryPath: appBinaryPath,
-          appArgs: ['--browser=B'],
+          // Never reaches the app: tauri:options.args replaces appArgs.
+          appArgs: ['--browser=decoy'],
           env: baseEnv,
           // Enable log capture for logging tests
           captureBackendLogs: true,
@@ -228,10 +224,8 @@ if (envContext.isMultiremote) {
   capabilities = [
     {
       browserName: 'tauri',
-      'wdio:enforceWebDriverClassic': true,
       'tauri:options': {
         application: appBinaryPath,
-        args: ['foo', 'bar=baz'],
       },
       'wdio:tauriServiceOptions': {
         appBinaryPath: appBinaryPath,

@@ -1,5 +1,4 @@
-import { $ } from '@wdio/globals';
-import { browser } from '@wdio/tauri-service';
+import { $, browser } from '@wdio/globals';
 
 describe('Browser-mode smoke (Tauri package install)', () => {
   it('should mock a Tauri command and surface the mocked response in the page', async () => {

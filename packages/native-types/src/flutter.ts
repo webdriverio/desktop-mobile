@@ -19,11 +19,10 @@ import type {
  *
  * Same converged Vitest-like shape as the other services. The *inner* mechanism
  * differs (the app opts in via the `wdio_flutter` Dart contract — `ext.wdio.*`
- * service extensions over the Dart VM Service); the surface is identical.
+ * service extensions over the Dart VM Service). The surface is the same, without the methods
+ * whose result can't be sent to the app as JSON.
  */
 export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
-  mockImplementation(fn: AbstractFn): Promise<FlutterMock>;
-  mockImplementationOnce(fn: AbstractFn): Promise<FlutterMock>;
   mockReturnValue(obj: unknown): Promise<FlutterMock>;
   mockReturnValueOnce(obj: unknown): Promise<FlutterMock>;
   mockResolvedValue(obj: unknown): Promise<FlutterMock>;
@@ -33,7 +32,6 @@ export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
   mockClear(): Promise<FlutterMock>;
   mockReset(): Promise<FlutterMock>;
   mockRestore(): Promise<FlutterMock>;
-  mockReturnThis(): Promise<FlutterMock>;
   mockName(name: string): FlutterMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
@@ -104,14 +102,26 @@ export interface FlutterServiceAPI {
   /** @returns True (narrowing to {@link FlutterMockInstance}) if the value is a Flutter mock. */
   isMockFunction(fn: unknown): fn is FlutterMockInstance;
 
-  /** Clear all Flutter mocks (optionally filtered by a target-path prefix). */
-  clearAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Clear the Flutter mocks.
+   *
+   * @param target clear only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  clearAllMocks: (target?: string) => Promise<void>;
 
-  /** Reset all Flutter mocks (optionally filtered by a target-path prefix). */
-  resetAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Reset the Flutter mocks.
+   *
+   * @param target reset only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  resetAllMocks: (target?: string) => Promise<void>;
 
-  /** Restore all Flutter mocks to their original implementations. */
-  restoreAllMocks: (targetPrefix?: string) => Promise<void>;
+  /**
+   * Restore the Flutter mocks.
+   *
+   * @param target restore only this name, such as `'Analytics'`, `'Analytics.track'` or `'Analytics.track*'`
+   */
+  restoreAllMocks: (target?: string) => Promise<void>;
 
   /** Trigger a deeplink into the app (Appium `mobile: deepLink`). */
   triggerDeeplink: (url: string) => Promise<void>;

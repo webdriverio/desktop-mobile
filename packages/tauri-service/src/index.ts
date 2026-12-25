@@ -1,5 +1,4 @@
 // Import types package to ensure module augmentation is loaded
-import { browser as wdioBrowser } from '@wdio/globals';
 import '@wdio/native-types';
 
 export { default as launcher } from './launcher.js';
@@ -9,7 +8,6 @@ export {
   createTauriCapabilities,
   init as startWdioSession,
 } from './session.js';
-export const browser: WebdriverIO.Browser = wdioBrowser;
 export type {
   TauriCapabilities,
   TauriServiceGlobalOptions,

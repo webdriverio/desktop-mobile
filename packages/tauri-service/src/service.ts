@@ -1,18 +1,34 @@
-import { forEachInstance, requireInstance } from '@wdio/native-core';
+import {
+  forEachInstance,
+  instanceFailuresError,
+  requireInstance,
+  runOnEachInstance,
+  settleOnEach,
+} from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
-import type { TauriAPIs, TauriEventTarget, TauriMock, TauriServiceAPI } from '@wdio/native-types';
+import type { TauriAPIs, TauriEventTarget, TauriServiceAPI } from '@wdio/native-types';
 import {
   createLogger,
   errorMessage,
-  hasSemicolonOutsideQuotes,
   installMockSyncOverride,
   isMultiremote,
   waitUntilWindowAvailable,
+  wrapStringScriptBody,
 } from '@wdio/native-utils';
-import { execute } from './commands/execute.js';
-import { clearAllMocks, isMockFunction, mock, resetAllMocks, restoreAllMocks } from './commands/mock.js';
+import { execute, executeWithElementRefs } from './commands/execute.js';
+import {
+  clearAllMocks,
+  getMockTargets,
+  isMockFunction,
+  mock,
+  resetAllMocks,
+  restoreAllMocks,
+  runOnMockTargets,
+} from './commands/mock.js';
 import { triggerDeeplink } from './commands/triggerDeeplink.js';
+import { toElementReferences } from './elementReferences.js';
 import mockStore from './mockStore.js';
+import { getMocksInScope, getMockUpdateScheduler } from './mockUpdateScheduler.js';
 import { CONSOLE_WRAPPER_SCRIPT } from './scripts/console-wrapper.js';
 import { mergeServiceOptions } from './serviceConfig.js';
 
@@ -20,14 +36,14 @@ import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, Taur
 import {
   clearWindowState,
   ensureActiveWindowFocus,
-  getDefaultWindowLabel,
+  followSwitchToWindow,
   isInternalWindowSwitch,
   listWindowLabels,
-  setCurrentWindowLabel,
-  setSessionProvider,
+  startSessionInLabelWindow,
   suppressActiveWindowFocus,
   switchWindowByLabel,
 } from './window.js';
+import { getDefaultWindowLabel, setCurrentWindowLabel, setSessionProvider } from './windowState.js';
 
 const log = createLogger('tauri-service', 'service');
 
@@ -39,18 +55,21 @@ const browserInterceptor = createIpcInterceptor('tauri');
  */
 type ElementCommands = 'click' | 'doubleClick' | 'setValue' | 'clearValue';
 
+const MOCK_OPTION_COMMANDS = [
+  ['clearMocks', 'clearAllMocks'],
+  ['resetMocks', 'resetAllMocks'],
+  ['restoreMocks', 'restoreAllMocks'],
+] as const;
+
 export default class TauriWorkerService {
   private browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
-  private clearMocks: boolean;
-  private clearMocksPrefix?: string;
-  private resetMocks: boolean;
-  private resetMocksPrefix?: string;
-  private restoreMocks: boolean;
-  private restoreMocksPrefix?: string;
+  private capabilities: TauriCapabilities;
+  private mockLifecycle: TauriServiceOptions;
   private driverProvider: DriverProvider;
   private windowLabel: string;
   private mode?: string;
   private devServerUrl?: string;
+  private instancesShareApp = false;
 
   constructor(options: TauriServiceOptions & TauriServiceGlobalOptions, capabilities: TauriCapabilities) {
     // Options may be supplied service-level (services: [['tauri', {...}]]) or capability-level
@@ -63,12 +82,8 @@ export default class TauriWorkerService {
         'wdio:tauriServiceOptions'
       ];
     const merged = mergeServiceOptions(options, capabilityOptions);
-    this.clearMocks = merged.clearMocks ?? false;
-    this.clearMocksPrefix = merged.clearMocksPrefix;
-    this.resetMocks = merged.resetMocks ?? false;
-    this.resetMocksPrefix = merged.resetMocksPrefix;
-    this.restoreMocks = merged.restoreMocks ?? false;
-    this.restoreMocksPrefix = merged.restoreMocksPrefix;
+    this.capabilities = capabilities;
+    this.mockLifecycle = merged;
     // A multiremote worker sees options only inside each instance's capabilities; like the launcher, use the first.
     const firstInstance = Object.values(capabilities ?? {})[0] as { capabilities?: TauriCapabilities } | undefined;
     const launcherOptions = capabilityOptions
@@ -77,7 +92,8 @@ export default class TauriWorkerService {
     this.driverProvider = launcherOptions.driverProvider ?? 'embedded';
     this.windowLabel = merged.windowLabel || getDefaultWindowLabel();
     this.mode = launcherOptions.mode;
-    this.devServerUrl = launcherOptions.devServerUrl;
+    // A fallback for an instance whose own capabilities carry no devServerUrl.
+    this.devServerUrl = merged.devServerUrl;
     log.debug('TauriWorkerService initialized');
   }
 
@@ -85,7 +101,7 @@ export default class TauriWorkerService {
    * Initialize the service
    */
   async before(
-    _capabilities: TauriCapabilities,
+    capabilities: TauriCapabilities,
     _specs: string[],
     browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
   ): Promise<void> {
@@ -100,7 +116,7 @@ export default class TauriWorkerService {
     try {
       if (this.mode === 'browser') {
         stage = 'initBrowserMode';
-        await this.initBrowserMode(browser as WebdriverIO.Browser);
+        await this.initBrowserMode(browser as WebdriverIO.Browser, capabilities);
         log.info('before() complete (browser mode)');
         return;
       }
@@ -115,40 +131,58 @@ export default class TauriWorkerService {
         log.info('Initializing standard browser');
       }
 
-      await forEachInstance(browser, async (instance, { name }) => {
-        stage = `init:${name ?? 'single'}`;
-        if (name !== undefined) {
-          log.info(`Initializing instance: ${name}`);
-        }
-        this.addTauriApi(instance);
-        this.patchBrowserExecute(instance);
-        setCurrentWindowLabel(instance, this.windowLabel);
-        setSessionProvider(instance, this.driverProvider);
-        stage = `waitUntilWindowAvailable:${name ?? 'single'}`;
-        await waitUntilWindowAvailable(instance);
-        log.info(name === undefined ? 'Standard browser window available' : `Instance ${name} window available`);
-
-        // A single session waits for the plugin once, below.
-        // Skip for CrabNebula - browser.execute() not supported
-        if (name !== undefined && this.driverProvider !== 'crabnebula') {
-          stage = `waitForPluginInit:${name}`;
-          log.info(`Waiting for Tauri plugin initialization on ${name}...`);
-          try {
-            await instance.execute(async function checkMultiremotePluginInit() {
-              // @ts-expect-error - window exists in browser context
-              if (typeof window.wdioTauri !== 'undefined' && typeof window.wdioTauri.waitForInit === 'function') {
-                // @ts-expect-error - window exists in browser context
-                await window.wdioTauri.waitForInit();
-                return true;
-              }
-              return false;
-            });
-            log.info(`Tauri plugin initialization complete for ${name}`);
-          } catch (error) {
-            log.warn(`Failed to wait for plugin initialization on ${name}:`, error);
+      const instanceApps: string[] = [];
+      await forEachInstance(
+        browser,
+        async (instance, { name, caps }) => {
+          stage = `init:${name ?? 'single'}`;
+          if (name !== undefined) {
+            log.info(`Initializing instance: ${name}`);
           }
-        }
-      });
+          this.addTauriApi(instance);
+          this.patchBrowserExecute(instance);
+          followSwitchToWindow(instance);
+          const instanceOptions = (caps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions'];
+          const app = (caps as TauriCapabilities | undefined)?.['tauri:options']?.application;
+          if (name !== undefined && app) {
+            instanceApps.push(app);
+          }
+          setCurrentWindowLabel(instance, instanceOptions?.windowLabel || this.windowLabel);
+          setSessionProvider(instance, this.driverProvider);
+          stage = `waitUntilWindowAvailable:${name ?? 'single'}`;
+          await waitUntilWindowAvailable(instance);
+          log.info(name === undefined ? 'Standard browser window available' : `Instance ${name} window available`);
+          stage = `startSessionInLabelWindow:${name ?? 'single'}`;
+          try {
+            await startSessionInLabelWindow(instance);
+          } catch (error) {
+            log.warn("Failed to move the session to its label's window:", error);
+          }
+
+          // A single session waits for the plugin once, below.
+          // Skip for CrabNebula - browser.execute() not supported
+          if (name !== undefined && this.driverProvider !== 'crabnebula') {
+            stage = `waitForPluginInit:${name}`;
+            log.info(`Waiting for Tauri plugin initialization on ${name}...`);
+            try {
+              await instance.execute(async function checkMultiremotePluginInit() {
+                // @ts-expect-error - window exists in browser context
+                if (typeof window.wdioTauri !== 'undefined' && typeof window.wdioTauri.waitForInit === 'function') {
+                  // @ts-expect-error - window exists in browser context
+                  await window.wdioTauri.waitForInit();
+                  return true;
+                }
+                return false;
+              });
+              log.info(`Tauri plugin initialization complete for ${name}`);
+            } catch (error) {
+              log.warn(`Failed to wait for plugin initialization on ${name}:`, error);
+            }
+          }
+        },
+        capabilities,
+      );
+      this.instancesShareApp = new Set(instanceApps).size < instanceApps.length;
 
       // Wait for the plugin to fully initialize (specifically attachConsole())
       // This ensures frontend console logs will be captured
@@ -210,23 +244,22 @@ export default class TauriWorkerService {
   }
 
   async beforeTest(_test: unknown, _context: unknown): Promise<void> {
+    if (!this.browser) {
+      return;
+    }
+    const targets = getMockTargets(this.browser, this.capabilities);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    const attempt = async (op: () => Promise<void>) => {
+    for (const [option, commandName] of MOCK_OPTION_COMMANDS) {
+      const enabled = targets.filter((target) => this.mockOptions(target.caps)[option]);
+      if (enabled.length === 0) {
+        continue;
+      }
       try {
-        await op();
+        await runOnMockTargets(commandName, enabled);
       } catch (error) {
         failures.push(error);
       }
-    };
-    if (this.clearMocks) {
-      await attempt(() => clearAllMocks.call({ browser: this.browser }, this.clearMocksPrefix));
-    }
-    if (this.resetMocks) {
-      await attempt(() => resetAllMocks.call({ browser: this.browser }, this.resetMocksPrefix));
-    }
-    if (this.restoreMocks) {
-      await attempt(() => restoreAllMocks.call({ browser: this.browser }, this.restoreMocksPrefix));
     }
     if (failures.length > 0) {
       throw failures.length === 1
@@ -235,8 +268,17 @@ export default class TauriWorkerService {
     }
   }
 
+  // A multiremote worker's capabilities are the whole record, so each instance's options come from its own caps
+  private mockOptions(instanceCaps?: WebdriverIO.Capabilities): TauriServiceOptions {
+    return mergeServiceOptions(
+      this.mockLifecycle,
+      (instanceCaps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions'],
+    );
+  }
+
   async beforeCommand(commandName: string, _args: unknown[]): Promise<void> {
-    if (!this.browser || isMultiremote(this.browser)) {
+    // Browser mode has no Tauri backend to ask for window states
+    if (!this.browser || isMultiremote(this.browser) || this.mode === 'browser') {
       return;
     }
 
@@ -320,36 +362,47 @@ export default class TauriWorkerService {
    * mode forces browserName: 'chrome', for which WDIO enables BiDi by default, so the
    * preload path is the norm.
    */
-  private async initBrowserMode(browser: WebdriverIO.Browser): Promise<void> {
+  private async initBrowserMode(browser: WebdriverIO.Browser, capabilities: unknown): Promise<void> {
     log.debug('Initializing browser-only mode');
-    if (!this.devServerUrl) {
-      throw new Error('devServerUrl is required for browser mode but was not set');
-    }
+    const targets: Array<{ instance: WebdriverIO.Browser; devServerUrl: string }> = [];
+    await forEachInstance(
+      browser,
+      (instance, { name, caps }) => {
+        const devServerUrl =
+          (caps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions']?.devServerUrl ?? this.devServerUrl;
+        if (!devServerUrl) {
+          throw new Error(
+            `devServerUrl is required for browser mode but was not set${name === undefined ? '' : ` for multiremote instance "${name}"`}`,
+          );
+        }
+        targets.push({ instance, devServerUrl });
+      },
+      capabilities,
+    );
     const injectionScript = browserInterceptor.buildBrowserIpcInjectionScript();
 
-    // Register the preload before the first navigation. browser.url() on a multiremote
-    // fans out to every instance, so each instance's own BiDi session must be primed first.
-    // preloadActive is true only when the interceptor is already installed pre-navigation on
-    // every relevant session, which decides whether the post-load execute() below is the
-    // primary injection path or merely belt-and-suspenders.
-    const registered: boolean[] = [];
-    await forEachInstance(browser, async (instance) => {
-      registered.push(await this.registerBidiPreload(instance, injectionScript));
-    });
-    const preloadActive = registered.length > 0 && registered.every(Boolean);
+    // Register every instance's preload before any navigation. Where an instance's preload is
+    // installed, its post-load execute() below is merely belt-and-suspenders; elsewhere it is the
+    // primary injection path.
+    const preloaded: boolean[] = [];
+    for (const { instance } of targets) {
+      preloaded.push(await this.registerBidiPreload(instance, injectionScript));
+    }
 
-    await browser.url(this.devServerUrl);
-    try {
-      await browser.execute(injectionScript);
-    } catch (error) {
-      // When the preload already injected before page scripts, this post-load re-inject is
-      // redundant — don't fail init for a transient hiccup. When no preload is active (classic
-      // session, or preload registration failed) this is the only injection path, so a failure
-      // is fatal, exactly as before.
-      if (!preloadActive) {
-        throw error;
+    for (const [index, { instance, devServerUrl }] of targets.entries()) {
+      await instance.url(devServerUrl);
+      try {
+        await instance.execute(injectionScript);
+      } catch (error) {
+        // When the preload already injected before page scripts, this post-load re-inject is
+        // redundant — don't fail init for a transient hiccup. When no preload is active (classic
+        // session, or preload registration failed) this is the only injection path, so a failure
+        // is fatal.
+        if (!preloaded[index]) {
+          throw error;
+        }
+        log.warn('Post-load IPC re-inject failed; preload already covered injection on this session:', error);
       }
-      log.warn('Post-load IPC re-inject failed; preload already covered injection on this session:', error);
     }
     (browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
     if (isMultiremote(browser)) {
@@ -458,13 +511,21 @@ export default class TauriWorkerService {
             'browser.tauri.execute() is not supported in browser mode. Use browser.execute() for frontend code or browser.tauri.mock() to intercept Tauri commands.',
           );
         }
-        const result = await execute<ReturnValue, InnerArguments>(browser, script, ...args);
+        if (isMultiremote(browser)) {
+          const results = await runAndSyncOnEachInstance(
+            browser as unknown as WebdriverIO.MultiRemoteBrowser,
+            'execute',
+            (instance) => executeWithElementRefs<ReturnValue, InnerArguments>(instance, script, ...args),
+          );
+          return results as Awaited<ReturnValue>;
+        }
+        const result = await executeWithElementRefs<ReturnValue, InnerArguments>(browser, script, ...args);
         await getMockUpdateScheduler(browser).schedule();
         return result;
       },
 
-      clearAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return clearAllMocks.call({ browser }, commandPrefix);
+      clearAllMocks: async (target?: string): Promise<void> => {
+        return clearAllMocks.call({ browser }, target);
       },
 
       isMockFunction: ((commandOrFn: unknown) => {
@@ -478,19 +539,22 @@ export default class TauriWorkerService {
         return mock.call({ browser }, command);
       },
 
-      resetAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return resetAllMocks.call({ browser }, commandPrefix);
+      resetAllMocks: async (target?: string): Promise<void> => {
+        return resetAllMocks.call({ browser }, target);
       },
 
-      restoreAllMocks: async (commandPrefix?: string): Promise<void> => {
-        return restoreAllMocks.call({ browser }, commandPrefix);
+      restoreAllMocks: async (target?: string): Promise<void> => {
+        return restoreAllMocks.call({ browser }, target);
       },
 
       triggerDeeplink: async (url: string): Promise<void> => {
         if (browserMode) {
           throw new Error('browser.tauri.triggerDeeplink() is not supported in browser mode.');
         }
-        return triggerDeeplink.call({ browser, provider: this.driverProvider }, url);
+        return triggerDeeplink.call(
+          { browser, provider: this.driverProvider, instancesShareApp: this.instancesShareApp },
+          url,
+        );
       },
 
       switchWindow: async (label: string): Promise<void> => {
@@ -508,6 +572,10 @@ export default class TauriWorkerService {
             'browser.tauri.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
           );
         }
+        if (isMultiremote(browser)) {
+          const root = browser as unknown as WebdriverIO.MultiRemoteBrowser;
+          return (await runOnEachInstance(root, 'listWindows', listWindowLabels)) as unknown as string[];
+        }
         return listWindowLabels(browser);
       },
 
@@ -521,37 +589,11 @@ export default class TauriWorkerService {
           await getMockUpdateScheduler(browser).schedule();
           return;
         }
-        const mrBrowser = browser as unknown as WebdriverIO.MultiRemoteBrowser;
-        const instanceNames = mrBrowser.instances;
-        const results = await Promise.allSettled(
-          instanceNames.map(async (name) =>
-            emitTauriEvent(requireInstance(mrBrowser, name), browserMode, eventName, payload, target),
-          ),
+        await runAndSyncOnEachInstance(
+          browser as unknown as WebdriverIO.MultiRemoteBrowser,
+          `emitEvent('${eventName}')`,
+          (instance) => emitTauriEvent(instance, browserMode, eventName, payload, target),
         );
-        const failures = results.flatMap((result, i) =>
-          result.status === 'rejected' ? [{ instance: instanceNames[i], error: result.reason as unknown }] : [],
-        );
-        if (failures.length === 0) {
-          await getMockUpdateScheduler(browser).schedule();
-          return;
-        }
-        // Sync if some instances emitted, so their calls are recorded, but throw the emit failures: a
-        // broken session fails the sync too
-        if (failures.length < instanceNames.length) {
-          await getMockUpdateScheduler(browser)
-            .schedule()
-            .catch((error: unknown) => log.warn('Mock sync failed after a failed emitEvent:', error));
-        }
-        // Reporters print only the message, not `cause` or `errors`, so the message names each failure
-        const message = `emitEvent('${eventName}') failed on ${failures
-          .map(({ instance, error }) => `${instance}: ${errorMessage(error)}`)
-          .join('; ')}`;
-        throw failures.length === 1
-          ? new Error(message, { cause: failures[0].error })
-          : new AggregateError(
-              failures.map(({ error }) => error),
-              message,
-            );
       },
     };
   }
@@ -602,10 +644,8 @@ export default class TauriWorkerService {
       const scriptString = typeof script === 'function' ? script.toString() : script;
 
       if (isEmbedded) {
-        // Tauri embedded WebDriver's execute/sync is W3C-compliant (wraps the script as a
-        // function body) and awaits the result internally, so async functions work over the
-        // sync endpoint. Pass the script through untouched — WebdriverIO will handle function
-        // serialization via its standard polyfill wrapper.
+        // The embedded driver awaits a returned promise on both script endpoints, so
+        // WebdriverIO's own execute works whichever endpoint it sends the script to.
         return (originalExecute as unknown as (s: typeof script, ...a: typeof args) => Promise<ReturnValue>)(
           script,
           ...args,
@@ -619,7 +659,7 @@ export default class TauriWorkerService {
         // Wrap in Promise.resolve to handle both sync and async function return values
         const wrappedScript = `
             ${CONSOLE_WRAPPER_SCRIPT}
-            Promise.resolve((${scriptString}).apply(null, Array.from(arguments).slice(0, arguments.length - 1))).then(
+            Promise.resolve((${scriptString}\n).apply(null, Array.from(arguments).slice(0, arguments.length - 1))).then(
                 (r) => arguments[arguments.length-1](r),
                 (e) => arguments[arguments.length-1]({ __wdio_error__: e instanceof Error ? e.message : String(e) })
             );
@@ -632,15 +672,10 @@ export default class TauriWorkerService {
       } else {
         // For strings: use executeAsyncScript with an explicit done callback
         // WebKit (macOS/iOS Tauri) doesn't auto-await returned Promises - must call callback explicitly
-        const trimmed = scriptString.trim();
-        const hasStatementKeyword = /^(const|let|var|if|for|while|switch|throw|try|do|return)(?=[^\w$]|$)/.test(
-          trimmed,
-        );
-        const wrappedBody =
-          hasStatementKeyword || hasSemicolonOutsideQuotes(trimmed) ? scriptString : `return ${scriptString};`;
+        const wrappedBody = wrapStringScriptBody(scriptString);
         const wrappedScript = `
             ${CONSOLE_WRAPPER_SCRIPT}
-            (async function() { ${wrappedBody} }).apply(null, Array.from(arguments).slice(0, arguments.length - 1)).then(
+            (async function() { ${wrappedBody}}).apply(null, Array.from(arguments).slice(0, arguments.length - 1)).then(
                 (r) => arguments[arguments.length-1](r),
                 (e) => arguments[arguments.length-1]({ __wdio_error__: e instanceof Error ? e.message : String(e) })
             );
@@ -661,139 +696,6 @@ export default class TauriWorkerService {
 
     patchedBrowser[EXECUTE_PATCHED] = true;
     log.debug('browser.execute() patched with console forwarding');
-  }
-}
-
-// W3C WebDriver's web element identifier: https://www.w3.org/TR/webdriver2/#elements
-const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
-
-/** Sends WebdriverIO elements as W3C element references, as `browser.execute` does for its arguments. */
-function toElementReferences(args: unknown[]): Parameters<WebdriverIO.Browser['executeAsyncScript']>[1] {
-  return args.map((arg) => {
-    if (typeof arg !== 'object' || arg === null || !('selector' in arg) || !('elementId' in arg)) {
-      return arg;
-    }
-    if (!arg.elementId) {
-      throw new Error(
-        `The element with selector "${String(arg.selector)}" you are trying to pass into the execute method wasn't found`,
-      );
-    }
-    return { [ELEMENT_KEY]: arg.elementId };
-  }) as Parameters<WebdriverIO.Browser['executeAsyncScript']>[1];
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-// One scheduler per browser session — keyed weakly so GC can claim finished sessions.
-const mockUpdateSchedulers = new WeakMap<WebdriverIO.Browser, MockUpdateScheduler>();
-
-/**
- * Coalesces mock-update round-trips so N concurrent DOM interactions don't each fire
- * one browser.execute() per registered mock. At most two batches run at any moment
- * (current + one queued); callers arriving while a batch runs share the queued slot,
- * so N interactions produce <= 2 batches instead of N. Each batch syncs inner (browser)
- * mock state to outer (test) mocks. On Windows, updates within a batch run sequentially
- * to avoid saturating WebView2 with concurrent ExecuteScript calls. Each update is
- * retried once (after 50 ms) before failing hard — silent swallow of mock-update errors
- * leads to empty mock.calls assertions, which is harder to diagnose than an AggregateError.
- */
-class MockUpdateScheduler {
-  #browser: WebdriverIO.Browser;
-  #running: Promise<void> | null = null;
-  #queued: Promise<void> | null = null;
-
-  constructor(browser: WebdriverIO.Browser) {
-    this.#browser = browser;
-  }
-
-  schedule(): Promise<void> {
-    if (!this.#running) {
-      const p = this.#wrapRun(this.#runOnce());
-      this.#running = p;
-      return p;
-    }
-    if (!this.#queued) {
-      this.#queued = this.#running.catch(() => undefined).then(() => this.#runOnce());
-    }
-    return this.#queued;
-  }
-
-  // Atomically promotes the queued batch into the running slot once the current
-  // batch settles (resolved or rejected), preventing a third concurrent batch
-  // from racing between the two.
-  #wrapRun(run: Promise<void>): Promise<void> {
-    let wrapped!: Promise<void>;
-    wrapped = run.finally(() => {
-      if (this.#running !== wrapped) {
-        return;
-      }
-      if (this.#queued) {
-        const promoted = this.#queued;
-        this.#queued = null;
-        // The queued batch's callers hold `promoted` and observe its rejection there.
-        // This wrapper is held only by #running and is never awaited externally, so
-        // swallow its rejection — otherwise a failing queued batch surfaces as an
-        // unhandled rejection (a worker crash under Node's default throw policy).
-        const nextRunning = this.#wrapRun(promoted);
-        nextRunning.catch(() => undefined);
-        this.#running = nextRunning;
-      } else {
-        this.#running = null;
-      }
-    });
-    return wrapped;
-  }
-
-  async #runOnce(): Promise<void> {
-    const mocks = getMocksInScope(this.#browser);
-    if (mocks.length === 0) {
-      return;
-    }
-
-    const tryUpdate = async (
-      mockId: string,
-      mockInstance: ReturnType<typeof mockStore.getMocks>[0][1],
-    ): Promise<void> => {
-      try {
-        await mockInstance.update();
-      } catch (firstError) {
-        log.debug(`Mock update failed for ${mockId}, retrying in 50ms:`, firstError);
-        await sleep(50);
-        await mockInstance.update();
-      }
-    };
-
-    if (process.platform === 'win32') {
-      const errors: Array<{ mockId: string; error: unknown }> = [];
-      for (const [mockId, mockInstance] of mocks) {
-        try {
-          await tryUpdate(mockId, mockInstance);
-        } catch (error) {
-          errors.push({ mockId, error });
-        }
-      }
-      if (errors.length > 0) {
-        throw new AggregateError(
-          errors.map((e) => e.error),
-          `Mock updates failed for: ${errors.map((e) => e.mockId).join(', ')}`,
-        );
-      }
-    } else {
-      const results = await Promise.allSettled(mocks.map(([mockId, mockInstance]) => tryUpdate(mockId, mockInstance)));
-      const failures = results
-        .map((result, i) => ({ result, mockId: mocks[i][0] }))
-        .filter(
-          (entry): entry is { result: PromiseRejectedResult; mockId: string } => entry.result.status === 'rejected',
-        );
-      if (failures.length > 0) {
-        throw new AggregateError(
-          failures.map((f) => f.result.reason),
-          `Mock updates failed for: ${failures.map((f) => f.mockId).join(', ')}`,
-        );
-      }
-    }
   }
 }
 
@@ -836,31 +738,46 @@ async function emitTauriEvent(
             payload,
           },
         ];
-  // Mocks only wrap tauri.core.invoke, so calling __TAURI_INTERNALS__.invoke keeps a mock of these
-  // commands from swallowing the test's own emit
+  // Calling __TAURI_INTERNALS__.invoke, not tauri.core.invoke, with the plugin's SKIP_MOCKS_HEADER keeps
+  // a mock of these commands from swallowing the test's own emit
   await execute(
     browser,
-    (_tauri: TauriAPIs, cmd: string, cmdArgs: Record<string, unknown>) =>
+    (_tauri: TauriAPIs, cmd: string, cmdArgs: Record<string, unknown>, headers: Record<string, string>) =>
       (
         globalThis as unknown as {
-          __TAURI_INTERNALS__: { invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown> };
+          __TAURI_INTERNALS__: {
+            invoke: (
+              cmd: string,
+              args: Record<string, unknown>,
+              options: { headers: Record<string, string> },
+            ) => Promise<unknown>;
+          };
         }
-      ).__TAURI_INTERNALS__.invoke(cmd, cmdArgs),
+      ).__TAURI_INTERNALS__.invoke(cmd, cmdArgs, { headers }),
     command,
     args,
+    { 'Wdio-Skip-Mocks': '1' },
   );
 }
 
-// A multiremote root's commands fan out to every instance, so it sees every instance's mocks
-function getMocksInScope(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser): [string, TauriMock][] {
-  return isMultiremote(browser) ? mockStore.getAllMocks() : mockStore.getMocks(browser);
-}
-
-function getMockUpdateScheduler(browser: WebdriverIO.Browser): MockUpdateScheduler {
-  let scheduler = mockUpdateSchedulers.get(browser);
-  if (!scheduler) {
-    scheduler = new MockUpdateScheduler(browser);
-    mockUpdateSchedulers.set(browser, scheduler);
+async function runAndSyncOnEachInstance<T>(
+  root: WebdriverIO.MultiRemoteBrowser,
+  commandName: string,
+  run: (instance: WebdriverIO.Browser) => Promise<T>,
+): Promise<T[]> {
+  const instances = root.instances.map((name) => ({ name }));
+  const { values, failures } = await settleOnEach(instances, ({ name }) => run(requireInstance(root, name)));
+  const scheduler = getMockUpdateScheduler(root as unknown as WebdriverIO.Browser);
+  if (failures.length === 0) {
+    await scheduler.schedule();
+    return values;
   }
-  return scheduler;
+  // Sync if some instances ran, so their calls are recorded, but throw the failures: a broken session
+  // fails the sync too
+  if (failures.length < instances.length) {
+    await scheduler
+      .schedule()
+      .catch((error: unknown) => log.warn(`Mock sync failed after a failed ${commandName}:`, error));
+  }
+  throw instanceFailuresError(commandName, failures);
 }

@@ -138,10 +138,53 @@ const SETUP = `
       spy.mockClear = function() {
         _calls.length = 0; _results.length = 0; _invocationCallOrder.length = 0; return spy;
       };
+      var clearBehaviour = function() {
+        _implQueue = []; _defaultImpl = undefined; _defaultReturnValue = NOT_SET;
+        _defaultResolvedValue = NOT_SET; _defaultRejectedValue = NOT_SET; _returnThis = false;
+      };
       spy.mockReset = function() {
         spy.mockClear();
-        _implQueue = []; _defaultImpl = undefined; _defaultReturnValue = NOT_SET;
-        _defaultResolvedValue = NOT_SET; _defaultRejectedValue = NOT_SET; _returnThis = false; return spy;
+        clearBehaviour();
+        return spy;
+      };
+      spy.withImplementation = function(fn, callback) {
+        var prevImpl = _defaultImpl;
+        var prevQueue = _implQueue.slice();
+        var prevReturnValue = _defaultReturnValue;
+        var prevResolvedValue = _defaultResolvedValue;
+        var prevRejectedValue = _defaultRejectedValue;
+        var prevReturnThis = _returnThis;
+        var restore = function() {
+          _defaultImpl = prevImpl;
+          _implQueue = prevQueue;
+          _defaultReturnValue = prevReturnValue;
+          _defaultResolvedValue = prevResolvedValue;
+          _defaultRejectedValue = prevRejectedValue;
+          _returnThis = prevReturnThis;
+        };
+        clearBehaviour();
+        _defaultImpl = fn;
+        var result;
+        try {
+          result = callback();
+        } catch (e) {
+          restore();
+          throw e;
+        }
+        if (result && typeof result.then === 'function') {
+          return result.then(
+            function(r) {
+              restore();
+              return r;
+            },
+            function(e) {
+              restore();
+              throw e;
+            }
+          );
+        }
+        restore();
+        return result;
       };
       return spy;
     };
@@ -193,13 +236,12 @@ export function buildReadCallDataScript(target: string): string {
     var entry = reg && reg[${key}];
     if (!entry || !entry.spy || !entry.spy.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
     var m = entry.spy.mock;
-    // Fresh replacer per stringify: serialise Errors to a marker, and guard
-    // against circular/function values (e.g. mockReturnThis storing a live
-    // \`this\` that back-references its parent) so update() never throws a
-    // "Converting circular structure to JSON" out of the page.
+    // A fresh replacer per call and per result: an object already seen in that call reads as '[Circular]',
+    // so a mockReturnThis \`this\` can't throw and cross-linked graphs such as React fibers stay linear.
     var makeSafe = function() {
       var seen = [];
       return function(_k, v) {
+        if (v === undefined) { return { __wdioUndefined: true }; }
         if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
         if (typeof v === 'function') { return '[Function]'; }
         if (v && typeof v === 'object') {
@@ -209,9 +251,12 @@ export function buildReadCallDataScript(target: string): string {
         return v;
       };
     };
+    var readEach = function(list) {
+      return (list || []).map(function(item) { return JSON.parse(JSON.stringify(item, makeSafe())); });
+    };
     return {
-      calls: JSON.parse(JSON.stringify(m.calls || [], makeSafe())),
-      results: JSON.parse(JSON.stringify(m.results || [], makeSafe())),
+      calls: readEach(m.calls),
+      results: readEach(m.results),
       invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
     };
   })()`;
@@ -225,6 +270,32 @@ export function buildSetImplementationScript(target: string, source: string, onc
     var reg = ${REGISTRY};
     var entry = reg && reg[${key}];
     if (entry && entry.spy) { entry.spy.${method}((${source})); }
+  })()`;
+}
+
+/**
+ * Run `callbackSource` with `implSource` in place on the target's spy.
+ * Resolves to `{ __wdio_value__ }` or `{ __wdio_error__ }`, so the caller rethrows the callback's own message, not the evaluation's wrapped one.
+ */
+export function buildWithImplementationScript(target: string, implSource: string, callbackSource: string): string {
+  const key = pathLiteral(target);
+  return `(async function() {
+    try {
+      var reg = ${REGISTRY};
+      var entry = reg && reg[${key}];
+      if (!entry || !entry.spy || typeof entry.spy.withImplementation !== 'function') {
+        throw new Error(${key} + ' is not mocked in this window');
+      }
+      var impl = (${implSource});
+      var callback = (${callbackSource});
+      var eb = window.__WDIO_ELECTROBUN__ || {};
+      var value = await entry.spy.withImplementation(impl, async function() {
+        return await callback(eb);
+      });
+      return { __wdio_value__: value };
+    } catch (e) {
+      return { __wdio_error__: e instanceof Error ? e.message : String(e) };
+    }
   })()`;
 }
 

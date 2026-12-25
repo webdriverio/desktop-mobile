@@ -2,7 +2,7 @@ name: CrabNebula Mirror Dispatch
 
 # Mirrors the reviewed fork head — squash-merged onto main with .github pinned to main — to a fresh
 # per-dispatch branch and dispatches the keyed run. Runs NO fork code: only git file ops and a push.
-# See CONTRIBUTING.md.
+# See .github/workflows/README.md.
 
 on:
   pull_request_target:
@@ -32,7 +32,7 @@ jobs:
     steps:
       # No ref: — pull_request_target holds a writable token, so it must stay on trusted main, never fork code.
       - name: Checkout base
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

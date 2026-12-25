@@ -1,6 +1,5 @@
 import type { Mock } from '@vitest/spy';
-import { browser } from '@wdio/electron-service';
-import { $, expect } from '@wdio/globals';
+import { $, browser, expect } from '@wdio/globals';
 
 // Check if we're running in script mode
 const isBinary = process.env.BINARY !== 'false';
@@ -323,6 +322,28 @@ describe('Electron Mocking', () => {
           const spy = await import('@vitest/spy');
           expect(browser.electron.isMockFunction(spy.fn())).toBe(false);
         });
+
+        it('should return true for a mocked API function until it is restored', async () => {
+          const mockGetName = await browser.electron.mock('app', 'getName');
+
+          expect(browser.electron.isMockFunction('app.getName')).toBe(true);
+          expect(browser.electron.isMockFunction('app.getVersion')).toBe(false);
+
+          await mockGetName.mockRestore();
+
+          expect(browser.electron.isMockFunction('app.getName')).toBe(false);
+        });
+
+        it('should return true for a mocked class until it is restored', async () => {
+          const mockTray = await browser.electron.mock('Tray');
+
+          expect(browser.electron.isMockFunction('Tray')).toBe(true);
+          expect(browser.electron.isMockFunction('Tray.setTitle')).toBe(true);
+
+          await mockTray.mockRestore();
+
+          expect(browser.electron.isMockFunction('Tray')).toBe(false);
+        });
       });
     });
 
@@ -330,19 +351,31 @@ describe('Electron Mocking', () => {
       describe('mockImplementation', () => {
         it('should use the specified implementation for an existing mock', async () => {
           const mockGetName = await browser.electron.mock('app', 'getName');
-          let callsCount = 0;
-          await mockGetName.mockImplementation(() => {
-            // callsCount is not accessible in the electron context so we need to guard it
-            if (typeof callsCount !== 'undefined') {
-              callsCount++;
-            }
-
-            return 'mocked value';
-          });
+          await mockGetName.mockImplementation(() => 'mocked value');
           const result = await browser.electron.execute(async (electron) => await electron.app.getName());
 
-          expect(callsCount).toBe(1);
           expect(result).toBe('mocked value');
+          expect(mockGetName).toHaveBeenCalledTimes(1);
+          expect(mockGetName).toHaveReturnedWith('mocked value');
+        });
+
+        it('should run the implementation in the app only, so the app can catch what it throws', async () => {
+          const mockShowMessageBox = await browser.electron.mock('dialog', 'showMessageBox');
+          await mockShowMessageBox.mockImplementation(() => {
+            throw new Error('denied');
+          });
+
+          const result = await browser.electron.execute(async (electron) => {
+            try {
+              await electron.dialog.showMessageBox({ message: 'hi' });
+              return 'shown';
+            } catch (error) {
+              return (error as Error).message;
+            }
+          });
+
+          expect(result).toBe('denied');
+          expect(mockShowMessageBox).toHaveBeenCalledTimes(1);
         });
       });
 
@@ -376,6 +409,7 @@ describe('Electron Mocking', () => {
           const electronName = await browser.electron.execute((electron) => electron.app.getName());
 
           expect(electronName).toBe('This is a mock');
+          expect(mockGetName).toHaveReturnedWith('This is a mock');
         });
       });
 
@@ -593,6 +627,17 @@ describe('Electron Mocking', () => {
           const appName = await browser.electron.execute((electron) => electron.app.getName());
           expect(appName).toBe(getExpectedAppName());
         });
+
+        it('should leave the original API in place when the mocks are reset afterwards', async () => {
+          const mockGetName = await browser.electron.mock('app', 'getName');
+          await mockGetName.mockReturnValue('mocked appName');
+
+          await browser.electron.restoreAllMocks();
+          await browser.electron.resetAllMocks();
+
+          const appName = await browser.electron.execute((electron) => electron.app.getName());
+          expect(appName).toBe(getExpectedAppName());
+        });
       });
 
       describe('getMockName', () => {
@@ -744,6 +789,14 @@ describe('Electron Mocking', () => {
             const mockGetName = await browser.electron.mock('app', 'getName');
 
             expect(mockGetName.mock.calls).toStrictEqual([]);
+          });
+
+          it('should keep undefined arguments', async () => {
+            const mockGetFileIcon = await browser.electron.mock('app', 'getFileIcon');
+
+            await browser.electron.execute((electron) => electron.app.getFileIcon('/path/to/icon', undefined));
+
+            expect(mockGetFileIcon.mock.calls).toStrictEqual([['/path/to/icon', undefined]]);
           });
         });
 
@@ -1323,6 +1376,54 @@ describe('Electron Mocking', () => {
             browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png')),
           ).resolves.not.toThrow();
 
+          expect(mockTray.__constructor).toHaveBeenCalledTimes(2);
+        });
+
+        it('should support mockImplementation for constructors', async () => {
+          const mockTray = await browser.electron.mock('Tray');
+
+          await mockTray.__constructor.mockImplementation(() => {
+            throw new Error('Constructor failed');
+          });
+
+          // Caught in the app, so the message can only come from the app's constructor
+          const construct = () =>
+            browser.electron.execute((electron) => {
+              try {
+                new electron.Tray('/path/to/icon.png');
+                return 'constructed';
+              } catch (error) {
+                return (error as Error).message;
+              }
+            });
+          expect(await construct()).toBe('Constructor failed');
+          expect(await construct()).toBe('Constructor failed');
+          expect(mockTray.__constructor).toHaveBeenCalledTimes(2);
+        });
+
+        it('should support mockReturnValue for constructors', async () => {
+          const mockTray = await browser.electron.mock('Tray');
+
+          await mockTray.__constructor.mockReturnValue({ fake: 'tray' });
+
+          const tray = await browser.electron.execute((electron) => new electron.Tray('/path/to/icon.png'));
+          expect(tray).toEqual({ fake: 'tray' });
+          expect(mockTray.__constructor).toHaveReturnedWith({ fake: 'tray' });
+        });
+
+        it('should support withImplementation for constructors', async () => {
+          const mockTray = await browser.electron.mock('Tray');
+
+          const temporary = await mockTray.__constructor.withImplementation(
+            () => ({ fake: 'tray' }),
+            (electron) => new electron.Tray('/path/to/icon.png'),
+          );
+          expect(temporary).toEqual({ fake: 'tray' });
+
+          const isTray = await browser.electron.execute(
+            (electron) => new electron.Tray('/path/to/icon.png') instanceof electron.Tray,
+          );
+          expect(isTray).toBe(true);
           expect(mockTray.__constructor).toHaveBeenCalledTimes(2);
         });
 

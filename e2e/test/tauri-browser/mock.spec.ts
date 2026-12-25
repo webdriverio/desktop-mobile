@@ -1,5 +1,4 @@
-import { $ } from '@wdio/globals';
-import { browser } from '@wdio/tauri-service';
+import { $, browser } from '@wdio/globals';
 
 describe('Tauri browser-mode E2E', () => {
   it('should intercept a value-returning invoke via browser.tauri.mock', async () => {
@@ -30,6 +29,41 @@ describe('Tauri browser-mode E2E', () => {
 
     await mock.update();
     expect(mock).toHaveBeenCalledTimes(1);
-    expect(mock.mock.calls[0][0]).toEqual({ name: 'WDIO' });
+    expect(mock.mock.calls).toEqual([[{ name: 'WDIO' }]]);
+  });
+
+  it('should run a withImplementation callback in the page, then restore the implementation', async () => {
+    const mock = await browser.tauri.mock('greet');
+    await mock.mockResolvedValue('Hello, default');
+
+    const result = await mock.withImplementation(
+      () => 'Hello, temporary',
+      ({ core }) => core.invoke('greet', { name: 'callback' }),
+    );
+
+    expect(result).toBe('Hello, temporary');
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls).toEqual([[{ name: 'callback' }]]);
+
+    await $('[data-testid="send-greeting"]').click();
+
+    await browser.waitUntil(async () => (await $('[data-testid="greeting-output"]').getText()) === 'Hello, default', {
+      timeout: 5000,
+      timeoutMsg: 'expected the default implementation after withImplementation',
+    });
+  });
+
+  it('should reject withImplementation with the callback error', async () => {
+    const mock = await browser.tauri.mock('greet');
+    await mock.mockResolvedValue('Hello, default');
+
+    await expect(
+      mock.withImplementation(
+        () => 'Hello, temporary',
+        () => {
+          throw new Error('callback error');
+        },
+      ),
+    ).rejects.toMatchObject({ message: 'callback error' });
   });
 });
