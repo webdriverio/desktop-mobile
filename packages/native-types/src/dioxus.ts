@@ -180,7 +180,7 @@ export interface DioxusServiceOptions extends BaseServiceOptions, DriverProvider
   startTimeout?: number;
   /** Directory where captured logs are written in standalone mode (defaults to `logs/` in cwd). */
   logDir?: string;
-  /** Embedded server status-poll timeout in ms (default 2000). */
+  /** Timeout in ms for each `/status` request while the embedded WebDriver server starts (default 5000). */
   statusPollTimeout?: number;
 }
 

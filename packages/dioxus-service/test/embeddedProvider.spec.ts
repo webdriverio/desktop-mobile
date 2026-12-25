@@ -176,6 +176,21 @@ describe('startEmbeddedDriver', () => {
     expect(info.logHandlers).toBeInstanceOf(Array);
   });
 
+  it('should give up on a status request after statusPollTimeout and send another', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      )
+      .mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ value: { ready: true } }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 3000, statusPollTimeout: 50 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('should pass the port to the app in WDIO_EMBEDDED_PORT', async () => {
     vi.stubGlobal(
       'fetch',
