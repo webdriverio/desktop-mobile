@@ -57,7 +57,6 @@ vi.mock('node:fs', () => ({
 }));
 
 describe('Edge Driver Manager', () => {
-  let detectEdgeVersion: () => Promise<string | undefined>;
   let detectWebView2Version: () => Promise<string | undefined>;
   let getMajorVersion: (version: string) => string;
   let findMsEdgeDriver: () => Promise<{ path?: string; version?: string }>;
@@ -73,7 +72,6 @@ describe('Edge Driver Manager', () => {
   beforeEach(async () => {
     const module = await import('../src/edgeDriverManager.js');
     module.clearDownloadedMsEdgeDrivers();
-    detectEdgeVersion = module.detectEdgeVersion;
     detectWebView2Version = module.detectWebView2Version;
     getMajorVersion = module.getMajorVersion;
     findMsEdgeDriver = module.findMsEdgeDriver;
@@ -103,68 +101,6 @@ describe('Edge Driver Manager', () => {
 
     it('should handle version with only major', () => {
       expect(getMajorVersion('143')).toBe('143');
-    });
-  });
-
-  describe('detectEdgeVersion', () => {
-    it('should return undefined on non-Windows platforms', async () => {
-      mockPlatform('linux');
-
-      const version = await detectEdgeVersion();
-      expect(version).toBeUndefined();
-    });
-
-    it('should detect Edge version from registry on Windows', async () => {
-      const { exec } = await import('node:child_process');
-
-      vi.mocked(exec as any).mockImplementation(((cmd: string, _opts: any, callback: any) => {
-        if (typeof _opts === 'function') {
-          callback = _opts;
-        }
-        if (cmd.includes('reg query') && cmd.includes('56EB18F8')) {
-          callback?.(null, '    pv    REG_SZ    143.0.3650.139\n', '');
-        } else {
-          callback?.(new Error('Not found'), '', '');
-        }
-        return {} as any;
-      }) as any);
-
-      const version = await detectEdgeVersion();
-      expect(version).toBe('143.0.3650.139');
-    });
-
-    it('should fall back to wmic when registry queries fail', async () => {
-      const { exec } = await import('node:child_process');
-
-      vi.mocked(exec as any).mockImplementation(((cmd: string, _opts: any, callback: any) => {
-        if (typeof _opts === 'function') {
-          callback = _opts;
-        }
-        if (cmd.includes('wmic')) {
-          callback?.(null, 'Version=143.0.3650.139\n', '');
-        } else {
-          callback?.(new Error('Not found'), '', '');
-        }
-        return {} as any;
-      }) as any);
-
-      const version = await detectEdgeVersion();
-      expect(version).toBe('143.0.3650.139');
-    });
-
-    it('should return undefined when all detection methods fail', async () => {
-      const { exec } = await import('node:child_process');
-
-      vi.mocked(exec as any).mockImplementation(((_cmd: string, _opts: any, callback: any) => {
-        if (typeof _opts === 'function') {
-          callback = _opts;
-        }
-        callback?.(new Error('Not found'), '', '');
-        return {} as any;
-      }) as any);
-
-      const version = await detectEdgeVersion();
-      expect(version).toBeUndefined();
     });
   });
 

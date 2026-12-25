@@ -4,7 +4,6 @@ import { triggerDeeplink } from '../src/commands/triggerDeeplink.js';
 import mockStore from '../src/mockStore.js';
 import DioxusWorkerService from '../src/service.js';
 import type { DioxusServiceOptions } from '../src/types.js';
-import { clearWindowState, getCurrentWindowLabel } from '../src/window.js';
 import { createFakeMultiremote } from './commands/multiremoteFakes.js';
 
 vi.mock('../src/commands/triggerDeeplink.js', () => ({ triggerDeeplink: vi.fn().mockResolvedValue(undefined) }));
@@ -62,7 +61,6 @@ type Installed = {
 describe('DioxusWorkerService', () => {
   afterEach(() => {
     mockStore.clear();
-    clearWindowState();
   });
 
   it('should install browser.dioxus on before()', async () => {
@@ -349,7 +347,6 @@ describe('DioxusWorkerService', () => {
         message:
           'switchWindow(\'window-1\') failed on browserB: [@wdio/dioxus-service] window label "window-1" not found. Available: main',
       });
-      expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
     });
 
     it('should resolve switchWindow on the root when every instance is in that window', async () => {
@@ -362,11 +359,7 @@ describe('DioxusWorkerService', () => {
         });
       }
 
-      await dioxusOf(fakes.root).switchWindow('window-1');
-
-      for (const instance of [fakes.browserA, fakes.browserB]) {
-        expect(getCurrentWindowLabel(instance)).toBe('window-1');
-      }
+      await expect(dioxusOf(fakes.root).switchWindow('window-1')).resolves.toBeUndefined();
     });
 
     it("should reject switchWindow on the root naming the instance the embedded driver can't switch", async () => {
@@ -385,8 +378,6 @@ describe('DioxusWorkerService', () => {
       await expect(dioxusOf(fakes.root).switchWindow('window-1')).rejects.toMatchObject({
         message: `switchWindow('window-1') failed on browserB: [@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
       });
-      expect(getCurrentWindowLabel(fakes.browserA)).toBe('window-1');
-      expect(getCurrentWindowLabel(fakes.browserB)).toBe('main');
     });
 
     it("should run the configured ops on every instance's mocks before each test", async () => {

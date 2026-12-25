@@ -279,17 +279,3 @@ export async function stopEmbeddedDriver(info: EmbeddedDriverInfo): Promise<void
   info.proc.kill('SIGKILL');
   await Promise.race([new Promise<void>((resolve) => info.proc.once('exit', () => resolve())), sleep(500)]);
 }
-
-/**
- * Check whether the embedded server is still alive on the given port.
- */
-export async function checkEmbeddedServerAlive(port: number, timeoutMs = 2_000): Promise<boolean> {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/status`, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}

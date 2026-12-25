@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const onPrepareMock = vi.fn().mockResolvedValue(undefined);
 const onCompleteMock = vi.fn().mockResolvedValue(undefined);
 const serviceBeforeMock = vi.fn().mockResolvedValue(undefined);
-const serviceAfterMock = vi.fn().mockResolvedValue(undefined);
 const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
@@ -41,7 +40,6 @@ vi.mock('../src/service.js', () => ({
       serviceConstructorMock(...args);
     }
     before = serviceBeforeMock;
-    after = serviceAfterMock;
     afterSession = serviceAfterSessionMock;
   },
 }));
@@ -75,7 +73,6 @@ describe('session', () => {
     onPrepareMock.mockResolvedValue(undefined);
     onCompleteMock.mockResolvedValue(undefined);
     serviceBeforeMock.mockResolvedValue(undefined);
-    serviceAfterMock.mockResolvedValue(undefined);
     serviceAfterSessionMock.mockResolvedValue(undefined);
     remoteMock.mockResolvedValue(makeBrowser());
     deleteSessionMock.mockResolvedValue(undefined);
@@ -509,18 +506,14 @@ describe('session', () => {
   });
 
   describe('cleanup', () => {
-    it('should run after, afterSession, deleteSession, and onComplete in order', async () => {
+    it('should run afterSession, deleteSession, and onComplete in order', async () => {
       const browser = await init(makeCaps());
 
       await cleanup(browser);
 
-      expect(serviceAfterMock).toHaveBeenCalledTimes(1);
       expect(serviceAfterSessionMock).toHaveBeenCalledTimes(1);
       expect(deleteSessionMock).toHaveBeenCalledTimes(1);
       expect(onCompleteMock).toHaveBeenCalledTimes(1);
-      expect(serviceAfterMock.mock.invocationCallOrder[0]).toBeLessThan(
-        serviceAfterSessionMock.mock.invocationCallOrder[0],
-      );
       expect(serviceAfterSessionMock.mock.invocationCallOrder[0]).toBeLessThan(
         deleteSessionMock.mock.invocationCallOrder[0],
       );
@@ -573,7 +566,7 @@ describe('session', () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(serviceAfterMock).toHaveBeenCalledTimes(1);
+      expect(serviceAfterSessionMock).toHaveBeenCalledTimes(1);
     });
 
     it('should wait past the default teardown deadline for a slow multi-process onComplete', async () => {
