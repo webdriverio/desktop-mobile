@@ -368,6 +368,8 @@ describe('special keys (embedded)', () => {
   });
 
   it('should not hold a key left down by an action that failed', async () => {
+    await browser.$('#key-target').click();
+    await browser.execute('window.__keyTargetEvents = [];');
     await expect(
       browser.performActions([
         { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: Key.Shift }, { type: 'pause' }] },
