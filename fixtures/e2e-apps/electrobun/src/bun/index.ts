@@ -1,4 +1,5 @@
-import { app, BrowserWindow } from 'electrobun/bun';
+import { app, BrowserView, BrowserWindow } from 'electrobun/bun';
+import type { FixtureRPC } from '../rpc.js';
 
 // Bun backend for the Electrobun E2E fixture. The renderer follows the per-OS
 // electrobun.config.ts default, so no per-window `renderer` is set here.
@@ -18,10 +19,32 @@ import { app, BrowserWindow } from 'electrobun/bun';
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
+// A window that opens and closes during a test, when the main view's buttons ask for it
+let transientWindow: BrowserWindow | undefined;
+const rpc = BrowserView.defineRPC<FixtureRPC>({
+  handlers: {
+    requests: {},
+    messages: {
+      openTransientWindow: () => {
+        transientWindow ??= new BrowserWindow({
+          title: 'WDIO Electrobun E2E — Transient',
+          url: 'views://secondview/index.html',
+          frame: { x: 900, y: 400, width: 520, height: 440 },
+        });
+      },
+      closeTransientWindow: () => {
+        transientWindow?.close();
+        transientWindow = undefined;
+      },
+    },
+  },
+});
+
 const mainWindow = new BrowserWindow({
   title: 'WDIO Electrobun E2E — Main',
   url: 'views://mainview/index.html',
   frame: { x: 100, y: 100, width: 760, height: 640 },
+  rpc,
 });
 console.log('[e2e] opened main window', { main: mainWindow.id });
 

@@ -112,7 +112,9 @@ Clear, reset or restore every mock, or only those of `target`. A target covers t
 
 ### `browser.electrobun.switchWindow(label)`, `browser.electrobun.listWindows()`
 
-Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened.
+Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened. Both see windows that open or close during the test.
+
+When the active window closes, `execute` and `mock` throw until you switch to an open window. A window that closes and opens again gets a new label.
 
 A mock's methods, and `mock(target)` itself, act on the active window, not the window where the mock was created ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Don't switch windows between setting up a mock and checking it.
 
