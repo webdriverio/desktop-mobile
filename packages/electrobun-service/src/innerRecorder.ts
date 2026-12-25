@@ -18,6 +18,7 @@
 // (no CEF in unit tests) — unit tests assert the *expressions* we emit, not their
 // in-page behaviour. See test/mock.spec.ts.
 
+import { CALL_DATA_SNAPSHOT } from '@wdio/native-spy/interceptor';
 import type { InnerMockSetterMethod } from './mockTypes.js';
 
 const REGISTRY = 'window.__WDIO_ELECTROBUN_MOCKS__';
@@ -236,29 +237,7 @@ export function buildReadCallDataScript(target: string): string {
     var entry = reg && reg[${key}];
     if (!entry || !entry.spy || !entry.spy.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
     var m = entry.spy.mock;
-    // A fresh replacer per call and per result: an object already seen in that call reads as '[Circular]',
-    // so a mockReturnThis \`this\` can't throw and cross-linked graphs such as React fibers stay linear.
-    var makeSafe = function() {
-      var seen = [];
-      return function(_k, v) {
-        if (v === undefined) { return { __wdioUndefined: true }; }
-        if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
-        if (typeof v === 'function') { return '[Function]'; }
-        if (v && typeof v === 'object') {
-          if (seen.indexOf(v) !== -1) { return '[Circular]'; }
-          seen.push(v);
-        }
-        return v;
-      };
-    };
-    var readEach = function(list) {
-      return (list || []).map(function(item) { return JSON.parse(JSON.stringify(item, makeSafe())); });
-    };
-    return {
-      calls: readEach(m.calls),
-      results: readEach(m.results),
-      invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-    };
+    ${CALL_DATA_SNAPSHOT}
   })()`;
 }
 

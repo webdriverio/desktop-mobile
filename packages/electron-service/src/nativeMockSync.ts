@@ -60,19 +60,28 @@ export async function readNativeMocks(
   >(
     async (electron, items) => {
       // JSON has no undefined or Error, so mark them for parseCallData to restore.
-      const replacer = (_k: string, v: unknown) => {
-        if (v === undefined) {
-          return { __wdioUndefined: true };
-        }
-        if (v instanceof Error) {
-          return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-        }
-        return v;
+      const replacer = () => {
+        let nodes = 0;
+        return (_k: string, v: unknown) => {
+          if (++nodes > 10_000) {
+            throw new Error('too many values to copy');
+          }
+          if (typeof v === 'function') {
+            return '[Function]';
+          }
+          if (v === undefined) {
+            return { __wdioUndefined: true };
+          }
+          if (v instanceof Error) {
+            return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
+          }
+          return v;
+        };
       };
       // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
       const copy = (v: unknown) => {
         try {
-          const json = JSON.stringify(v, replacer);
+          const json = JSON.stringify(v, replacer());
           return json === undefined ? undefined : JSON.parse(json);
         } catch (e) {
           return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
