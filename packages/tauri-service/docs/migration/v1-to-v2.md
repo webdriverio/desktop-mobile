@@ -231,7 +231,7 @@ A test that leaves a mock registered while it drives the app now gets the mock's
 
 A failed bulk mock operation now attempts every mock, then throws one error listing every failure, where it stopped at the first.
 
-- In `beforeTest` (`clearMocks`, `resetMocks`, `restoreMocks`), WebdriverIO reports the error as a `BeforeTest` hook failure and still runs the test.
+- In `afterTest` (`clearMocks`, `resetMocks`, `restoreMocks`), WebdriverIO reports the error as an `AfterTest` hook failure and doesn't fail the test.
 - `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` reject, so they fail the test that calls them.
 
 #### `undefined` arguments in call data

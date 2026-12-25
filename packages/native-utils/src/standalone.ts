@@ -41,7 +41,7 @@ export function standaloneServiceOptions<TOptions extends object>({
     Object.entries(capabilityOptions).filter(([, value]) => value !== undefined),
   );
   const options: Record<string, unknown> = { ...globalOptions, ...definedCapabilityOptions };
-  // The worker applies these before each test, and a standalone session runs none.
+  // The worker applies these after each test, and a standalone session runs none.
   for (const [option, command] of MOCK_LIFECYCLE_OPTIONS) {
     if (options[option]) {
       log.warn(`${option} has no effect in a standalone session; call browser.${apiName}.${command}() instead`);

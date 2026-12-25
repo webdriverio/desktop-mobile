@@ -11,7 +11,7 @@ Attach to `browser.<frameworkName>`, in camel case: `browser.electron`, `browser
 ## Mock Lifecycle Integration
 
 - Override element commands (`click`, `doubleClick`, `setValue`, `clearValue`) to trigger `updateAllMocks()` after execution
-- Support `clearMocks`/`resetMocks`/`restoreMocks` options in `beforeTest` hook
+- Support `clearMocks`/`resetMocks`/`restoreMocks` options in the `afterTest` hook
 - Use `mockStore` singleton to track active mocks
 
 ## Multiremote Support

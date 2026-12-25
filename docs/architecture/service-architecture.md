@@ -11,7 +11,7 @@ WDIO runs launcher and worker services in **separate processes**. Every service 
 ## Worker Service (`service.ts`)
 
 - Runs in **worker process** (receives `browser` via `before` hook)
-- Hooks: `before`, `beforeTest`, `beforeCommand`, `after`, `afterSession`
+- Hooks: `before`, `afterTest`, `beforeCommand`, `after`, `afterSession`
 - Responsibilities: API injection onto `browser`, mock lifecycle, window focus, log capture
 
 ## Rules
