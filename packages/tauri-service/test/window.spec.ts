@@ -698,7 +698,7 @@ describe('window management', () => {
         } as unknown as WebdriverIO.Browser;
       }
 
-      it.each(['external', 'crabnebula'] as const)('recovers a closed session window on %s', async (provider) => {
+      it.each(['external', 'crabnebula'] as const)('should recover a closed session window on %s', async (provider) => {
         const browser = createClosedWindowBrowser(provider);
         setSessionProvider(browser, provider);
         setCurrentWindowLabel(browser, 'splash');
@@ -716,7 +716,7 @@ describe('window management', () => {
       });
 
       it.each(['external', 'crabnebula'] as const)(
-        'keeps trying handles when a window on %s cannot answer',
+        'should keep trying handles when a window on %s cannot answer',
         async (provider) => {
           const browser = createClosedWindowBrowser(provider);
           setSessionProvider(browser, provider);
