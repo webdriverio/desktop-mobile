@@ -324,7 +324,7 @@ src/
 
 ### Phase 4 — CI gates
 
-See [ci-and-release.md](ci-and-release.md) → "CI gates". Add `run_<framework>` outputs, path filters (`<framework>_service`, `e2e_<framework>`, `fixtures_<framework>`, `infra_<framework>`), extend the `shared` filter for any new `native-*` package, and clone the per-framework reusable workflows. `scripts/detect-changes.ts` auto-discovers a `packages/<framework>-service` by convention, but its **test cases in `test/scripts/detect-changes.spec.ts` are per-framework** — add the new framework's paths (RN's are already in; this recurs for Flutter; CI's lint job runs `test:scripts`). **Mobile clones per-platform E2E workflows** (`_ci-e2e-<framework>.reusable.yml` Android + `_ci-e2e-<framework>-ios.reusable.yml`), not the desktop `-all-providers` shape.
+See [ci-and-release.md](ci-and-release.md) → "CI gates". Add `run_<framework>` outputs, path filters (`<framework>_service`, `e2e_<framework>`, `fixtures_<framework>`, `infra_<framework>`), extend the `shared` filter for any new `native-*` package, and clone the per-framework reusable workflows. `scripts/detect-changes.ts` auto-discovers a `packages/<framework>-service` by convention, but its **test cases in `test/scripts/detect-changes.spec.ts` are per-framework** — add the new framework's paths (RN's are already in; this recurs for Flutter; CI's lint job runs `test:repo`). **Mobile clones per-platform E2E workflows** (`_ci-e2e-<framework>.reusable.yml` Android + `_ci-e2e-<framework>-ios.reusable.yml`), not the desktop `-all-providers` shape.
 
 ### Phase 5 — Fixtures, E2E, docs, release
 

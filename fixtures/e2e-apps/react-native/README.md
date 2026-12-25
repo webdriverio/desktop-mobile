@@ -6,7 +6,7 @@ A counter app that `@wdio/react-native-service`'s E2E suite runs on Android and 
 
 Only the app's source is committed. CI generates a stock app with `npx @react-native-community/cli init`, at the `rn-version` input of the React Native workflows, and copies this fixture's `App.tsx` over it. `App.tsx` imports only React Native itself, so the stock project builds it unchanged.
 
-Nothing installs this directory's `package.json`. It records the React Native version CI builds, and `test/scripts/react-native-version-sync.spec.ts` checks that it matches `rn-version`, so bump them together.
+Nothing installs this directory's `package.json`. It records the React Native version CI builds, and `test/react-native-version-sync.spec.ts` checks that it matches `rn-version`, so bump them together.
 
 ## Selectors
 

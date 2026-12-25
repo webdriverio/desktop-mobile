@@ -22,6 +22,6 @@
   ],
   // Its DOM lib reference would apply to every file here, so tsconfig.scripts.dom.json checks it alone.
   "exclude": [
-    "test/scripts/element-events.spec.ts"
+    "test/element-events.spec.ts"
   ]
 }

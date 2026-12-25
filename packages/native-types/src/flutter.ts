@@ -19,11 +19,10 @@ import type {
  *
  * Same converged Vitest-like shape as the other services. The *inner* mechanism
  * differs (the app opts in via the `wdio_flutter` Dart contract — `ext.wdio.*`
- * service extensions over the Dart VM Service); the surface is identical.
+ * service extensions over the Dart VM Service). The surface is the same, without the methods
+ * whose result can't be sent to the app as JSON.
  */
 export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
-  mockImplementation(fn: AbstractFn): Promise<FlutterMock>;
-  mockImplementationOnce(fn: AbstractFn): Promise<FlutterMock>;
   mockReturnValue(obj: unknown): Promise<FlutterMock>;
   mockReturnValueOnce(obj: unknown): Promise<FlutterMock>;
   mockResolvedValue(obj: unknown): Promise<FlutterMock>;
@@ -33,8 +32,6 @@ export interface FlutterMockInstance extends Omit<Mock, MockOverride> {
   mockClear(): Promise<FlutterMock>;
   mockReset(): Promise<FlutterMock>;
   mockRestore(): Promise<FlutterMock>;
-  mockReturnThis(): Promise<FlutterMock>;
-  withImplementation<ReturnValue>(implFn: AbstractFn, callbackFn: () => ReturnValue): Promise<Awaited<ReturnValue>>;
   mockName(name: string): FlutterMock;
   getMockName(): string;
   getMockImplementation(): AbstractFn | undefined;
