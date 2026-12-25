@@ -97,4 +97,37 @@ describe('Dioxus execute — element references (embedded)', () => {
       expect(await idOf(result)).toBe('counter');
     });
   });
+
+  describe('arguments', () => {
+    it('should pass elements in an array to the script', async () => {
+      const elements = await browser.$$('#counter, #increment-button').getElements();
+
+      const ids = await browser.execute((els) => (els as unknown as Element[]).map((el) => el.id), [...elements]);
+
+      expect(ids).toEqual(['counter', 'increment-button']);
+    });
+
+    it('should pass the elements one script returned to the next', async () => {
+      const refs = await browser.execute(() => ({ found: document.querySelectorAll('#counter') }));
+
+      const id = await browser.execute((arg) => (arg as unknown as { found: Element[] }).found[0].id, refs);
+
+      expect(id).toBe('counter');
+    });
+
+    it('should pass a nested element to an async function', async () => {
+      const el = await browser.$('#counter').getElement();
+
+      const id = await browser.execute(async (arg) => (arg as unknown as { el: Element }).el.id, { el });
+
+      expect(id).toBe('counter');
+    });
+
+    it('should fail as stale for an element that has left the page', async () => {
+      const ref = await browser.execute(() => document.body.appendChild(document.createElement('hr')));
+      await browser.execute(() => document.querySelector('hr')?.remove());
+
+      await expect(browser.execute((els) => els, [ref])).rejects.toMatchObject({ name: 'stale element reference' });
+    });
+  });
 });
