@@ -154,9 +154,12 @@ fn register_window_commands(registry: &CommandRegistry) {
 
 fn register_embedded_commands(registry: &CommandRegistry) {
   // Non-blocking: returns the next pending eval request, or null.
-  registry.register("__embedded_poll", |_args| match embedded::poll_next() {
-    Some((id, script, args)) => Ok(json!({ "id": id, "script": script, "args": args })),
-    None => Ok(Value::Null),
+  registry.register("__embedded_poll", |_args| {
+    embedded::run_main_thread_tasks();
+    match embedded::poll_next() {
+      Some((id, script, args)) => Ok(json!({ "id": id, "script": script, "args": args })),
+      None => Ok(Value::Null),
+    }
   });
 
   // Hands a polled request's result back to the waiting WebDriver handler.

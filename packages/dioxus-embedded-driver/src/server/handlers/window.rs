@@ -1,9 +1,13 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::Json;
-use serde::Deserialize;
-use serde_json::json;
+use dioxus_desktop::tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
+use dioxus_desktop::tao::window::{Fullscreen, Window};
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
+use wdio_dioxus_bridge::{embedded, window_state};
 
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
@@ -25,7 +29,7 @@ pub async fn get_window_handles(
 ) -> WebDriverResult {
   let sessions = state.sessions.read().await;
   let _ = sessions.get(&session_id)?; // validate session exists
-  let labels = wdio_dioxus_bridge::window_state::list_labels();
+  let labels = window_state::list_labels();
   Ok(WebDriverResponse::success(labels))
 }
 
@@ -49,7 +53,7 @@ pub async fn switch_to_window(
   let sessions = state.sessions.read().await;
   let _ = sessions.get(&session_id)?;
   drop(sessions);
-  let labels = wdio_dioxus_bridge::window_state::list_labels();
+  let labels = window_state::list_labels();
   if !labels.contains(&req.handle) {
     return Err(WebDriverErrorResponse::no_such_window());
   }
@@ -67,7 +71,7 @@ pub async fn close_window(
   let _ = sessions.get(&session_id)?;
   // In a Dioxus app, window closing is application-controlled, not driver-
   // controlled. Return the remaining window list as required by W3C spec.
-  let remaining = wdio_dioxus_bridge::window_state::list_labels();
+  let remaining = window_state::list_labels();
   Ok(WebDriverResponse::success(remaining))
 }
 
@@ -76,9 +80,8 @@ pub async fn get_rect(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let sessions = state.sessions.read().await;
-  let _ = sessions.get(&session_id)?;
-  Ok(WebDriverResponse::success(json!({ "x": 0, "y": 0, "width": 0, "height": 0 })))
+  let window = current_window(&state, &session_id).await?;
+  Ok(WebDriverResponse::success(window.run(window_rect).await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,14 +98,46 @@ pub async fn set_rect(
   Path(session_id): Path<String>,
   Json(req): Json<SetRectRequest>,
 ) -> WebDriverResult {
-  let sessions = state.sessions.read().await;
-  let _ = sessions.get(&session_id)?;
-  Ok(WebDriverResponse::success(json!({
-    "x": req.x.unwrap_or(0),
-    "y": req.y.unwrap_or(0),
-    "width": req.width.unwrap_or(0),
-    "height": req.height.unwrap_or(0),
-  })))
+  let window = current_window(&state, &session_id).await?;
+  // A window manager can ignore a new size or position until the window is back to normal
+  window.leave_fullscreen().await?;
+  window.change(|w| w.is_minimized(), |w| w.set_minimized(false), |w| !w.is_minimized()).await?;
+  window.change(|w| w.is_maximized(), |w| w.set_maximized(false), |w| !w.is_maximized()).await?;
+
+  let (current, frame) = window.run(|w| (window_rect(w), window_frame_size(w))).await?;
+  let target = Rect {
+    x: req.x.unwrap_or(current.x),
+    y: req.y.unwrap_or(current.y),
+    width: req.width.unwrap_or(current.width),
+    height: req.height.unwrap_or(current.height),
+  };
+  window
+    .change(
+      move |_| (target.x, target.y) != (current.x, current.y),
+      move |w| w.set_outer_position(LogicalPosition::new(target.x, target.y)),
+      move |w| {
+        let rect = window_rect(w);
+        rect.x.abs_diff(target.x) <= ROUNDING_TOLERANCE
+          && rect.y.abs_diff(target.y) <= ROUNDING_TOLERANCE
+      },
+    )
+    .await?;
+  if !target.has_size_of(current) {
+    let inner = LogicalSize::new(
+      i64::from(target.width) - i64::from(frame.width),
+      i64::from(target.height) - i64::from(frame.height),
+    );
+    let resized = window.resize(inner).await?;
+    // tao can report the wrong inner size on macOS, which makes the frame size wrong too
+    if !resized.has_size_of(target) && !resized.has_size_of(current) {
+      let inner = LogicalSize::new(
+        inner.width + i64::from(target.width) - i64::from(resized.width),
+        inner.height + i64::from(target.height) - i64::from(resized.height),
+      );
+      window.resize(inner).await?;
+    }
+  }
+  Ok(WebDriverResponse::success(window.run(window_rect).await?))
 }
 
 /// POST `/session/{session_id}/window/maximize`
@@ -110,9 +145,10 @@ pub async fn maximize(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let sessions = state.sessions.read().await;
-  let _ = sessions.get(&session_id)?;
-  Ok(WebDriverResponse::success(json!({ "x": 0, "y": 0, "width": 0, "height": 0 })))
+  let window = current_window(&state, &session_id).await?;
+  window.leave_fullscreen().await?;
+  window.change(|w| !w.is_maximized(), |w| w.set_maximized(true), |w| w.is_maximized()).await?;
+  Ok(WebDriverResponse::success(window.settled_rect().await?))
 }
 
 /// POST `/session/{session_id}/window/minimize`
@@ -120,9 +156,10 @@ pub async fn minimize(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let sessions = state.sessions.read().await;
-  let _ = sessions.get(&session_id)?;
-  Ok(WebDriverResponse::success(json!({ "x": 0, "y": 0, "width": 0, "height": 0 })))
+  let window = current_window(&state, &session_id).await?;
+  window.leave_fullscreen().await?;
+  window.change(|w| !w.is_minimized(), |w| w.set_minimized(true), |w| w.is_minimized()).await?;
+  Ok(WebDriverResponse::success(window.run(window_rect).await?))
 }
 
 /// POST `/session/{session_id}/window/fullscreen`
@@ -130,7 +167,183 @@ pub async fn fullscreen(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
-  let sessions = state.sessions.read().await;
-  let _ = sessions.get(&session_id)?;
-  Ok(WebDriverResponse::success(json!({ "x": 0, "y": 0, "width": 0, "height": 0 })))
+  let window = current_window(&state, &session_id).await?;
+  let before = window.run(window_rect).await?;
+  window
+    .change(
+      |w| w.fullscreen().is_none(),
+      |w| w.set_fullscreen(Some(Fullscreen::Borderless(None))),
+      // tao reports fullscreen as soon as it's asked for, before the window has grown
+      move |w| w.fullscreen().is_some() && window_rect(w) != before,
+    )
+    .await?;
+  Ok(WebDriverResponse::success(window.settled_rect().await?))
+}
+
+/// How long a window call waits for the page to poll, which is what runs it on the main thread.
+const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a command waits for the window to change. A window manager can ignore a request.
+const CHANGE_TIMEOUT: Duration = Duration::from_secs(2);
+const CHANGE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const ROUNDING_TOLERANCE: u32 = 1;
+
+/// A window's position and outer size in logical pixels, which are CSS pixels at 100% zoom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+struct Rect {
+  x: i32,
+  y: i32,
+  width: u32,
+  height: u32,
+}
+
+impl Rect {
+  fn from_physical(
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale_factor: f64,
+  ) -> Self {
+    let position = position.to_logical::<i32>(scale_factor);
+    let size = size.to_logical::<u32>(scale_factor);
+    Self { x: position.x, y: position.y, width: size.width, height: size.height }
+  }
+
+  fn has_size_of(self, other: Self) -> bool {
+    self.width.abs_diff(other.width) <= ROUNDING_TOLERANCE
+      && self.height.abs_diff(other.height) <= ROUNDING_TOLERANCE
+  }
+}
+
+fn window_rect(window: &Window) -> Rect {
+  let position = window.outer_position().unwrap_or_default();
+  Rect::from_physical(position, window.outer_size(), window.scale_factor())
+}
+
+/// The size of the window's title bar and borders.
+fn window_frame_size(window: &Window) -> LogicalSize<u32> {
+  let (outer, inner) = (window.outer_size(), window.inner_size());
+  PhysicalSize::new(
+    outer.width.saturating_sub(inner.width),
+    outer.height.saturating_sub(inner.height),
+  )
+  .to_logical(window.scale_factor())
+}
+
+struct CurrentWindow {
+  label: String,
+}
+
+async fn current_window(
+  state: &AppState,
+  session_id: &str,
+) -> Result<CurrentWindow, WebDriverErrorResponse> {
+  let label = state.sessions.read().await.get(session_id)?.current_window.clone();
+  Ok(CurrentWindow { label })
+}
+
+impl CurrentWindow {
+  /// Run `f` with the window on the app's main thread.
+  async fn run<T: Send + 'static>(
+    &self,
+    f: impl FnOnce(&Window) -> T + Send + 'static,
+  ) -> Result<T, WebDriverErrorResponse> {
+    let label = self.label.clone();
+    let result = embedded::run_on_main_thread(move || window_state::with_window(&label, f));
+    match tokio::time::timeout(MAIN_THREAD_TIMEOUT, result).await {
+      Ok(Ok(Some(value))) => Ok(value),
+      Ok(Ok(None)) => Err(WebDriverErrorResponse::no_such_window()),
+      Ok(Err(_)) | Err(_) => Err(WebDriverErrorResponse::unknown_error(
+        "the window command didn't run because the page isn't responding",
+      )),
+    }
+  }
+
+  /// If the window `needs_change`, apply `change` and wait until `is_applied`.
+  async fn change(
+    &self,
+    needs_change: impl FnOnce(&Window) -> bool + Send + 'static,
+    change: impl FnOnce(&Window) + Send + 'static,
+    is_applied: impl Fn(&Window) -> bool + Copy + Send + 'static,
+  ) -> Result<(), WebDriverErrorResponse> {
+    let changed = self
+      .run(move |w| {
+        let needs_change = needs_change(w);
+        if needs_change {
+          change(w);
+        }
+        needs_change
+      })
+      .await?;
+    let deadline = Instant::now() + CHANGE_TIMEOUT;
+    while changed && !self.run(is_applied).await? {
+      if Instant::now() >= deadline {
+        tracing::debug!("timed out waiting for the window to change");
+        break;
+      }
+      tokio::time::sleep(CHANGE_POLL_INTERVAL).await;
+    }
+    Ok(())
+  }
+
+  /// Set the size inside the window's frame, and return the rect that gives.
+  async fn resize(&self, inner: LogicalSize<i64>) -> Result<Rect, WebDriverErrorResponse> {
+    let before = self.run(window_rect).await?;
+    self
+      .change(
+        |_| true,
+        move |w| {
+          w.set_inner_size(LogicalSize::new(inner.width.max(1) as f64, inner.height.max(1) as f64))
+        },
+        move |w| !window_rect(w).has_size_of(before),
+      )
+      .await?;
+    self.settled_rect().await
+  }
+
+  async fn leave_fullscreen(&self) -> Result<(), WebDriverErrorResponse> {
+    if self.run(|w| w.fullscreen().is_none()).await? {
+      return Ok(());
+    }
+    let before = self.run(window_rect).await?;
+    self
+      .change(
+        |_| true,
+        |w| w.set_fullscreen(None),
+        move |w| w.fullscreen().is_none() && window_rect(w) != before,
+      )
+      .await?;
+    self.settled_rect().await.map(|_| ())
+  }
+
+  /// The window's rect once it stops changing, as macOS animates some changes.
+  async fn settled_rect(&self) -> Result<Rect, WebDriverErrorResponse> {
+    let deadline = Instant::now() + CHANGE_TIMEOUT;
+    let mut rect = self.run(window_rect).await?;
+    loop {
+      tokio::time::sleep(CHANGE_POLL_INTERVAL).await;
+      let next = self.run(window_rect).await?;
+      if next == rect || Instant::now() >= deadline {
+        return Ok(next);
+      }
+      rect = next;
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn rects_are_in_logical_pixels() {
+    let rect =
+      Rect::from_physical(PhysicalPosition::new(-200, 100), PhysicalSize::new(1600, 1200), 2.0);
+    assert_eq!(rect, Rect { x: -100, y: 50, width: 800, height: 600 });
+  }
+
+  #[test]
+  fn sizes_may_be_a_pixel_apart_from_rounding() {
+    let rect = Rect { x: 0, y: 0, width: 800, height: 600 };
+    assert!(rect.has_size_of(Rect { x: 50, height: 601, ..rect }));
+    assert!(!rect.has_size_of(Rect { width: 798, ..rect }));
+  }
 }
