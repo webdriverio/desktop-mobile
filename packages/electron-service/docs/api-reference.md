@@ -271,7 +271,7 @@ browser.electron.execute<T>(
 
 **Returns:**
 
-`Promise<T>` - Resolves with the return value of the script
+`Promise<T>` - Resolves with the return value of the script. `NaN`, `Infinity`, `-0` and a BigInt come back as they are. Inside an object or array, `NaN` and `Infinity` become `null`, `-0` becomes `0`, and a BigInt makes the call throw.
 
 **Multiremote:** On the root, `execute` runs the script in every instance and resolves with their results, in instance order. If any instance fails, it waits for the others, then rejects with an error naming each instance that failed, e.g. `execute failed on app2: …`. To run it in one app, call it on that instance: `browser.getInstance('app1').electron.execute(...)`.
 

@@ -25,6 +25,12 @@ describe('execute', () => {
     expect(expression).toContain('__WDIO_ELECTROBUN__');
   });
 
+  it('should return a value CDP cannot send as JSON', async () => {
+    const { bridge } = makeBridge({ result: { type: 'bigint', unserializableValue: '10n' } });
+
+    await expect(execute(bridge, noNodes, () => 10n)).resolves.toBe(10n);
+  });
+
   it('should return the evaluated value', async () => {
     const { bridge } = makeBridge({ result: { value: { ok: true } } });
 

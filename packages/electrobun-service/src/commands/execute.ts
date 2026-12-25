@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
+import { type MultiTargetCdpBridge as CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ElectrobunAPIs, Result } from '@wdio/native-types';
 import { errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
@@ -42,6 +42,7 @@ export function stashedNodeResolver(browser: WebdriverIO.Browser): StashedNodeRe
 interface RemoteObject {
   type?: string;
   value?: unknown;
+  unserializableValue?: string;
   description?: string;
 }
 
@@ -129,7 +130,7 @@ function evaluatedValue<ReturnValue>(response: EvaluateResponse, context: string
       response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Unknown evaluation error';
     throw new Error(`${context} failed: ${detail}`);
   }
-  return response.result?.value as ReturnValue;
+  return remoteObjectValue(response.result ?? {}) as ReturnValue;
 }
 
 function isStashEnvelope(value: unknown, mark: string): value is Record<string, unknown> & { value: unknown } {

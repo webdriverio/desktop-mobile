@@ -92,6 +92,8 @@ sudo apt-get install webkitgtk-webdriver xvfb     # Ubuntu 26.04+, Debian 13+
 
 Runs a function or a string of code in the app's webview and resolves with its result. A function, or a string holding a function's source, receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body with `args` bound to `arguments` and returns the value of a single expression. On the multiremote root, it runs in every instance and resolves with one result per instance.
 
+`NaN`, `Infinity`, `-0` and a BigInt come back as they are. Inside an object or array, `NaN` and `Infinity` become `null`, `-0` becomes `0`, and a BigInt makes the call throw.
+
 DOM nodes and lists in the result:
 
 - An element or shadow root comes back as a W3C reference, so pass it to `browser.$()` to get an element. On Linux, WebKitWebDriver returns a shadow root as an element reference instead ([#1052](https://github.com/webdriverio/desktop-mobile/issues/1052)).
