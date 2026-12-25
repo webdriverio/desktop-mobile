@@ -151,17 +151,7 @@ export class DriverProcess {
             reject(err);
           };
           if (this.isRunning() && this._proc?.pid !== undefined) {
-            const proc = this._proc;
-            void this.terminateProcess(driverName, (signal) => {
-              if (process.platform === 'win32') {
-                killWindowsProcessTree(proc);
-                if (signal === 'SIGKILL' && !this.viaShell) {
-                  proc.kill('SIGKILL');
-                }
-              } else {
-                proc.kill(signal);
-              }
-            }).finally(finalize);
+            void this.terminateProcess(driverName).finally(finalize);
             return;
           }
           finalize();
@@ -435,10 +425,7 @@ export class DriverProcess {
     }
   }
 
-  private terminateProcess(
-    driverName: string,
-    sendSignal: (signal: NodeJS.Signals) => void = (signal) => this.kill(signal),
-  ): Promise<void> {
+  private terminateProcess(driverName: string): Promise<void> {
     const proc = this._proc;
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
       return Promise.resolve();
@@ -477,7 +464,7 @@ export class DriverProcess {
       proc.once('exit', onExit);
 
       try {
-        sendSignal('SIGTERM');
+        this.kill('SIGTERM');
       } catch {
         // Process already exited between the liveness check and kill.
         finish();
@@ -492,7 +479,7 @@ export class DriverProcess {
       shutdownTimeout = setTimeout(() => {
         log.warn(`${driverName} did not stop gracefully after ${stopTimeout}ms, forcing kill`);
         try {
-          sendSignal('SIGKILL');
+          this.kill('SIGKILL');
         } catch {
           // Process already exited before force-kill.
           finish();
