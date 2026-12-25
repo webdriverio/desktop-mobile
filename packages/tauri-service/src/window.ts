@@ -20,8 +20,6 @@ interface WindowState {
   is_focused: boolean;
 }
 
-const lastCommandCache = new Map<string, string>();
-
 const userSwitchedWindowCache = new Set<string>();
 
 const internalWindowSwitchContext = new AsyncLocalStorage<string>();
@@ -211,34 +209,12 @@ export async function switchWindowByLabel(browser: WebdriverIO.Browser, label: s
   log.debug(`Successfully switched to window: ${label}`);
 }
 
-export async function getActiveWindowLabel(browser: WebdriverIO.Browser): Promise<string> {
-  try {
-    const result = await execute(browser, ({ core }) => core.invoke('plugin:wdio|get_active_window_label'));
-    return result as string;
-  } catch (error) {
-    log.warn('Failed to get active window label:', error);
-    return 'main';
-  }
-}
-
 export async function listWindowLabels(browser: WebdriverIO.Browser): Promise<string[]> {
   const result = await execute(browser, ({ core }) => core.invoke('plugin:wdio|list_windows'));
   if (!Array.isArray(result)) {
     throw new Error(`Expected array but got ${typeof result}`);
   }
   return result as string[];
-}
-
-export async function getCurrentDevtoolsPort(browser: WebdriverIO.Browser): Promise<number | undefined> {
-  const caps = browser.capabilities as Record<string, unknown>;
-  const chromeOpts = caps['goog:chromeOptions'] as Record<string, unknown> | undefined;
-
-  if (chromeOpts?.debuggerAddress) {
-    const match = (chromeOpts.debuggerAddress as string).match(/localhost:(\d+)/);
-    return match ? parseInt(match[1], 10) : undefined;
-  }
-
-  return undefined;
 }
 
 async function sessionWindowHandle(browser: WebdriverIO.Browser): Promise<string | undefined> {
@@ -457,21 +433,11 @@ export async function ensureActiveWindowFocus(browser: WebdriverIO.Browser, comm
   }
 }
 
-export function updateLastCommand(browser: WebdriverIO.Browser, commandName: string): void {
-  lastCommandCache.set(browser.sessionId || 'default', commandName);
-}
-
-export function getLastCommand(browser: WebdriverIO.Browser): string | undefined {
-  return lastCommandCache.get(browser.sessionId || 'default');
-}
-
 export function clearWindowState(sessionId?: string): void {
   clearSessionWindowState(sessionId);
   if (sessionId) {
-    lastCommandCache.delete(sessionId);
     userSwitchedWindowCache.delete(sessionId);
   } else {
-    lastCommandCache.clear();
     userSwitchedWindowCache.clear();
   }
 }

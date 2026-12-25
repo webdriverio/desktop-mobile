@@ -248,38 +248,3 @@ export async function stopTestRunnerBackend(proc: ChildProcess): Promise<void> {
     log.warn(`Failed to stop test-runner-backend: ${errorMessage(error)}`);
   }
 }
-
-/**
- * Check if test-runner-backend is healthy
- * Useful for health checks during test execution
- *
- * @param host - Host to connect to (default: 127.0.0.1)
- * @param port - Port the backend is listening on (default: 3000)
- * @returns true if backend is accepting connections
- */
-export async function isTestRunnerBackendHealthy(host: string = '127.0.0.1', port: number = 3000): Promise<boolean> {
-  const net = await import('node:net');
-
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-
-    socket.setTimeout(2000);
-
-    socket.on('connect', () => {
-      socket.destroy();
-      resolve(true);
-    });
-
-    socket.on('error', () => {
-      socket.destroy();
-      resolve(false);
-    });
-
-    socket.on('timeout', () => {
-      socket.destroy();
-      resolve(false);
-    });
-
-    socket.connect(port, host);
-  });
-}

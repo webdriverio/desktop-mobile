@@ -17,7 +17,7 @@ import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import mockStore, { type MockOwner } from './mockStore.js';
 import { mergeOptions } from './serviceConfig.js';
 import type { DioxusCapabilities, DioxusServiceOptions } from './types.js';
-import { clearWindowState, listWindowLabels, switchWindowByLabel } from './window.js';
+import { listWindowLabels, switchWindowByLabel } from './window.js';
 
 const log = createLogger('dioxus-service', 'service');
 const interceptor = createIpcInterceptor('dioxus');
@@ -146,15 +146,9 @@ export default class DioxusWorkerService {
     return (this.instanceOptions(instanceCaps).driverProvider ?? 'embedded') === 'embedded';
   }
 
-  async after(): Promise<void> {
-    log.debug('DioxusWorkerService.after — clearing window cache');
-    clearWindowState();
-  }
-
   async afterSession(): Promise<void> {
-    log.debug('DioxusWorkerService.afterSession — clearing mock and window state');
+    log.debug('DioxusWorkerService.afterSession — clearing mock state');
     mockStore.clear();
-    clearWindowState();
   }
 
   private addDioxusApi(browser: WebdriverIO.Browser, embedded = this.isEmbedded()): void {
