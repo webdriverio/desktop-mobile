@@ -27,6 +27,40 @@ describe('Tauri Mocking', () => {
       expect(mockWriteClipboard).toHaveBeenCalledTimes(1);
       expect(mockWriteClipboard).toHaveBeenCalledWith({ content: 'test content' });
     });
+
+    describe("on the app's own calls", () => {
+      afterEach(async () => {
+        await browser.tauri.restoreAllMocks();
+      });
+
+      for (const [button, via] of [
+        ['#invoke-api-button', "invoke() from '@tauri-apps/api/core'"],
+        ['#invoke-global-button', 'window.__TAURI__.core.invoke'],
+      ] as const) {
+        it(`should mock a command the app invokes through ${via}`, async () => {
+          const mockGetPlatformInfo = await browser.tauri.mock('get_platform_info');
+          await mockGetPlatformInfo.mockReturnValue({ os: `mocked for ${button}` });
+
+          await browser.$(button).click();
+
+          await expect(browser.$('#app-call-result')).toHaveText(JSON.stringify({ os: `mocked for ${button}` }));
+          await mockGetPlatformInfo.update();
+          expect(mockGetPlatformInfo).toHaveBeenCalledTimes(1);
+        });
+      }
+
+      it("should mock plugin:event|emit for the app's emit()", async () => {
+        const mockEmit = await browser.tauri.mock('plugin:event|emit');
+
+        await browser.$('#emit-api-button').click();
+
+        await browser.waitUntil(async () => (await mockEmit.update()).mock.calls.length > 0, {
+          timeout: 5000,
+          timeoutMsg: "expected the mock to see the app's emit()",
+        });
+        expect(mockEmit).toHaveBeenCalledWith({ event: 'wdio:app-emit', payload: { from: 'app' } });
+      });
+    });
   });
 
   describe('browser.tauri.clearAllMocks', () => {
@@ -157,6 +191,15 @@ describe('Tauri Mocking', () => {
 
     it('should return false when provided with a non-mocked command', async () => {
       expect(await browser.tauri.isMockFunction('non_existent_command')).toBe(false);
+    });
+
+    it('should return false once the mock is restored', async () => {
+      const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(true);
+
+      await mockReadClipboard.mockRestore();
+
+      expect(browser.tauri.isMockFunction('read_clipboard')).toBe(false);
     });
   });
 
@@ -504,6 +547,34 @@ describe('Tauri Mocking', () => {
         const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
         expect(content).toBe('default');
       });
+
+      it('should reject with the callback error and restore the implementation', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockReturnValue('default');
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => {
+              throw new Error('callback error');
+            },
+          ),
+        ).rejects.toMatchObject({ message: 'callback error' });
+        const content = await browser.tauri.execute(({ core }) => core.invoke('read_clipboard'));
+        expect(content).toBe('default');
+      });
+
+      it('should reject with a plain error once the command is no longer mocked', async () => {
+        const mockReadClipboard = await browser.tauri.mock('read_clipboard');
+        await mockReadClipboard.mockRestore();
+
+        await expect(
+          mockReadClipboard.withImplementation(
+            () => 'temporary',
+            () => undefined,
+          ),
+        ).rejects.toThrow(/^read_clipboard is not mocked in this window$/);
+      });
     });
 
     describe('mock.calls', () => {
@@ -526,6 +597,19 @@ describe('Tauri Mocking', () => {
         const mockReadClipboard = await browser.tauri.mock('read_clipboard');
 
         expect(mockReadClipboard.mock.calls).toStrictEqual([]);
+      });
+
+      it('should keep undefined arguments', async () => {
+        const mockWriteClipboard = await browser.tauri.mock('write_clipboard');
+
+        // Call the inner mock in the page, as WebDriver arguments would turn undefined into null.
+        await browser.execute(() => {
+          // @ts-expect-error - window is available in browser context
+          window.__wdio_mocks__?.write_clipboard?.({ content: 'x', format: undefined }, undefined);
+        });
+        await mockWriteClipboard.update();
+
+        expect(mockWriteClipboard.mock.calls).toStrictEqual([[{ content: 'x', format: undefined }, undefined]]);
       });
     });
 
@@ -639,6 +723,14 @@ describe('Tauri Mocking', () => {
 
         // After tauri.execute (auto-synced), calls should be synchronized without calling update()
         expect(mockReadClipboard.mock.calls).toHaveLength(2);
+      });
+
+      it('should auto-synchronize mock calls after a click', async () => {
+        const mockGetPlatformInfo = await browser.tauri.mock('get_platform_info');
+
+        await browser.$('#invoke-api-button').click();
+
+        expect(mockGetPlatformInfo).toHaveBeenCalledTimes(1);
       });
 
       it('should synchronize mock results after update', async () => {

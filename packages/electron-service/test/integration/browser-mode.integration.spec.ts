@@ -1,13 +1,16 @@
-import type { ElectronMock } from '@wdio/native-types';
+import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
+import type { ElectronFunctionMock, ElectronServiceAPI, ElectronServiceGlobalOptions } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
-import ElectronWorkerService, { browserModeStoreKey } from '../../src/service.js';
+import ElectronWorkerService from '../../src/service.js';
 import {
   createFakeBrowser,
   createFakeMock,
+  createFakeMultiremoteBrowser,
   defer,
   type FakeBrowser,
   type FakeMock,
+  type FakeMultiremoteBrowser,
   flushMicrotasks,
 } from './helpers.js';
 
@@ -40,8 +43,7 @@ describe('browser mode — MockUpdateScheduler', () => {
 
   function seedMock(channel: string): FakeMock {
     const fake = createFakeMock(`electron.${channel}`);
-    const key = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, channel);
-    mockStore.setMockWithKey(key, fake.mock);
+    mockStore.setMock(browser as unknown as WebdriverIO.Browser, fake.mock);
     return fake;
   }
 
@@ -85,12 +87,10 @@ describe('browser mode — MockUpdateScheduler', () => {
     const serviceB = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5174' }, {});
     await serviceB.before({}, [], browserB as unknown as WebdriverIO.Browser);
 
-    const keyA = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, 'a');
-    const keyB = browserModeStoreKey(browserB as unknown as WebdriverIO.Browser, 'b');
     const fakeA = createFakeMock('electron.a');
     const fakeB = createFakeMock('electron.b');
-    mockStore.setMockWithKey(keyA, fakeA.mock);
-    mockStore.setMockWithKey(keyB, fakeB.mock);
+    mockStore.setMock(browser as unknown as WebdriverIO.Browser, fakeA.mock);
+    mockStore.setMock(browserB as unknown as WebdriverIO.Browser, fakeB.mock);
 
     const aHeld = defer<void>();
     fakeA.update.mockImplementationOnce(() => aHeld.promise);
@@ -154,8 +154,7 @@ describe('browser mode — MockUpdateScheduler', () => {
     // session that owns its own mocks.
     const instanceBrowser = createFakeBrowser();
     const fake = createFakeMock('electron.instance-channel');
-    const key = browserModeStoreKey(instanceBrowser as unknown as WebdriverIO.Browser, 'instance-channel');
-    mockStore.setMockWithKey(key, fake.mock);
+    mockStore.setMock(instanceBrowser as unknown as WebdriverIO.Browser, fake.mock);
 
     // Trigger the override registered on `browser` but pass instanceBrowser as
     // the per-instance owner — the override should route through the
@@ -182,18 +181,15 @@ describe('browser mode — registration gate', () => {
   });
 
   function seedExistingMock(channel: string) {
-    const mockClear = vi.fn().mockResolvedValue(undefined);
-    const replayBrowserImpl = vi.fn().mockResolvedValue(undefined);
+    const mockReset = vi.fn().mockResolvedValue(undefined);
     const existing = {
       __isElectronMock: true,
-      __replayBrowserImpl: replayBrowserImpl,
-      mockClear,
+      mockReset,
       getMockName: () => `electron.${channel}`,
       update: vi.fn().mockResolvedValue(undefined),
     };
-    const key = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, channel);
-    mockStore.setMockWithKey(key, existing as unknown as ElectronMock);
-    return { existing, mockClear, replayBrowserImpl };
+    mockStore.setMock(browser as unknown as WebdriverIO.Browser, existing as unknown as ElectronFunctionMock);
+    return { existing, mockReset };
   }
 
   function isLivenessScript(arg: unknown): boolean {
@@ -206,8 +202,8 @@ describe('browser mode — registration gate', () => {
     );
   }
 
-  it('should register exactly once when two concurrent mock() calls race after navigation', async () => {
-    const { mockClear, replayBrowserImpl } = seedExistingMock('appInfo:get');
+  it('should register and reset exactly once when two concurrent mock() calls race after navigation', async () => {
+    const { mockReset } = seedExistingMock('appInfo:get');
     browser.execute.mockResolvedValue(false);
 
     const api = (browser.electron as { mock: (c: string) => Promise<unknown> }).mock;
@@ -217,8 +213,7 @@ describe('browser mode — registration gate', () => {
     const registrationCalls = browser.execute.mock.calls.filter((c) => isRegistrationScript(c[0], 'appInfo:get'));
     expect(livenessCalls).toHaveLength(1);
     expect(registrationCalls).toHaveLength(1);
-    expect(replayBrowserImpl).toHaveBeenCalledTimes(1);
-    expect(mockClear).toHaveBeenCalledTimes(1);
+    expect(mockReset).toHaveBeenCalledTimes(1);
   });
 
   it('should not serialize concurrent mock() calls on different channels', async () => {
@@ -252,21 +247,20 @@ describe('browser mode — registration gate', () => {
     await p1;
   });
 
-  it('should skip re-registration when the browser side is already live', async () => {
-    const { mockClear, replayBrowserImpl } = seedExistingMock('appInfo:get');
+  it('should reset the existing mock without re-registering it when the browser side is live', async () => {
+    const { existing, mockReset } = seedExistingMock('appInfo:get');
     browser.execute.mockResolvedValue(true);
 
     const api = (browser.electron as { mock: (c: string) => Promise<unknown> }).mock;
-    await api('appInfo:get');
+    await expect(api('appInfo:get')).resolves.toBe(existing);
 
     const registrationCalls = browser.execute.mock.calls.filter((c) => isRegistrationScript(c[0], 'appInfo:get'));
     expect(registrationCalls).toHaveLength(0);
-    expect(replayBrowserImpl).not.toHaveBeenCalled();
-    expect(mockClear).not.toHaveBeenCalled();
+    expect(mockReset).toHaveBeenCalledTimes(1);
   });
 
   it('should allow a later mock() call to retry after a registration failure', async () => {
-    const { mockClear, replayBrowserImpl } = seedExistingMock('appInfo:get');
+    const { mockReset } = seedExistingMock('appInfo:get');
     let livenessCalls = 0;
     let registrationCalls = 0;
     browser.execute.mockImplementation(async (arg: unknown) => {
@@ -290,8 +284,7 @@ describe('browser mode — registration gate', () => {
     await api('appInfo:get');
     expect(livenessCalls).toBe(2);
     expect(registrationCalls).toBe(2);
-    expect(replayBrowserImpl).toHaveBeenCalledTimes(1);
-    expect(mockClear).toHaveBeenCalledTimes(1);
+    expect(mockReset).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -329,18 +322,15 @@ describe('browser mode — navigation lifecycle', () => {
   }
 
   it('should re-inject IPC and re-register the mock through a full navigation cycle', async () => {
-    const mockClear = vi.fn().mockResolvedValue(undefined);
-    const replayBrowserImpl = vi.fn().mockResolvedValue(undefined);
+    const mockReset = vi.fn().mockResolvedValue(undefined);
     const update = vi.fn().mockResolvedValue(undefined);
     const existing = {
       __isElectronMock: true,
-      __replayBrowserImpl: replayBrowserImpl,
-      mockClear,
+      mockReset,
       getMockName: () => 'electron.appInfo:get',
       update,
     };
-    const key = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, 'appInfo:get');
-    mockStore.setMockWithKey(key, existing as unknown as ElectronMock);
+    mockStore.setMock(browser as unknown as WebdriverIO.Browser, existing as unknown as ElectronFunctionMock);
 
     await browser.triggerCommand('click');
     expect(update).toHaveBeenCalledTimes(1);
@@ -360,8 +350,7 @@ describe('browser mode — navigation lifecycle', () => {
     const api = (browser.electron as { mock: (c: string) => Promise<unknown> }).mock;
     const returned = await api('appInfo:get');
     expect(returned).toBe(existing);
-    expect(replayBrowserImpl).toHaveBeenCalledTimes(1);
-    expect(mockClear).toHaveBeenCalledTimes(1);
+    expect(mockReset).toHaveBeenCalledTimes(1);
     expect(browser.execute.mock.calls.filter((c) => isRegistrationScript(c[0], 'appInfo:get'))).toHaveLength(1);
 
     browser.execute.mockResolvedValue(undefined);
@@ -369,25 +358,21 @@ describe('browser mode — navigation lifecycle', () => {
     expect(update).toHaveBeenCalledTimes(2);
   });
 
-  it('should call mockClear exactly once when several consumers race to recover after navigation', async () => {
-    const mockClear = vi.fn().mockResolvedValue(undefined);
-    const replayBrowserImpl = vi.fn().mockResolvedValue(undefined);
+  it('should reset exactly once when several consumers race to recover after navigation', async () => {
+    const mockReset = vi.fn().mockResolvedValue(undefined);
     const existing = {
       __isElectronMock: true,
-      __replayBrowserImpl: replayBrowserImpl,
-      mockClear,
+      mockReset,
       getMockName: () => 'electron.appInfo:get',
       update: vi.fn().mockResolvedValue(undefined),
     };
-    const key = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, 'appInfo:get');
-    mockStore.setMockWithKey(key, existing as unknown as ElectronMock);
+    mockStore.setMock(browser as unknown as WebdriverIO.Browser, existing as unknown as ElectronFunctionMock);
     browser.execute.mockResolvedValue(false);
 
     const api = (browser.electron as { mock: (c: string) => Promise<unknown> }).mock;
     await Promise.all([api('appInfo:get'), api('appInfo:get'), api('appInfo:get'), api('appInfo:get')]);
 
-    expect(mockClear).toHaveBeenCalledTimes(1);
-    expect(replayBrowserImpl).toHaveBeenCalledTimes(1);
+    expect(mockReset).toHaveBeenCalledTimes(1);
   });
 
   it('should not emit unhandled rejections when in-flight work completes after browser drop', async () => {
@@ -399,8 +384,7 @@ describe('browser mode — navigation lifecycle', () => {
       const fake = createFakeMock('electron.appInfo:get');
       const held = defer<void>();
       fake.update.mockImplementationOnce(() => held.promise);
-      const key = browserModeStoreKey(browser as unknown as WebdriverIO.Browser, 'appInfo:get');
-      mockStore.setMockWithKey(key, fake.mock);
+      mockStore.setMock(browser as unknown as WebdriverIO.Browser, fake.mock);
 
       const click = browser.triggerCommand('click');
 
@@ -415,5 +399,211 @@ describe('browser mode — navigation lifecycle', () => {
     } finally {
       process.off('unhandledRejection', onRejection);
     }
+  });
+});
+
+describe('browser mode — page-side mockRestore()', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it("should make the renderer's next call to a restored channel throw", async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown) =>
+      typeof script === 'string' ? await new Function('window', script)(pageWindow) : undefined,
+    );
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:5173' }, {});
+    await service.before({}, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const electronApi = (liveBrowser as unknown as { electron: ElectronServiceAPI }).electron;
+    const { invoke } = (pageWindow.electron as { ipcRenderer: { invoke: (channel: string) => Promise<unknown> } })
+      .ipcRenderer;
+
+    const mock = await electronApi.mock('get-user');
+    await mock.mockResolvedValue('user');
+    await expect(invoke('get-user')).resolves.toBe('user');
+
+    await mock.mockRestore();
+
+    await expect(invoke('get-user')).rejects.toMatchObject({
+      message: 'unmocked Electron IPC channel in browser mode: get-user',
+    });
+  });
+});
+
+describe('browser mode — multiremote mocks', () => {
+  const DEV_SERVER = 'http://localhost:5173';
+  const interceptor = createIpcInterceptor('electron');
+  const inApp = (script: string) => `return (${script})()`;
+  let root: FakeMultiremoteBrowser;
+  let instances: Map<string, FakeBrowser>;
+
+  async function setUp(
+    serviceOptions: ElectronServiceGlobalOptions = {},
+    instanceOptions: Record<'browserA' | 'browserB', ElectronServiceGlobalOptions> = { browserA: {}, browserB: {} },
+  ): Promise<ElectronWorkerService> {
+    ({ root, instances } = createFakeMultiremoteBrowser({
+      browserA: { 'wdio:electronServiceOptions': instanceOptions.browserA },
+      browserB: { 'wdio:electronServiceOptions': instanceOptions.browserB },
+    }));
+    const service = new ElectronWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER, ...serviceOptions }, {
+      browserA: { capabilities: {} },
+      browserB: { capabilities: {} },
+    } as never);
+    await service.before({}, [], root as unknown as WebdriverIO.Browser);
+    globalThis.browser = root as unknown as WebdriverIO.Browser;
+    return service;
+  }
+
+  const instance = (name: string) => instances.get(name) as FakeBrowser;
+  const electronOf = (name: string) => instance(name).electron as unknown as ElectronServiceAPI;
+  const clearExecuteCalls = () => {
+    for (const fake of [root, ...instances.values()]) {
+      fake.execute.mockClear();
+    }
+  };
+  const unregistrationScript = (channel: string) => inApp(interceptor.buildUnregistrationScript(channel));
+
+  beforeEach(() => mockStore.clear());
+  afterEach(() => {
+    mockStore.clear();
+    delete (globalThis as { browser?: unknown }).browser;
+  });
+
+  it('should give each instance its own mock of a channel, registered in its own app', async () => {
+    await setUp();
+
+    const mockA = await electronOf('browserA').mock('get-user');
+    const mockB = await electronOf('browserB').mock('get-user');
+
+    expect(mockB).not.toBe(mockA);
+    for (const name of ['browserA', 'browserB']) {
+      expect(instance(name).execute).toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('get-user')));
+    }
+    expect(root.execute).not.toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('get-user')));
+    expect(await electronOf('browserA').mock('get-user')).toBe(mockA);
+  });
+
+  it("should leave the other instance's mocks alone when one instance restores", async () => {
+    await setUp();
+    await electronOf('browserA').mock('get-user');
+    const mockB = await electronOf('browserB').mock('get-user');
+    clearExecuteCalls();
+
+    await electronOf('browserA').restoreAllMocks();
+
+    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
+    expect(instance('browserB').execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(instance('browserA') as unknown as WebdriverIO.Browser)).toEqual([]);
+    expect(mockStore.getMocks(instance('browserB') as unknown as WebdriverIO.Browser)).toEqual([
+      ['electron.get-user', mockB],
+    ]);
+  });
+
+  it("should restore every instance's mocks from the root", async () => {
+    await setUp();
+    await electronOf('browserA').mock('get-user');
+    await electronOf('browserB').mock('get-user');
+    clearExecuteCalls();
+
+    await (root.electron as unknown as ElectronServiceAPI).restoreAllMocks();
+
+    for (const name of ['browserA', 'browserB']) {
+      expect(instance(name).execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
+    }
+  });
+
+  it('should restore before each test only the instances whose capabilities set restoreMocks', async () => {
+    const service = await setUp({}, { browserA: { restoreMocks: true }, browserB: {} });
+    await electronOf('browserA').mock('get-user');
+    await electronOf('browserB').mock('get-user');
+    clearExecuteCalls();
+
+    await expect(service.beforeTest()).resolves.toBeUndefined();
+
+    expect(instance('browserA').execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
+    expect(instance('browserB').execute).not.toHaveBeenCalled();
+  });
+
+  it('should restore every instance before each test when the service sets restoreMocks', async () => {
+    const service = await setUp({ restoreMocks: true });
+    await electronOf('browserA').mock('get-user');
+    await electronOf('browserB').mock('get-user');
+    clearExecuteCalls();
+
+    await expect(service.beforeTest()).resolves.toBeUndefined();
+
+    for (const name of ['browserA', 'browserB']) {
+      expect(instance(name).execute).toHaveBeenCalledWith(unregistrationScript('get-user'));
+    }
+  });
+
+  it("should sync only the instance's own mocks after it emits an event", async () => {
+    await setUp();
+    const fakeA = createFakeMock('electron.get-user');
+    const fakeB = createFakeMock('electron.get-user');
+    mockStore.setMock(instance('browserA') as unknown as WebdriverIO.Browser, fakeA.mock);
+    mockStore.setMock(instance('browserB') as unknown as WebdriverIO.Browser, fakeB.mock);
+
+    await electronOf('browserA').emitEvent('ping');
+
+    expect(fakeA.update).toHaveBeenCalledOnce();
+    expect(fakeB.update).not.toHaveBeenCalled();
+  });
+
+  it('should scope isMockFunction(channel) to each instance and aggregate on the root', async () => {
+    await setUp();
+    const mockA = await electronOf('browserA').mock('get-user');
+    await electronOf('browserB').mock('only-b');
+
+    expect(electronOf('browserA').isMockFunction('get-user')).toBe(true);
+    expect(electronOf('browserA').isMockFunction('only-b')).toBe(false);
+    expect(electronOf('browserB').isMockFunction('only-b')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('get-user')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('only-b')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('unmocked')).toBe(false);
+    expect(electronOf('browserA').isMockFunction(mockA)).toBe(true);
+
+    await mockA.mockRestore();
+    expect(electronOf('browserA').isMockFunction('get-user')).toBe(false);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('get-user')).toBe(false);
+    expect(electronOf('browserB').isMockFunction('only-b')).toBe(true);
+  });
+});
+
+describe('browser mode — set per multiremote instance', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it('should navigate each instance to its dev server and intercept its IPC', async () => {
+    const caps: Record<string, WebdriverIO.Capabilities> = {
+      browserA: { 'wdio:electronServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:5173' } },
+      browserB: { 'wdio:electronServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:5174' } },
+    };
+    const { root, instances } = createFakeMultiremoteBrowser(caps);
+    const browserA = instances.get('browserA') as FakeBrowser;
+    const browserB = instances.get('browserB') as FakeBrowser;
+    const capabilities = {
+      browserA: { capabilities: caps.browserA },
+      browserB: { capabilities: caps.browserB },
+    } as unknown as WebdriverIO.Capabilities;
+    const service = new ElectronWorkerService({}, capabilities);
+
+    await service.before(capabilities, [], root as unknown as WebdriverIO.MultiRemoteBrowser);
+
+    const injectionScript = createIpcInterceptor('electron').buildBrowserIpcInjectionScript();
+    expect(browserA.url).toHaveBeenCalledWith('http://localhost:5173');
+    expect(browserB.url).toHaveBeenCalledWith('http://localhost:5174');
+    expect(browserA.execute).toHaveBeenCalledWith(injectionScript);
+    expect(browserB.execute).toHaveBeenCalledWith(injectionScript);
+
+    browserA.execute.mockClear();
+    browserB.execute.mockClear();
+    const mock = await (browserA.electron as unknown as ElectronServiceAPI).mock('appInfo:get');
+
+    expect(mock.getMockName()).toBe('electron.appInfo:get');
+    expect(browserA.execute).toHaveBeenCalled();
+    expect(browserB.execute).not.toHaveBeenCalled();
   });
 });

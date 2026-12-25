@@ -11,12 +11,29 @@ The following methods are available on the `browser.tauri` object when connected
 Execute JavaScript code in the Tauri frontend context. Requires tauri-plugin-wdio to be installed and configured.
 
 **Parameters:**
+
 - `script` (Function | string) - JavaScript code to execute. If a function, it receives `{ core: { invoke } }` as the first parameter. `core.invoke` goes through any mocks set up in that window with `browser.tauri.mock()`.
 - `...args` (any[]) - Additional arguments passed to the script
 
 **Returns:** `Promise<Awaited<ReturnValue>>`
 
+A function script is serialised and runs in the app, so it can't use the test's variables or call WebdriverIO commands. Pass values in `args`.
+
+With the embedded provider:
+
+- A DOM element or shadow root in the result comes back as a W3C reference, as from `browser.execute()`. Pass it to `browser.$()` to get an element.
+- Any other object that is iterable and has a numeric `length`, such as a `NodeList`, an `HTMLCollection`, `el.classList` or a typed array, comes back as an array.
+- A reference in the arguments, or an element from `browser.$()`, reaches the script as its node.
+- The script runs in the top document of the window the service targets, as the mocks do: the [`windowLabel`](./configuration.md#windowlabel-string-optional) option's window (`main` unless set), the window the session last moved to, or the one a per-call `windowLabel` names.
+
+As with `browser.$()`, a reference only works in the document it came from. One in the result works while the session is in that window and not in a frame, and one passed in must come from that window's top document.
+
+The `tauri-plugin-wdio-webdriver` crate does these conversions, so update it along with the service. An older crate leaves elements as they are: one in the result comes back as `{}` or makes the call time out, depending on the platform, and a reference in the arguments reaches the script as a plain object.
+
+**Multiremote:** On the root, `execute` runs the script in every instance and resolves with their results, in instance order. It rejects if any instance fails, and the error names each one. To run it in one app, call it on that instance: `browser.getInstance('app1').tauri.execute(...)`. A reference belongs to the instance it came from, so pass it to that instance's `execute`, not the root's.
+
 **Example:**
+
 ```typescript
 // Call your app's commands
 const info = await browser.tauri.execute(({ core }) => core.invoke<PlatformInfo>('get_platform_info'));
@@ -33,6 +50,8 @@ const href = await browser.tauri.execute('window.location.href');
 
 **Note:** Requires tauri-plugin-wdio to be installed. See [Plugin Setup](./plugin-setup.md).
 
+With the external and CrabNebula providers, the script runs through the WebDriver session, so a DOM element in the result comes back as a W3C reference, as from `browser.execute()`, and a reference or an element from `browser.$()` in the arguments reaches the script as its node, as with the embedded provider. There are two exceptions: on Linux, WebKitWebDriver returns a shadow root as an element reference ([#1052](https://github.com/webdriverio/desktop-mobile/issues/1052)), and on CrabNebula's macOS driver, an element in the result comes back as `{}` and a reference in the arguments reaches the script as a plain object ([#1060](https://github.com/webdriverio/desktop-mobile/issues/1060)).
+
 **Browser Mode:** Not available. `browser.tauri.execute()` requires a live Tauri backend and plugin bridge. Use `browser.execute()` for renderer-side code, or `browser.tauri.mock()` to intercept Tauri commands.
 
 ---
@@ -44,6 +63,7 @@ Emit a Tauri event to all listeners registered via `listen()` or `once()` in the
 The call skips any mocks of `plugin:event|emit` / `plugin:event|emit_to`, so it always reaches the listeners. On the multiremote root, it emits on every instance.
 
 **Parameters:**
+
 - `event` (string) - The event name to emit
 - `payload?` (T) - Optional payload, JSON-serialized to listeners
 - `target?` (string | TauriEventTarget) - Optional target. A string is a label, the same as `{ kind: 'AnyLabel', label }`. A listener receives the event when:
@@ -56,6 +76,7 @@ The call skips any mocks of `plugin:event|emit` / `plugin:event|emit_to`, so it 
 **Returns:** `Promise<void>`
 
 **Example:**
+
 ```typescript
 // Frontend subscribes via @tauri-apps/api/event
 import { listen } from '@tauri-apps/api/event';
@@ -74,28 +95,35 @@ await browser.tauri.emitEvent('focus-window', undefined, 'main');
 **Browser Mode:** Routes through the in-page registry installed by the IPC injection. `listen()`, `once()`, and `unlisten()` work as expected. See the [Events section in the Browser Mode guide](./browser-mode.md#events) for details.
 
 **See Also:**
+
 - [Browser Mode Guide — Events](./browser-mode.md#events)
 
 ---
 
 ### `browser.tauri.mock(command)`
 
-Mock a specific Tauri backend command. Returns a TauriMock object for configuring the mock behavior.
+Mock a specific Tauri backend command. Returns a `TauriMock` object for configuring the mock behavior. Calling it again for a command that's already mocked resets the existing mock and returns it, and puts it back in the page if a reload or navigation removed it.
 
 **Parameters:**
+
 - `command` (string) - Name of the Tauri command to mock
 
 **Returns:** `Promise<TauriMock>`
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('read_file');
 await mock.mockReturnValue('mocked file content');
 
-// Now calling invoke('read_file', ...) returns 'mocked file content'
+// invoke('read_file') now returns 'mocked file content', in the app and in execute()
 const content = await browser.tauri.execute(({ core }) => core.invoke('read_file'));
 expect(content).toBe('mocked file content');
 ```
+
+The mock sees every call to the command in the mock's window: the app's `invoke()` from `@tauri-apps/api/core`, `window.__TAURI__.core.invoke`, the helpers built on them (mock `plugin:event|emit` to see the app's `emit()` calls), and `core.invoke` in `browser.tauri.execute()`. A call from the app passes the mock its arguments as Tauri sends them over IPC: a JSON copy of the arguments, or the bytes of a binary payload.
+
+**Note:** A mock stays in the window that was selected when `mock()` created it, even after `switchWindow()`, and calling `mock()` again returns it there unless that window has closed. To mock the command in another window, call `mockRestore()`, switch windows and call `mock()` again.
 
 **Browser Mode:** Works in browser mode — this is the primary testing API in browser mode. The `command` argument is the Tauri command name (matching what the frontend passes to `invoke()`). Trigger the command via a UI interaction or `browser.execute(() => window.__TAURI_INTERNALS__.invoke('command-name'))`, then call `update()` and assert.
 
@@ -114,74 +142,100 @@ expect(mockReadFile).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance.
+**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').tauri.mock('read_file')` and `browser.getInstance('app2').tauri.mock('read_file')` return different mocks, each registered in its own app. `clearAllMocks()`, `resetAllMocks()`, `restoreAllMocks()` and `isMockFunction('read_file')` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` throws: create a mock on each instance instead.
 
 **See Also:**
+
 - [Browser Mode Guide](./browser-mode.md)
 
 ---
 
-### `browser.tauri.isMockFunction(fn)`
+### `browser.tauri.isMockFunction(commandOrFn)`
 
-Check if a value is a Tauri mock function. This is a TypeScript type guard.
+Check whether a command is mocked, or whether a value is a Tauri mock.
 
 **Parameters:**
-- `fn` (unknown) - Value to check
 
-**Returns:** `boolean` (type narrows to `TauriMockInstance` when true)
+- `commandOrFn` (string | unknown) - A command name, or a value to check
+
+**Returns:** `boolean`
+
+- With a command name, `true` while a mock for that command is registered. `mockRestore()` and `restoreAllMocks()` unregister it. In multiremote, an instance checks its own mocks, and the root checks every instance's.
+- With any other value, `true` if it's a Tauri mock. This form is a TypeScript type guard: the type narrows to `TauriMockInstance`.
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('clipboard_read');
+
+expect(browser.tauri.isMockFunction('clipboard_read')).toBe(true);
+
 if (browser.tauri.isMockFunction(mock)) {
   // TypeScript knows mock is TauriMockInstance here
-  expect(mock.mock.calls).toHaveLength(1);
+  expect(mock.mock.calls).toHaveLength(0);
 }
 ```
 
 ---
 
-### `browser.tauri.clearAllMocks(commandPrefix?)`
+### `browser.tauri.clearAllMocks(target?)`
 
 Clear all mock call history and reset results, but keep the mock implementations in place. In multiremote, an instance clears only its own mocks, and the root clears every instance's.
 
 **Parameters:**
-- `commandPrefix` (string, optional) - If provided, only mocks with command names starting with this prefix will be cleared
+
+- `target` (string, optional) - Clear only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 **Example:**
+
 ```typescript
 // Clear all mocks
 await browser.tauri.clearAllMocks();
 
-// Clear only clipboard-related mocks
-await browser.tauri.clearAllMocks('clipboard');
+// Clear only the mocks of commands that start with read_
+await browser.tauri.clearAllMocks('read_*');
+```
+
+#### Targets
+
+A target names a command, such as `'read_file'`. A target without a `*` matches only the command of that name: `'read'` doesn't cover `read_file`. A `*` matches any characters: `'read_*'` covers `read_file` and `read_dir`, and `'plugin:event|*'` covers every command of the event plugin. Every other character matches literally.
+
+To apply a target before each test, call the matching method in a hook instead of setting [`clearMocks`, `resetMocks` or `restoreMocks`](./configuration.md#clearmocks-boolean-optional):
+
+```typescript
+beforeEach(async () => {
+  await browser.tauri.restoreAllMocks('read_*');
+});
 ```
 
 ---
 
-### `browser.tauri.resetAllMocks(commandPrefix?)`
+### `browser.tauri.resetAllMocks(target?)`
 
 Reset all mocks to their initial state (clears implementations and call history). In multiremote, an instance resets only its own mocks, and the root resets every instance's.
 
 **Parameters:**
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are reset
+
+- `target` (string, optional) - Reset only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `browser.tauri.restoreAllMocks(commandPrefix?)`
+### `browser.tauri.restoreAllMocks(target?)`
 
 Remove all mocks and restore original command implementations. In multiremote, an instance restores only its own mocks, and the root restores every instance's.
 
 **Parameters:**
-- `commandPrefix` (string, optional) - If provided, only mocks with matching prefix are restored
+
+- `target` (string, optional) - Restore only the mocks of this target. See [Targets](#targets).
 
 **Returns:** `Promise<void>`
 
 **Example:**
+
 ```typescript
 await browser.tauri.restoreAllMocks();
 // Commands now call the real Tauri backend again
@@ -194,11 +248,13 @@ await browser.tauri.restoreAllMocks();
 Trigger a deeplink to the Tauri application for testing protocol handlers. With the `embedded` provider, and CrabNebula on macOS, it has tauri-plugin-wdio emit the deep-link plugin's `deep-link://new-url` event inside the app, which needs `wdio:allow-emit-deep-link` in the app's capabilities (`wdio:default` includes it). Otherwise it opens the URL through the OS (`rundll32` on Windows, `gio open` on Linux). Either way, the app's `onOpenUrl` / `on_open_url` handlers receive it. On Windows and Linux, the OS route needs the single-instance plugin; see [How the Deeplink Reaches Your App](./deeplink-testing.md#how-the-deeplink-reaches-your-app).
 
 **Parameters:**
+
 - `url` (string) - The deeplink URL to trigger (e.g., `'myapp://open?file=test.txt'`)
 
 **Returns:** `Promise<void>`
 
 **Example:**
+
 ```typescript
 await browser.tauri.triggerDeeplink('myapp://open?file=test.txt');
 
@@ -212,20 +268,26 @@ await browser.waitUntil(async () => {
 
 See [Deeplink Testing](./deeplink-testing.md) for full usage guide.
 
+**Multiremote:** With the `embedded` provider, and CrabNebula on macOS, an instance's call reaches only that instance, and the root's reaches every instance. On the OS route, it throws in a session where two instances run the same app. See [Multiremote](./deeplink-testing.md#multiremote).
+
 **Browser Mode:** Not available. There is no Tauri process to receive the deeplink.
 
 ---
 
 ### `browser.tauri.switchWindow(label)`
 
-Switch the active Tauri window for subsequent operations. Changes the window that `browser.tauri.execute()` and other Tauri-specific operations target.
+Switch the active Tauri window for subsequent operations. Changes the window that `browser.tauri.execute()` and other Tauri-specific operations target. Existing mocks stay in the window they were created in.
+
+`browser.switchToWindow()` changes that window too, and so does the service when it moves the session to the focused window before an element command. The service stops moving the session once you switch windows yourself.
 
 **Parameters:**
+
 - `label` (string) - The window label to switch to (e.g., `'main'`, `'settings'`)
 
 **Returns:** `Promise<void>`
 
 **Example:**
+
 ```typescript
 // Switch to the settings window
 await browser.tauri.switchWindow('settings');
@@ -250,26 +312,33 @@ Get a list of all available Tauri window labels in the application.
 **Returns:** `Promise<string[]>`
 
 **Example:**
+
 ```typescript
 const windows = await browser.tauri.listWindows();
 console.log(windows); // ['main', 'settings', 'dialog']
 ```
 
+**Multiremote:** On the root, `listWindows` resolves with one list per instance, in instance order, e.g. `[['main'], ['main', 'settings']]`. If any instance fails, it rejects with an error naming each instance that failed.
+
 **Browser Mode:** Not available. Throws for the same reason as `switchWindow()`.
 
 ---
 
-## Updating browser.tauri.execute with Per-Call Options
+## Per-Call Options for `browser.tauri.execute`
 
 The `execute` method supports optional per-call options to override session defaults:
 
 **Parameters:**
+
 - `script` (Function | string) - JavaScript code to execute
 - `options` (object, optional) - Per-call execution options
   - `windowLabel` (string) - Override the default window for this call only
 - `...args` (any[]) - Additional arguments passed to the script
 
+With the external and CrabNebula providers, a script for a window other than the session's current one runs through the plugin's IPC, so a DOM element in its result comes back as `{}`, and a reference in its arguments reaches the script as a plain object. A reference only works in the window it came from: switch to the window with `browser.tauri.switchWindow()` first.
+
 **Example:**
+
 ```typescript
 import { withExecuteOptions } from '@wdio/tauri-service';
 
@@ -300,6 +369,7 @@ Set a custom implementation function for the mock.
 **Returns:** `Promise<TauriMock>`
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('calculate');
 await mock.mockImplementation(async (args) => args.x + args.y);
@@ -325,6 +395,7 @@ Set the mock to always return a specific value.
 **Returns:** `Promise<TauriMock>`
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('get_user');
 await mock.mockReturnValue({ id: 1, name: 'John' });
@@ -339,6 +410,7 @@ Set the mock to return a specific value for the next call only.
 **Returns:** `Promise<TauriMock>`
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('counter');
 await mock.mockReturnValueOnce(1);
@@ -371,6 +443,7 @@ Set the mock to return a promise that rejects with an error.
 **Returns:** `Promise<TauriMock>`
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('risky_operation');
 await mock.mockRejectedValue(new Error('Operation failed'));
@@ -440,9 +513,12 @@ Sync mock call data from the inner mock (app context) to the outer mock (test pr
 
 ### `withImplementation(implFn, callbackFn)`
 
-Temporarily use a different implementation while a callback runs, and return the callback's result. The callback runs in the app's frontend like an `execute()` script, and receives the same `{ core: { invoke } }`. The implementation is restored when the callback returns, or when its promise settles. Mocks are per window, so this rejects if the command isn't mocked in the current window.
+Temporarily use a different implementation while a callback runs, and return the callback's result. The callback runs in the mock's window like an `execute()` script, and receives the same `{ core: { invoke } }`. The implementation is restored when the callback returns, or when its promise settles.
+
+`implFn` and the callback are serialised and run in the app, so neither can use the test's variables or call WebdriverIO commands.
 
 **Example:**
+
 ```typescript
 const mock = await browser.tauri.mock('my_command');
 await mock.mockReturnValue('default');
@@ -461,9 +537,9 @@ console.log(after); // 'default'
 
 ### Mock Properties
 
-- `mock.calls` - Array of call arguments
-- `mock.results` - Array of call results
-- `__isTauriMock` - Boolean flag identifying Tauri mocks
+- `mock.mock.calls` - The arguments of each call
+- `mock.mock.results` - The result of each call
+- `mock.__isTauriMock` - `true` on a Tauri mock
 
 ---
 
@@ -476,14 +552,18 @@ These functions are exported from `@wdio/tauri-service` for use in standalone mo
 Initialize the Tauri service in standalone mode. Use this when you want to manage the session manually outside of WebdriverIO's lifecycle.
 
 **Parameters:**
-- `capabilities` (Capabilities) - WebdriverIO capabilities with Tauri options
-- `globalOptions?` (TauriServiceGlobalOptions & StandaloneSessionOptions) - Global service and standalone session options
+
+- `capabilities` (`TauriCapabilities`) - The session's capabilities, typically built with [`createTauriCapabilities()`](#createtauricapabilitiesoptions)
+- `globalOptions?` (`TauriServiceGlobalOptions & StandaloneSessionOptions`) - The service-level options, such as `devServer` and `tauriDriverPort`, as you'd pass them to the service in a WebdriverIO config, and `connectionRetryTimeout`, the timeout in milliseconds for each WebDriver request. The `'wdio:tauriServiceOptions'` in the capabilities take precedence over them, as in a WebdriverIO config.
+
+`clearMocks`, `resetMocks` and `restoreMocks` have no effect in a standalone session, which runs no tests; `startWdioSession()` logs a warning when one is set. Call `browser.tauri.clearAllMocks()`, `resetAllMocks()` or `restoreAllMocks()` yourself instead.
 
 **Returns:** `Promise<Browser>`
 
 **Example:**
+
 ```typescript
-import { startWdioSession } from '@wdio/tauri-service';
+import { cleanupWdioSession, startWdioSession } from '@wdio/tauri-service';
 
 const browser = await startWdioSession({
   browserName: 'tauri',
@@ -493,36 +573,41 @@ const browser = await startWdioSession({
 });
 
 // Use browser...
-await browser.deleteSession();
+await cleanupWdioSession(browser);
 ```
+
+See [Standalone Session](./usage-examples.md#standalone-session) for installing and using it.
 
 ### `cleanupWdioSession(browser)`
 
-Clean up a Tauri session started with `startWdioSession`.
+Clean up a Tauri session started with `startWdioSession`: it runs the service's `after` and `afterSession` cleanup, ends the session and stops the driver. Use it instead of `browser.deleteSession()`.
 
 **Parameters:**
+
 - `browser` (WebdriverIO.Browser) - Browser instance to clean up
 
 **Returns:** `Promise<void>`
 
 ---
 
-### `createTauriCapabilities(appBinaryPath, options?)`
+### `createTauriCapabilities(options)`
 
-Create Tauri-specific capabilities for use in WebdriverIO config.
+Build a capability for `startWdioSession()` or a WebdriverIO config.
 
 **Parameters:**
-- `appBinaryPath` (string) - Path to the Tauri app binary
-- `options?` (Partial<TauriServiceOptions>) - Optional Tauri service options
+
+- `options` - The service options for this capability. `appBinaryPath` is required unless `mode` is `'browser'`. Set `mode` and `appBinaryPath` here, even if you pass other options to `startWdioSession()`.
 
 **Returns:** `TauriCapabilities`
 
 **Example:**
+
 ```typescript
 import { createTauriCapabilities } from '@wdio/tauri-service';
 
-const capabilities = createTauriCapabilities('./path/to/app.exe', {
-  captureBackendLogs: true,
+const capabilities = createTauriCapabilities({
+  appBinaryPath: './path/to/app.exe',
+  appArgs: ['--debug'],
 });
 ```
 
@@ -530,7 +615,7 @@ const capabilities = createTauriCapabilities('./path/to/app.exe', {
 
 ## Exported Types
 
-### `TauriCapabilities`
+The package exports the `TauriCapabilities`, `TauriServiceOptions` and `TauriServiceGlobalOptions` types. [Configuration](./configuration.md) describes every option, including the capability's [`webviewOptions`](./configuration.md#webviewoptions-windows-external-provider).
 
 ```typescript
 interface TauriCapabilities extends WebdriverIO.Capabilities {
@@ -538,65 +623,9 @@ interface TauriCapabilities extends WebdriverIO.Capabilities {
   'tauri:options'?: {
     application: string;
     args?: string[];
-    webviewOptions?: {
-      width?: number;
-      height?: number;
-    };
+    webviewOptions?: TauriWebviewOptions;
   };
   'wdio:tauriServiceOptions'?: TauriServiceOptions;
-}
-```
-
-### `TauriServiceOptions`
-
-```typescript
-interface TauriServiceOptions {
-  appBinaryPath?: string;
-  appArgs?: string[];
-  tauriDriverPort?: number;
-  tauriDriverPath?: string;
-  logLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  startTimeout?: number;
-  captureBackendLogs?: boolean;
-  captureFrontendLogs?: boolean;
-  backendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  frontendLogLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-  driverProvider?: 'embedded' | 'external' | 'crabnebula';
-  embeddedPort?: number;
-  statusPollTimeout?: number;
-  crabnebulaDriverPath?: string;
-  crabnebulaManageBackend?: boolean;
-  crabnebulaBackendPort?: number;
-  windowLabel?: string;
-  clearMocks?: boolean;
-  clearMocksPrefix?: string;
-  resetMocks?: boolean;
-  resetMocksPrefix?: string;
-  restoreMocks?: boolean;
-  restoreMocksPrefix?: string;
-  env?: Record<string, string>;
-  autoInstallTauriDriver?: boolean;
-  autoDownloadEdgeDriver?: boolean;
-  logDir?: string;
-}
-```
-
-### `TauriServiceGlobalOptions`
-
-Global options passed at the service level (not per-capability).
-
-### `TauriResult<T>`
-
-Uses the standard Result pattern:
-
-```typescript
-type TauriResult<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
-
-// Usage
-if (result.ok) {
-  console.log(result.value); // Success case
-} else {
-  console.error(result.error); // Error case
 }
 ```
 

@@ -35,6 +35,11 @@ describe('TauriAdapter', () => {
       const script = adapter.buildRegistrationScript('cmd');
       expect(script).toContain('__wdio_spy__');
     });
+
+    it('returns the current window label', () => {
+      const script = adapter.buildRegistrationScript('cmd');
+      expect(script).toContain('currentWindow?.label');
+    });
   });
 
   describe('buildCallDataReadScript', () => {
@@ -47,6 +52,15 @@ describe('TauriAdapter', () => {
     it('falls back to empty arrays when mockObj absent', () => {
       const script = adapter.buildCallDataReadScript('my_cmd');
       expect(script).toContain('calls: []');
+    });
+  });
+
+  describe('buildBatchCallDataReadScript', () => {
+    it('embeds every target mock name', () => {
+      const script = adapter.buildBatchCallDataReadScript(['cmd_a', 'cmd_b']);
+      expect(script.trim()).toMatch(/^\(_tauri\)/);
+      expect(script).toContain('"cmd_a"');
+      expect(script).toContain('"cmd_b"');
     });
   });
 

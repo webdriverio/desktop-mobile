@@ -148,7 +148,46 @@ describe('ElectrobunLaunchService', () => {
         { 'wdio:electrobunServiceOptions': { mode: 'native' } },
       ];
 
-      await expect(launcher.onPrepare(baseConfig, caps)).rejects.toThrow(/Mixed browser-mode and native-mode/);
+      await expect(launcher.onPrepare(baseConfig, caps)).rejects.toMatchObject({
+        message: expect.stringContaining('All Electrobun capabilities must use the same mode'),
+      });
+    });
+
+    it('should keep each capability its own devServerUrl and probe each one', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: 'http://localhost:3000' });
+      const caps: ElectrobunCapabilities[] = [
+        { 'wdio:electrobunServiceOptions': { devServerUrl: 'http://localhost:3001' } },
+        {},
+      ];
+
+      await launcher.onPrepare(baseConfig, { appA: { capabilities: caps[0] }, appB: { capabilities: caps[1] } });
+
+      expect(caps[0]['wdio:electrobunServiceOptions']?.devServerUrl).toBe('http://localhost:3001');
+      expect(caps[1]['wdio:electrobunServiceOptions']?.devServerUrl).toBe('http://localhost:3000');
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['http://localhost:3001', 'http://localhost:3000']);
+    });
+
+    it('should name the unreachable dev server of a later capability', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url === 'http://localhost:3001') {
+            throw new Error('ECONNREFUSED');
+          }
+          return new Response(null, { status: 200 });
+        }),
+      );
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: 'http://localhost:3000' });
+      const caps: ElectrobunCapabilities[] = [
+        {},
+        { 'wdio:electrobunServiceOptions': { devServerUrl: 'http://localhost:3001' } },
+      ];
+
+      await expect(launcher.onPrepare(baseConfig, caps)).rejects.toMatchObject({
+        message: expect.stringContaining('Dev server not reachable at http://localhost:3001'),
+      });
     });
 
     it('should NOT apply the native-mode macOS guard in browser mode on Linux', async () => {
@@ -160,6 +199,16 @@ describe('ElectrobunLaunchService', () => {
 
       expect(caps[0].browserName).toBe('chrome');
       expect(vi.mocked(resolveElectrobunApp)).not.toHaveBeenCalled();
+    });
+
+    it('should not set wdio:enforceWebDriverClassic in browser mode', async () => {
+      mockPlatform('win32');
+      const launcher = makeLauncher({ mode: 'browser', devServerUrl: 'http://localhost:3000' });
+      const caps: ElectrobunCapabilities[] = [{ browserName: 'electrobun' }];
+
+      await launcher.onPrepare(baseConfig, caps);
+
+      expect((caps[0] as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBeUndefined();
     });
   });
 
@@ -231,6 +280,49 @@ describe('ElectrobunLaunchService', () => {
       expect((cap as { browserName?: string }).browserName).toBe('MicrosoftEdge');
       // Pinned to the detected runtime version (mocked), not WDIO's Edge-browser auto-match.
       expect((cap as { browserVersion?: string }).browserVersion).toBe('148.0.3967.83');
+    });
+
+    it('should enforce classic WebDriver in native mode and preserve explicit user values across platforms', async () => {
+      const macCap: ElectrobunCapabilities = { browserName: 'electrobun' };
+      await makeLauncher({ appBinaryPath: '/apps/Demo.app' }).onPrepare(baseConfig, [macCap]);
+      expect((macCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+
+      const macExplicit: ElectrobunCapabilities = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      await makeLauncher({ appBinaryPath: '/apps/Demo.app' }).onPrepare(baseConfig, [macExplicit]);
+      expect((macExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      mockPlatform('win32');
+      const windowsApp = {
+        binaryPath: 'C:/apps/Demo/bin/launcher.exe',
+        bundlePath: 'C:/apps/Demo',
+        resourcesDir: 'C:/apps/Demo/Resources',
+        buildJsonPath: 'C:/apps/Demo/Resources/build.json',
+        renderer: 'native',
+      };
+      const winCap: ElectrobunCapabilities = { browserName: 'electrobun' };
+      const winExplicit = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      vi.mocked(resolveElectrobunApp).mockReturnValueOnce(windowsApp).mockReturnValueOnce(windowsApp);
+      await makeLauncher({ appBinaryPath: 'C:/apps/Demo/bin/launcher.exe' }).onPrepare(baseConfig, [
+        winCap,
+        winExplicit,
+      ]);
+      expect((winCap as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(true);
+      expect((winExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
+
+      mockPlatform('linux');
+      vi.mocked(resolveElectrobunApp).mockReturnValueOnce(linuxNativeApp);
+      const linuxExplicit = {
+        browserName: 'electrobun',
+        'wdio:enforceWebDriverClassic': false,
+      } as ElectrobunCapabilities;
+      await makeLauncher({ appBinaryPath: '/apps/Demo/bin/launcher' }).onPrepare(baseConfig, [linuxExplicit]);
+      expect((linuxExplicit as Record<string, unknown>)['wdio:enforceWebDriverClassic']).toBe(false);
     });
 
     it('should NOT override a user-set browserVersion on the WebView2 path (??= preserves it)', async () => {
@@ -514,6 +606,17 @@ describe('ElectrobunLaunchService', () => {
       expect(record.instanceB.capabilities['goog:chromeOptions']).toBeDefined();
     });
 
+    it('should reject multiremote instances that share one capabilities object', async () => {
+      const launcher = makeLauncher({ appBinaryPath: '/apps/Demo.app' });
+      const caps = {} as ElectrobunCapabilities;
+      const record = { instanceA: { capabilities: caps }, instanceB: { capabilities: caps } };
+
+      await expect(launcher.onPrepare(baseConfig, record)).rejects.toMatchObject({
+        name: 'SevereServiceError',
+        message: expect.stringContaining('"instanceA" and "instanceB" share one capabilities object'),
+      });
+    });
+
     it('should NOT pin the port directly — clone + port-write happen inside the spawn path', async () => {
       const launcher = makeLauncher({ appBinaryPath: '/apps/Demo.app' });
       await launcher.onPrepare(baseConfig, [{}]);
@@ -699,6 +802,28 @@ describe('ElectrobunLaunchService — devServer management', () => {
     const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER } as never);
     await launcher.onPrepare(baseConfig, [{ browserName: 'electrobun' }] as never);
     expect(startManagedDevServer).not.toHaveBeenCalled();
+  });
+
+  it('should ignore a devServer set on a capability', async () => {
+    const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER });
+    const caps = [{ 'wdio:electrobunServiceOptions': { devServer: 'pnpm dev' } }];
+
+    await launcher.onPrepare(baseConfig, caps as never);
+
+    expect(startManagedDevServer).not.toHaveBeenCalled();
+  });
+
+  it('should give every capability the managed dev server URL over its own devServerUrl', async () => {
+    const launcher = makeLauncher({ mode: 'browser', devServerUrl: DEV_SERVER, devServer: 'pnpm dev' });
+    const caps: ElectrobunCapabilities[] = [
+      { 'wdio:electrobunServiceOptions': { devServerUrl: 'http://localhost:3001' } },
+      {},
+    ];
+
+    await launcher.onPrepare(baseConfig, caps);
+
+    expect(startManagedDevServer).toHaveBeenCalledOnce();
+    expect(caps.map((cap) => cap['wdio:electrobunServiceOptions']?.devServerUrl)).toEqual([DEV_SERVER, DEV_SERVER]);
   });
 
   it('should fail fast (no spawn) when devServer is a command but devServerUrl is unset', async () => {

@@ -3,9 +3,11 @@
  * Packs the services and tests them with the apps in fixtures/package-tests, each installed in isolation.
  *
  * Usage: node scripts/test-package.ts [--package=<fixture>] [--module-type=<cjs|esm|both>] [--mode=<native|browser>]
- *   [--skip-build] [--service=<electron|tauri|dioxus|electrobun|react-native|flutter|all>]
+ *   [--skip-build] [--service=<electron|tauri|dioxus|electrobun|react-native|flutter|all>] [--wdio-catalog=<catalog>]
  *
  * `--service=all`, the default, covers electron, tauri and dioxus.
+ * `--wdio-catalog=minimum` installs the fixture's webdriverio and @wdio/* packages from that catalog, such as the
+ * previous WebdriverIO major, instead of their pinned versions.
  */
 
 import { execSync, spawn } from 'node:child_process';
@@ -15,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { readCatalogs } from './strip-fixture-catalogs.ts';
+import { multipleVersionsInTree, pinWdioToCatalog, specMajor, versionsInTree } from './switch-catalog.ts';
 
 process.on('uncaughtException', (error) => {
   console.error('❌ Uncaught Exception:', error);
@@ -32,6 +36,9 @@ const __dirname = dirname(__filename);
 const rootDir = normalize(join(__dirname, '..'));
 
 const SANDBOX_CONFIG_FILE = 'pnpm-workspace.sandbox.yaml';
+
+// A service that pins one of these gets its own nested copy, which runs apart from the test runner's.
+const SINGLE_COPY_PACKAGES = ['webdriverio', '@wdio/globals', '@wdio/types', '@wdio/logger', '@wdio/utils'];
 
 interface WorkspaceConfig {
   overrides?: Record<string, string>;
@@ -73,13 +80,21 @@ interface TestOptions {
   moduleType?: 'cjs' | 'esm' | 'both';
   // 'browser' serves the fixture's browser/ directory and runs its wdio.browser.conf.ts instead of launching the app.
   mode?: 'native' | 'browser';
+  wdioCatalog?: WdioCatalog;
+}
+
+interface WdioCatalog {
+  name: string;
+  versions: Record<string, string>;
 }
 
 function log(message: string) {
   console.log(`🔧 ${message}`);
 }
 
-function execCommand(command: string, cwd: string, description: string) {
+function execCommand(command: string, cwd: string, description: string): void;
+function execCommand(command: string, cwd: string, description: string, options: { capture: true }): string;
+function execCommand(command: string, cwd: string, description: string, options?: { capture: true }): string | void {
   log(`${description}...`);
 
   // On Windows, pnpm sometimes exits non-zero in the sandbox without printing an error, so retry it once.
@@ -89,19 +104,20 @@ function execCommand(command: string, cwd: string, description: string) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const startedAt = Date.now();
     try {
-      execSync(command, {
+      const output = execSync(command, {
         cwd: normalize(cwd),
-        stdio: 'inherit',
+        stdio: options?.capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
         encoding: 'utf-8',
         shell: process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
         timeout: COMMAND_TIMEOUT_MS,
         killSignal: 'SIGKILL',
+        maxBuffer: 256 * 1024 * 1024,
       });
       if (attempt > 1) {
         log(`(retry ${attempt - 1} succeeded)`);
       }
       log(`✅ ${description} completed`);
-      return;
+      return options?.capture ? output : undefined;
     } catch (error) {
       // Retrying a hang just spends the budget twice, so a timeout is terminal.
       if (Date.now() - startedAt >= COMMAND_TIMEOUT_MS) {
@@ -455,6 +471,7 @@ async function testExample(
   service: 'electron' | 'tauri' | 'dioxus' | 'electrobun' | 'react-native' | 'flutter',
   skipBuild: boolean,
   mode: 'native' | 'browser' = 'native',
+  wdioCatalog?: WdioCatalog,
 ) {
   const packageName = packagePath.split(/[/\\]/).pop();
   if (!packageName) {
@@ -492,6 +509,12 @@ async function testExample(
     }
 
     const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'));
+    if (wdioCatalog) {
+      const pinned = pinWdioToCatalog(packageJson, wdioCatalog.versions);
+      log(
+        `  Installing from the '${wdioCatalog.name}' catalog: ${pinned.map((dep) => `${dep}@${wdioCatalog.versions[dep]}`).join(', ')}`,
+      );
+    }
 
     // The fixture's file: overrides are relative to the monorepo and can't resolve from the temp dir.
     const sourceOverrides: Record<string, string> = fixtureConfig.overrides ?? {};
@@ -627,6 +650,34 @@ async function testExample(
     );
 
     execCommand('pnpm install', packageDir, `Installing dependencies for ${packageName}`);
+
+    const tree = JSON.parse(
+      execCommand(
+        `pnpm ls ${SINGLE_COPY_PACKAGES.join(' ')} --depth Infinity --json`,
+        packageDir,
+        `Listing the WebdriverIO packages installed for ${packageName}`,
+        { capture: true },
+      ),
+    );
+    const duplicates = multipleVersionsInTree(tree, SINGLE_COPY_PACKAGES);
+    if (Object.keys(duplicates).length > 0) {
+      throw new Error(
+        `Expected one version of each WebdriverIO package in ${packageName}, but found ${Object.entries(duplicates)
+          .map(([name, versions]) => `${name} ${versions.join(', ')}`)
+          .join('; ')}`,
+      );
+    }
+
+    if (wdioCatalog) {
+      const major = specMajor(wdioCatalog.versions.webdriverio);
+      const versions = versionsInTree(tree, 'webdriverio');
+      if (versions.length === 0 || versions.some((version) => specMajor(version) !== major)) {
+        throw new Error(
+          `Expected only webdriverio ${major}.x in ${packageName}, from the '${wdioCatalog.name}' catalog, but found ${versions.join(', ') || 'none'}`,
+        );
+      }
+      log(`  webdriverio in the sandbox: ${versions.join(', ')}`);
+    }
 
     mkdirSync(logsDir, { recursive: true });
     log(`✅ Created logs directory: ${logsDir}`);
@@ -888,12 +939,12 @@ async function testExample(
     }
 
     try {
-      const testScript =
-        mode === 'browser'
-          ? 'pnpm test:browser'
-          : service === 'tauri' && process.platform === 'darwin'
-            ? 'pnpm test:embedded'
-            : 'pnpm test';
+      let testScript = 'pnpm test';
+      if (mode === 'browser') {
+        testScript = 'pnpm test:browser';
+      } else if (service === 'tauri' && process.platform === 'darwin') {
+        testScript = 'pnpm test:embedded';
+      }
       if (mode === 'browser') {
         await execCommandAsync(testScript, packageDir, `Running ${mode} tests for ${packageName}`);
       } else {
@@ -1030,12 +1081,25 @@ async function main() {
       }
     }
 
+    const wdioCatalogName = args.find((arg) => arg.startsWith('--wdio-catalog='))?.split('=')[1];
+    let wdioCatalog: WdioCatalog | undefined;
+    if (wdioCatalogName) {
+      const versions = readCatalogs(rootDir)[wdioCatalogName];
+      if (!versions?.webdriverio) {
+        throw new Error(
+          `Invalid wdio-catalog value: ${wdioCatalogName}. It must name a catalog that lists webdriverio`,
+        );
+      }
+      wdioCatalog = { name: wdioCatalogName, versions };
+    }
+
     const options: TestOptions = {
       package: args.find((arg) => arg.startsWith('--package='))?.split('=')[1],
       skipBuild: args.includes('--skip-build'),
       service,
       moduleType,
       mode,
+      wdioCatalog,
     };
 
     let packages: {
@@ -1254,11 +1318,23 @@ async function main() {
         servicePrefixes.find(([prefix]) => packageName.startsWith(prefix))?.[1] ?? 'electron';
 
       if (detectedService === 'electron') {
-        const moduleType = packageName.endsWith('-cjs') ? 'CJS' : packageName.endsWith('-esm') ? 'ESM' : 'Unknown';
+        let moduleType = 'Unknown';
+        if (packageName.endsWith('-cjs')) {
+          moduleType = 'CJS';
+        } else if (packageName.endsWith('-esm')) {
+          moduleType = 'ESM';
+        }
         log(`Testing ${packageName} (${moduleType})`);
       }
 
-      await testExample(packagePath, packages, detectedService, options.skipBuild ?? false, options.mode);
+      await testExample(
+        packagePath,
+        packages,
+        detectedService,
+        options.skipBuild ?? false,
+        options.mode,
+        options.wdioCatalog,
+      );
     }
 
     log(`🎉 All package tests completed successfully!`);

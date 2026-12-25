@@ -13,8 +13,8 @@
 
 import { fn as vitestFn } from '@wdio/native-spy';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
-import type { AbstractFn, DioxusMock } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import type { AbstractFn, DioxusAPIs, DioxusMock } from '@wdio/native-types';
+import { createLogger, runThenSync } from '@wdio/native-utils';
 
 import { runInterceptorScript } from './commands/execute.js';
 import mockStore from './mockStore.js';
@@ -138,8 +138,8 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
   };
 
   mock.mockReset = async () => {
-    const currentName = outerMock.getMockName();
     await runInterceptorScript<void>(browserToUse, interceptor.buildInnerInvocationScript(command, 'mockReset'));
+    const currentName = outerMock.getMockName();
     // native-spy's reset calls mock.mockClear(), which this file replaced with a call into the app.
     // Put the local clear back while it runs, so only the outer mock is reset.
     const asyncMockClear = mock.mockClear;
@@ -153,12 +153,23 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
+  const storeKey = `dioxus.${command}`;
+  let ownsCommand = true;
+  const isReplaced = () =>
+    mockStore.getMocks(browserToUse).some(([key, stored]) => key === storeKey && stored !== mock);
   mock.mockRestore = async () => {
+    // Commands are registered by name, so only the mock that owns the command may unregister it.
+    if (!ownsCommand || isReplaced()) {
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browserToUse, interceptor.buildUnregistrationScript(command));
+      ownsCommand = false;
     } finally {
       outerMockClear();
-      mockStore.deleteMock(`dioxus.${command}`);
+      if (!isReplaced()) {
+        mockStore.deleteMock(browserToUse, storeKey);
+      }
     }
     return mock;
   };
@@ -168,7 +179,19 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
-  mockStore.setMock(mock);
+  mock.withImplementation = async <ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (dx: DioxusAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>> => {
+    const script = interceptor.buildWithImplementationScript(
+      command,
+      implFn,
+      callbackFn as (...a: unknown[]) => unknown,
+    );
+    return runThenSync(mock, () => runInterceptorScript<Awaited<ReturnValue>>(browserToUse, script));
+  };
+
+  mockStore.setMock(browserToUse, mock);
   log.debug(`[${command}] Mock ready`);
   return mock;
 }

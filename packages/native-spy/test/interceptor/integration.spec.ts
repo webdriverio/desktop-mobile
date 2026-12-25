@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createIpcInterceptor } from '../../src/interceptor/index.js';
+import { type BatchCallDataTarget, createIpcInterceptor } from '../../src/interceptor/index.js';
 import { fn } from '../../src/mock.js';
 
 type SyntheticWindow = {
@@ -27,6 +27,58 @@ function evalScript(script: string, win: SyntheticWindow): unknown {
 describe('TauriAdapter integration (synthetic window)', () => {
   const interceptor = createIpcInterceptor('tauri');
 
+  describe('buildRegistrationCheckScript', () => {
+    it('should report whether the page holds the mock', () => {
+      const win = makeSyntheticWindow();
+      const check = interceptor.buildRegistrationCheckScript('my_cmd');
+      expect(evalScript(check, win)).toBe(false);
+
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      expect(evalScript(check, win)).toBe(true);
+    });
+
+    it('should report false when the page has no mocks at all', () => {
+      const win = makeSyntheticWindow() as Partial<SyntheticWindow>;
+      delete win.__wdio_mocks__;
+      expect(evalScript(interceptor.buildRegistrationCheckScript('my_cmd'), win as SyntheticWindow)).toBe(false);
+    });
+
+    it('should escape a name that could break out of a script', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const check = interceptor.buildRegistrationCheckScript(name);
+      expect(check).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      win.__wdio_mocks__[name] = fn();
+      expect(evalScript(check, win)).toBe(true);
+    });
+
+    it('should escape the name in the scripts that register and unregister the mock', () => {
+      const name = 'a\u2028b\u2029c</script>';
+      const register = interceptor.buildRegistrationScript(name);
+      const unregister = interceptor.buildUnregistrationScript(name);
+      expect(register).not.toMatch(/[\u2028\u2029<]/);
+      expect(unregister).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(register, win);
+      expect(win.__wdio_mocks__[name].getMockName()).toBe(`tauri.${name}`);
+      evalScript(unregister, win);
+      expect(win.__wdio_mocks__[name]).toBeUndefined();
+    });
+
+    it('should escape a setter value and still hand the page the exact value', () => {
+      const value = { text: 'a\u2028b\u2029c</script>', url: 'https://example.com/a' };
+      const setter = interceptor.buildInnerSetterScript('my_cmd', 'mockReturnValue', value);
+      expect(setter).not.toMatch(/[\u2028\u2029<]/);
+
+      const win = makeSyntheticWindow();
+      evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+      evalScript(setter, win);
+      expect(win.__wdio_mocks__.my_cmd()).toEqual(value);
+    });
+  });
+
   describe('buildRegistrationScript', () => {
     it('should create a mock in __wdio_mocks__', () => {
       const win = makeSyntheticWindow();
@@ -43,6 +95,15 @@ describe('TauriAdapter integration (synthetic window)', () => {
       mock('some_arg');
       evalScript(script, win);
       expect(win.__wdio_mocks__.my_cmd.mock.calls).toHaveLength(0);
+    });
+
+    it('should return the label of the window it ran in', () => {
+      const win = {
+        ...makeSyntheticWindow(),
+        __TAURI_INTERNALS__: { metadata: { currentWindow: { label: 'settings' } } },
+      };
+      const script = interceptor.buildRegistrationScript('my_cmd');
+      expect(evalScript(script, win)).toBe('settings');
     });
   });
 
@@ -227,5 +288,189 @@ describe('ElectronAdapter integration (synthetic window)', () => {
 
     await expect(evalScript(script, win)).rejects.toMatchObject({ message: 'my-channel is not mocked in this window' });
     expect(called).toBe(false);
+  });
+});
+
+// Native mode records with native-spy's `fn`; browser mode with the injection script's `createMockFn`.
+const callDataCases = (['tauri', 'electron', 'dioxus'] as const).flatMap((framework) =>
+  (['native-spy', 'browser-mode'] as const).map((spy) => [framework, spy] as const),
+);
+
+describe.each(callDataCases)('%s call data read with the %s spy (synthetic window)', (framework, spy) => {
+  const interceptor = createIpcInterceptor(framework);
+
+  function makeWindow(): SyntheticWindow {
+    if (spy === 'native-spy') {
+      return makeSyntheticWindow();
+    }
+    const win = {} as SyntheticWindow;
+    new Function('window', interceptor.buildBrowserIpcInjectionScript())(win);
+    return win;
+  }
+
+  function setup() {
+    const win = makeWindow();
+    evalScript(interceptor.buildRegistrationScript('my_cmd'), win);
+    return { win, mock: win.__wdio_mocks__.my_cmd };
+  }
+
+  // WebDriver and CDP return the result as JSON, so clone it the same way.
+  function read(win: SyntheticWindow) {
+    const raw = JSON.parse(JSON.stringify(evalScript(interceptor.buildCallDataReadScript('my_cmd'), win)));
+    return interceptor.parseCallData(raw);
+  }
+
+  it('should keep undefined arguments and the call length', () => {
+    const { win, mock } = setup();
+    mock({ a: 1 }, undefined);
+    mock(undefined);
+    mock();
+
+    expect(read(win).calls).toStrictEqual([[{ a: 1 }, undefined], [undefined], []]);
+  });
+
+  it('should keep undefined inside nested arrays and objects', () => {
+    const { win, mock } = setup();
+    mock([1, undefined, 2], { a: undefined, b: { c: undefined } });
+
+    expect(read(win).calls).toStrictEqual([[[1, undefined, 2], { a: undefined, b: { c: undefined } }]]);
+  });
+
+  it('should keep null distinct from undefined', () => {
+    const { win, mock } = setup();
+    mock(null, undefined);
+    mock.mockReturnValueOnce(null);
+    mock();
+    mock();
+
+    const data = read(win);
+    expect(data.calls[0]).toStrictEqual([null, undefined]);
+    expect(data.results.map((r) => r.value)).toStrictEqual([undefined, null, undefined]);
+  });
+
+  it("should replace a value that can't be copied, and keep the rest of the read", () => {
+    const { win, mock } = setup();
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    mock.mockReturnValueOnce(cycle);
+    mock('a', 1n);
+    mock('b');
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([['a', expect.stringContaining('[unserializable: ')], ['b']]);
+    expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
+  });
+
+  it('should copy a function argument as null, and a function result as undefined', () => {
+    const { win, mock } = setup();
+    mock.mockReturnValueOnce(() => 1);
+    mock(() => 1);
+
+    const data = read(win);
+    expect(data.calls).toStrictEqual([[null]]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
+  });
+
+  it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {
+    const { win, mock } = setup();
+    mock({ a: 1 }, undefined);
+
+    const outer = fn();
+    for (const args of read(win).calls) {
+      outer(...args);
+    }
+    expect(outer).toHaveBeenCalledWith({ a: 1 }, undefined);
+    expect(outer).not.toHaveBeenCalledWith({ a: 1 }, null);
+  });
+
+  function readBatch(win: SyntheticWindow, targets: Array<string | BatchCallDataTarget>) {
+    const raw = JSON.parse(JSON.stringify(evalScript(interceptor.buildBatchCallDataReadScript(targets), win)));
+    return interceptor.parseBatchCallData(raw);
+  }
+
+  it('should read multiple mocks in one eval with undefined and Error values preserved', () => {
+    const win = makeWindow();
+    evalScript(interceptor.buildRegistrationScript('cmd_a'), win);
+    evalScript(interceptor.buildRegistrationScript('cmd_b'), win);
+    win.__wdio_mocks__.cmd_a('first', undefined);
+    win.__wdio_mocks__.cmd_b(new Error('bad input'));
+
+    const batch = readBatch(win, ['cmd_a', 'cmd_b', 'missing_cmd']);
+    expect(batch.cmd_a.calls).toStrictEqual([['first', undefined]]);
+    expect(batch.cmd_b.calls[0][0]).toBeInstanceOf(Error);
+    expect((batch.cmd_b.calls[0][0] as Error).message).toBe('bad input');
+    expect(batch.missing_cmd.calls).toStrictEqual([]);
+  });
+
+  it('should mark unchanged mocks and return only delta calls when since matches history', () => {
+    const win = makeWindow();
+    evalScript(interceptor.buildRegistrationScript('cmd_a'), win);
+    evalScript(interceptor.buildRegistrationScript('cmd_b'), win);
+    win.__wdio_mocks__.cmd_a('one');
+    const firstOrder = win.__wdio_mocks__.cmd_a.mock.invocationCallOrder[0];
+
+    const first = readBatch(win, [
+      { name: 'cmd_a', since: 0 },
+      { name: 'cmd_b', since: 0 },
+    ]);
+    expect(first.cmd_a.calls).toStrictEqual([['one']]);
+    expect(first.cmd_b.unchanged).toBe(true);
+
+    win.__wdio_mocks__.cmd_a('two');
+    const second = readBatch(win, [
+      { name: 'cmd_a', since: 1, lastCallOrder: firstOrder },
+      { name: 'cmd_b', since: 0 },
+    ]);
+    expect(second.cmd_a.start).toBe(1);
+    expect(second.cmd_a.calls).toStrictEqual([['two']]);
+    expect(second.cmd_b.unchanged).toBe(true);
+
+    const secondOrder = win.__wdio_mocks__.cmd_a.mock.invocationCallOrder[1];
+    const third = readBatch(win, [{ name: 'cmd_a', since: 2, lastCallOrder: secondOrder }]);
+    expect(third.cmd_a.unchanged).toBe(true);
+  });
+
+  it('should return full reset data when inner mock shrank or cleared to equal length', () => {
+    const win = makeWindow();
+    evalScript(interceptor.buildRegistrationScript('cmd_a'), win);
+    win.__wdio_mocks__.cmd_a('old1');
+    win.__wdio_mocks__.cmd_a('old2');
+    const oldLastOrder = win.__wdio_mocks__.cmd_a.mock.invocationCallOrder[1];
+
+    win.__wdio_mocks__.cmd_a.mockClear();
+    win.__wdio_mocks__.cmd_a('new1');
+    const shrunk = readBatch(win, [{ name: 'cmd_a', since: 2, lastCallOrder: oldLastOrder }]);
+    expect(shrunk.cmd_a.unchanged).toBeUndefined();
+    expect(shrunk.cmd_a.calls).toStrictEqual([['new1']]);
+
+    win.__wdio_mocks__.cmd_a('new2');
+    const equalAfterClear = readBatch(win, [{ name: 'cmd_a', since: 2, lastCallOrder: oldLastOrder }]);
+    expect(equalAfterClear.cmd_a.unchanged).toBeUndefined();
+    expect(equalAfterClear.cmd_a.reset).toBe(true);
+    expect(equalAfterClear.cmd_a.calls).toStrictEqual([['new1'], ['new2']]);
+  });
+
+  it('should mark unserializable values per value and isolate per-mock read errors without failing healthy mocks', () => {
+    const win = makeWindow();
+    evalScript(interceptor.buildRegistrationScript('healthy'), win);
+    evalScript(interceptor.buildRegistrationScript('circular'), win);
+    win.__wdio_mocks__.healthy('ok');
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    win.__wdio_mocks__.circular(loop, 'kept');
+    Object.defineProperty(win.__wdio_mocks__, 'broken', {
+      get() {
+        throw new Error('broken mock');
+      },
+      enumerable: true,
+      configurable: true,
+    });
+
+    const batch = readBatch(win, ['healthy', 'circular', 'broken']);
+    expect(batch.healthy.calls).toStrictEqual([['ok']]);
+    expect(batch.healthy.__error).toBeUndefined();
+    expect(batch.circular.__error).toBeUndefined();
+    expect(batch.circular.calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'kept']]);
+    expect(batch.broken.__error).toBe('broken mock');
   });
 });

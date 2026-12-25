@@ -1,5 +1,4 @@
-import { browser } from '@wdio/electron-service';
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 
 // Check if we're running in script mode
 const isBinary = process.env.BINARY !== 'false';

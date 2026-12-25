@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,32 +21,44 @@ function fetchLatestVersion(): string {
   return output.trim();
 }
 
-function updatePackageJson(version: string) {
-  const path = join(ROOT, 'package.json');
-  const content = readFileSync(path, 'utf8');
-  const pkg = JSON.parse(content) as { devDependencies?: Record<string, string> };
+const RELEASEKIT_REF = /goosewobbler\/releasekit@[0-9a-f]{40} # v[\d.]+/g;
 
-  if (!pkg.devDependencies?.['@releasekit/release']) {
-    throw new Error('@releasekit/release not found in root package.json devDependencies');
+function resolveTagCommit(version: string): string {
+  const tag = `refs/tags/v${version}`;
+  // An annotated tag's own SHA isn't a commit; `^{}` names the commit it points to.
+  const output = execFileSync('git', ['ls-remote', 'https://github.com/goosewobbler/releasekit', tag, `${tag}^{}`], {
+    encoding: 'utf8',
+  });
+  const refs = new Map(
+    output
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split('\t').reverse() as [string, string]),
+  );
+  const sha = refs.get(`${tag}^{}`) ?? refs.get(tag);
+  if (!sha) {
+    throw new Error(`goosewobbler/releasekit has no tag v${version}`);
   }
-
-  pkg.devDependencies['@releasekit/release'] = `^${version}`;
-  writeFileSync(path, `${JSON.stringify(pkg, null, 2)}\n`);
-  console.log(`  ✓ package.json: @releasekit/release → ^${version}`);
+  return sha;
 }
 
-function updateWorkflowFile(path: string, version: string) {
+function updateWorkflowFile(path: string, version: string, sha: string) {
   const content = readFileSync(path, 'utf8');
-  const updated = content.replace(/goosewobbler\/releasekit@v[\d.]+/g, `goosewobbler/releasekit@v${version}`);
-
-  if (content === updated) {
-    console.log(`  - ${path.replace(`${ROOT}/`, '')}: no occurrences found`);
+  const count = (content.match(RELEASEKIT_REF) ?? []).length;
+  const name = path.replace(`${ROOT}/`, '');
+  if (count === 0) {
+    console.log(`  - ${name}: no occurrences found`);
     return;
   }
 
+  const updated = content.replace(RELEASEKIT_REF, `goosewobbler/releasekit@${sha} # v${version}`);
+  if (updated === content) {
+    console.log(`  - ${name}: already at v${version}`);
+    return;
+  }
   writeFileSync(path, updated);
-  const count = (updated.match(/goosewobbler\/releasekit@v[\d.]+/g) ?? []).length;
-  console.log(`  ✓ ${path.replace(`${ROOT}/`, '')}: ${count} occurrence(s) → v${version}`);
+  console.log(`  ✓ ${name}: ${count} occurrence(s) → v${version}`);
 }
 
 function runCommand(command: string, cwd: string) {
@@ -58,18 +70,20 @@ function main() {
   const version = fetchLatestVersion();
   console.log(`   Latest: v${version}\n`);
 
-  console.log(`🔧 Updating releasekit to v${version}\n`);
+  const sha = resolveTagCommit(version);
+  console.log(`🔧 Updating releasekit to v${version} (${sha})\n`);
 
-  updatePackageJson(version);
   for (const file of WORKFLOW_FILES) {
-    updateWorkflowFile(file, version);
+    updateWorkflowFile(file, version, sha);
   }
 
-  console.log('\n📦 Running pnpm install...');
-  runCommand('pnpm install', ROOT);
+  // `pnpm install` doesn't prune minimumReleaseAgeExclude; `pnpm add` does.
+  console.log(`\n📦 Installing @releasekit/release@^${version}...`);
+  runCommand(`pnpm add --save-dev --workspace-root @releasekit/release@^${version}`, ROOT);
 
   console.log('\n📌 Staging changes...');
-  runCommand('git add .', ROOT);
+  const changedFiles = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ...WORKFLOW_FILES];
+  runCommand(`git add ${changedFiles.map((file) => `"${file}"`).join(' ')}`, ROOT);
 
   console.log(`\n✅ Done — releasekit updated to v${version}`);
 }

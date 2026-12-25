@@ -2,21 +2,34 @@ import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 
 import { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
-import { forEachInstance } from '@wdio/native-core';
+import { forEachInstance, type InstanceContext } from '@wdio/native-core';
 import type { ElectrobunServiceAPI } from '@wdio/native-types';
 import { createLogger, errorMessage, isMultiremote, runBounded } from '@wdio/native-utils';
 
 import { classifyTarget } from './cefClassifier.js';
-import { clearAllMocks, isMockFunction, resetAllMocks, restoreAllMocks } from './commands/allMocks.js';
-import { execute } from './commands/execute.js';
+import { clearAllMocks, isMockFunction, resetAllMocks, restoreAllMocks, runOnMockStores } from './commands/allMocks.js';
+import { execute, stashedNodeResolver } from './commands/execute.js';
 import { mock } from './commands/mock.js';
 import { triggerDeeplink } from './commands/triggerDeeplink.js';
-import { DEFAULT_REMOTE_DEBUGGING_PORT, SERVICE_NAME } from './constants.js';
+import { CUSTOM_CAPABILITY_NAME, DEFAULT_REMOTE_DEBUGGING_PORT, SERVICE_NAME } from './constants.js';
 import { ElectrobunMockStore } from './mockStore.js';
-import type { ElectrobunServiceOptions } from './types.js';
+import { getServiceOptionsFromCapability, mergeServiceOptions } from './serviceConfig.js';
+import type { ElectrobunCapabilities, ElectrobunServiceOptions } from './types.js';
 import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge } from './webdriverEval.js';
 
 const log = createLogger(SERVICE_NAME, 'service');
+
+const MOCK_OPTION_OPS = [
+  ['clearMocks', 'clearAllMocks', 'mockClear'],
+  ['resetMocks', 'resetAllMocks', 'mockReset'],
+  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
+] as const;
+
+interface MockOwner {
+  name?: string;
+  store: ElectrobunMockStore;
+  options: ElectrobunServiceOptions;
+}
 
 const CONSOLE_DRAIN_TIMEOUT_MS = 2_000;
 
@@ -40,9 +53,10 @@ function parseDebuggerAddress(address: string): { host: string; port: number } {
 export default class ElectrobunWorkerService {
   private options: ElectrobunServiceOptions;
   private bridges: CdpBridge[] = [];
-  private mockStores: ElectrobunMockStore[] = [];
+  private mockOwners: MockOwner[] = [];
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
+  private warnedOptions = new Set<string>();
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
     const capOptions = (capabilities as { 'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions })[
@@ -52,36 +66,64 @@ export default class ElectrobunWorkerService {
     log.debug('ElectrobunWorkerService initialised');
   }
 
+  // A multiremote worker's capabilities are the whole record, so each instance's options come from its own caps
+  private instanceOptions({ caps }: InstanceContext): ElectrobunServiceOptions {
+    return mergeServiceOptions(
+      this.options,
+      getServiceOptionsFromCapability(caps as ElectrobunCapabilities | undefined),
+    );
+  }
+
   async before(
     capabilities: unknown,
     _specs: string[],
     browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser,
   ): Promise<void> {
     log.info(
-      `before() — mode=${this.options.mode === 'browser' ? 'browser' : 'native'} ` +
-        `multiremote=${isMultiremote(browser)} ` +
+      `before() — multiremote=${isMultiremote(browser)} ` +
         `instances=${isMultiremote(browser) ? (browser as WebdriverIO.MultiRemoteBrowser).instances.join(',') : 'n/a'}`,
     );
 
-    // Browser mode: the frontend runs in a plain Chrome session against a dev
-    // server — no CEF, no CDP side-channel. The electrobun surface is not
-    // installed (execute/mock have no in-app target to drive). Keyed on `mode`,
-    // the same criterion the launcher uses — a stray devServerUrl without
-    // mode: 'browser' must not skip the attach while the launcher spawns natively.
-    if (this.options.mode === 'browser') {
-      log.info('Browser mode — skipping CDP bridge attach');
-      return;
-    }
-
-    await forEachInstance(browser, (instance, { caps }) => this.attachInstance(instance, caps), capabilities);
-    if (isMultiremote(browser)) {
-      // Root fan-out isn't wired yet — install a guided-error stub so `browser.electrobun.*` on the
-      // multiremote root fails with direction to per-instance access, not a raw TypeError.
+    let attached = false;
+    await forEachInstance(
+      browser,
+      (instance, context) => {
+        // Browser mode runs the frontend in plain Chrome, with no CDP side-channel or in-app target to attach to.
+        // Keyed on `mode`, as the launcher is, so a stray devServerUrl can't skip a native launch's attach.
+        if (this.instanceOptions(context).mode === 'browser') {
+          log.info('Browser mode — skipping CDP bridge attach');
+          return this.openDevServer(instance, context.name, context.caps);
+        }
+        attached = true;
+        return this.attachInstance(instance, context);
+      },
+      capabilities,
+    );
+    if (attached && isMultiremote(browser)) {
+      // In browser mode no instance attached, so there's no per-instance API for the root's stub to point at
       installRootMultiremoteGuard(browser);
     }
   }
 
-  private async attachInstance(browser: WebdriverIO.Browser, capabilities: unknown): Promise<void> {
+  private async openDevServer(
+    browser: WebdriverIO.Browser,
+    name: string | undefined,
+    capabilities: unknown,
+  ): Promise<void> {
+    const devServerUrl =
+      (capabilities as ElectrobunCapabilities | undefined)?.[CUSTOM_CAPABILITY_NAME]?.devServerUrl ??
+      this.options.devServerUrl;
+    if (!devServerUrl) {
+      throw new Error(
+        `devServerUrl is required for browser mode but was not set${name === undefined ? '' : ` for multiremote instance "${name}"`}`,
+      );
+    }
+    log.debug(`Browser mode: navigating to ${devServerUrl}`);
+    await browser.url(devServerUrl);
+  }
+
+  private async attachInstance(browser: WebdriverIO.Browser, context: InstanceContext): Promise<void> {
+    const capabilities = context.caps;
     // Linux/W3C: no CDP side-channel — the WDIO session IS the WebKitWebDriver session, flagged
     // by the launcher's `webkitgtk:browserOptions` cap.
     const w3cOptions = (capabilities as { 'webkitgtk:browserOptions'?: { binary?: string } } | undefined)?.[
@@ -91,7 +133,7 @@ export default class ElectrobunWorkerService {
       if (w3cOptions.binary) {
         this.w3cAppBinaries.push(w3cOptions.binary);
       }
-      await this.attachW3CInstance(browser);
+      await this.attachW3CInstance(browser, context);
       return;
     }
 
@@ -101,6 +143,14 @@ export default class ElectrobunWorkerService {
       | { 'goog:chromeOptions'?: { debuggerAddress?: string }; 'ms:edgeOptions'?: { debuggerAddress?: string } }
       | undefined;
     const debuggerAddress = caps?.['goog:chromeOptions']?.debuggerAddress ?? caps?.['ms:edgeOptions']?.debuggerAddress;
+
+    if (this.instanceOptions(context).captureFrontendLogs) {
+      this.warnOnce(
+        'captureFrontendLogs',
+        'captureFrontendLogs has no effect on macOS and Windows yet. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
 
     if (!debuggerAddress) {
       log.warn(
@@ -113,12 +163,13 @@ export default class ElectrobunWorkerService {
     const { host, port } = parseDebuggerAddress(debuggerAddress);
     log.info(`Attaching CDP bridge to ${host}:${port}`);
 
+    const options = this.instanceOptions(context);
     const bridge = new CdpBridge({
       host,
       port,
-      timeout: this.options.cdpConnectionTimeout,
-      waitInterval: this.options.cdpConnectionRetryInterval,
-      connectionRetryCount: this.options.cdpConnectionRetryCount,
+      timeout: options.cdpConnectionTimeout,
+      waitInterval: options.cdpConnectionRetryInterval,
+      connectionRetryCount: options.cdpConnectionRetryCount,
       classifyTarget,
     });
     try {
@@ -139,21 +190,61 @@ export default class ElectrobunWorkerService {
     }
     this.bridges.push(bridge);
 
-    const mockStore = new ElectrobunMockStore();
-    this.mockStores.push(mockStore);
-    installApi(browser, bridge, mockStore);
+    installApi(browser, bridge, this.addMockStore(context));
 
     await syncWebDriverWindow(browser, bridge);
   }
 
-  private async attachW3CInstance(browser: WebdriverIO.Browser): Promise<void> {
+  private async attachW3CInstance(browser: WebdriverIO.Browser, context: InstanceContext): Promise<void> {
     log.info('Installing browser.electrobun.* over W3C WebDriver (WebKitGTK)');
     const evalBridge = createWebDriverEvalBridge(browser);
-    const mockStore = new ElectrobunMockStore();
-    this.mockStores.push(mockStore);
-    const drain = await installConsoleShim(browser);
-    this.consoleDrains.push(drain);
+    const mockStore = this.addMockStore(context);
+    const { captureBackendLogs, captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
+    if (captureFrontendLogs) {
+      this.consoleDrains.push(await installConsoleShim(browser, frontendLogLevel));
+    }
+    if (captureBackendLogs) {
+      this.warnOnce(
+        'captureBackendLogs',
+        'captureBackendLogs has no effect on Linux, where WebKitWebDriver starts the app. ' +
+          'See https://github.com/webdriverio/desktop-mobile/issues/1166',
+      );
+    }
     installApiW3C(browser, evalBridge, mockStore);
+  }
+
+  private warnOnce(option: string, message: string): void {
+    if (!this.warnedOptions.has(option)) {
+      this.warnedOptions.add(option);
+      log.warn(message);
+    }
+  }
+
+  private addMockStore(context: InstanceContext): ElectrobunMockStore {
+    const store = new ElectrobunMockStore();
+    this.mockOwners.push({ name: context.name, store, options: this.instanceOptions(context) });
+    return store;
+  }
+
+  async beforeTest(): Promise<void> {
+    // Run every configured op so one failure can't skip the others, then report them together.
+    const failures: unknown[] = [];
+    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
+      const targets = this.mockOwners.filter(({ options }) => options[option]);
+      if (targets.length === 0) {
+        continue;
+      }
+      try {
+        await runOnMockStores(commandName, targets, op);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw failures.length === 1
+        ? failures[0]
+        : new AggregateError(failures, failures.map((error) => errorMessage(error)).join('; '));
+    }
   }
 
   async after(): Promise<void> {
@@ -213,10 +304,10 @@ export default class ElectrobunWorkerService {
       });
     }
     this.bridges = [];
-    for (const store of this.mockStores) {
+    for (const { store } of this.mockOwners) {
       store.clear();
     }
-    this.mockStores = [];
+    this.mockOwners = [];
   }
 }
 
@@ -254,14 +345,21 @@ function installRootMultiremoteGuard(mrBrowser: WebdriverIO.MultiRemoteBrowser):
  * are open (the fixture opens main + second). The bridge (execute/mock) tracks its own
  * active target, so without this `$()`/`click`/`getText` would drift onto a different
  * window. Call after attach and after every `switchWindow` so element commands and
- * `execute` stay on the same window. Matches the active target by URL, falling back to
- * the first non-blank window. Best-effort: failures are logged, not fatal.
+ * `execute` stay on the same window. Matches the active target by its DevTools ID, then by
+ * URL, falling back to the first non-blank window. Best-effort: failures are logged, not fatal.
  */
 async function syncWebDriverWindow(browser: WebdriverIO.Browser, bridge: CdpBridge): Promise<void> {
   try {
     const targets = bridge.listTargets();
-    const targetUrl = targets.find((t) => t.label === bridge.activeLabel)?.url ?? targets[0]?.url;
+    const active = targets.find((t) => t.label === bridge.activeLabel) ?? targets[0];
     const handles = await browser.getWindowHandles();
+    // Chromedriver and msedgedriver name each window by its DevTools target ID, which survives navigation
+    // and tells apart windows that share a URL
+    if (active && handles.includes(active.id)) {
+      await browser.switchToWindow(active.id);
+      return;
+    }
+    const targetUrl = active?.url;
     const originalHandle = await browser.getWindowHandle().catch(() => undefined);
     let fallback: string | undefined;
     for (const handle of handles) {
@@ -295,9 +393,10 @@ async function syncWebDriverWindow(browser: WebdriverIO.Browser, bridge: CdpBrid
  * mock registries.
  */
 function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: ElectrobunMockStore): void {
+  const resolveStashedNodes = stashedNodeResolver(browser);
   const electrobun: ElectrobunServiceAPI = {
-    execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[1], ...args: A): Promise<Awaited<R>> =>
-      execute<R, A>(bridge, script, ...args),
+    execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
+      execute<R, A>(bridge, resolveStashedNodes, script, ...args),
     switchWindow: async (label: string) => {
       await bridge.switchTarget(label);
       // Move the WebDriver session window too — $/click must follow the switch, not
@@ -308,9 +407,9 @@ function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: 
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
@@ -331,11 +430,12 @@ function installApiW3C(
   evalBridge: WebDriverEvalBridge,
   mockStore: ElectrobunMockStore,
 ): void {
-  // Safe cast: execute/mock only call `send('Runtime.evaluate', …)`, which WebDriverEvalBridge implements.
+  // Safe cast: execute and mock only call `send('Runtime.evaluate', …)`, which WebDriverEvalBridge implements.
   const bridge = evalBridge as unknown as CdpBridge;
+  const resolveStashedNodes = stashedNodeResolver(browser);
   const electrobun: ElectrobunServiceAPI = {
-    execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[1], ...args: A): Promise<Awaited<R>> =>
-      execute<R, A>(bridge, script, ...args),
+    execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
+      execute<R, A>(bridge, resolveStashedNodes, script, ...args),
     switchWindow: async (label: string) => {
       const index = w3cWindowIndex(label);
       if (index < 0) {
@@ -359,9 +459,9 @@ function installApiW3C(
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
-    clearAllMocks: (prefix?: string) => clearAllMocks(mockStore, prefix),
-    resetAllMocks: (prefix?: string) => resetAllMocks(mockStore, prefix),
-    restoreAllMocks: (prefix?: string) => restoreAllMocks(mockStore, prefix),
+    clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
+    resetAllMocks: (target?: string) => resetAllMocks(mockStore, target),
+    restoreAllMocks: (target?: string) => restoreAllMocks(mockStore, target),
     triggerDeeplink: (url: string) => triggerDeeplink(url),
   };
   (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;

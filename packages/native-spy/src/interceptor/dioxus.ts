@@ -1,9 +1,17 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
-import { errorReconstructExpr, mockLookupExpr, WDIO_MOCK_SETUP_SCRIPT } from './injection.js';
+import {
+  buildBatchCallDataReadScript,
+  buildCallDataReadScript,
+  errorReconstructExpr,
+  mockLookupExpr,
+  scriptStringLiteral,
+  WDIO_MOCK_SETUP_SCRIPT,
+} from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { safeJson } from './serialize.js';
+import type { BatchCallDataTarget } from './syncProtocol.js';
 
 /**
  * Mock interceptor adapter for `@wdio/dioxus-service`.
@@ -22,31 +30,19 @@ export class DioxusAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Ensure @wdio/dioxus-bridge is installed in your Dioxus Config via wdio_dioxus_bridge::install(cfg).'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`dioxus.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`dioxus.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
 }`;
   }
 
   buildCallDataReadScript(mockName: string): string {
-    const lookup = mockLookupExpr(mockName);
-    return `(_dx) => {
-  const mockObj = ${lookup};
-  if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
-  const m = mockObj.mock;
-  const errorReplacer = function(_k, v) {
-    if (v instanceof Error) {
-      return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-    }
-    return v;
-  };
-  return {
-    calls: JSON.parse(JSON.stringify(m.calls || [], errorReplacer)),
-    results: JSON.parse(JSON.stringify(m.results || [], errorReplacer)),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
-}`;
+    return buildCallDataReadScript('_dx', mockName);
+  }
+
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return buildBatchCallDataReadScript('_dx', mocks);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {
@@ -79,8 +75,8 @@ export class DioxusAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_dx) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -115,12 +111,15 @@ ${WDIO_MOCK_SETUP_SCRIPT}
 
   buildWithImplementationScript(mockName: string, implFnSource: string, callbackFnSource: string): string {
     const lookup = mockLookupExpr(mockName);
-    return `async (_dx) => {
+    return `async (dx) => {
   const impl = (${implFnSource});
   const callback = (${callbackFnSource});
-  let result;
   const mockObj = ${lookup};
-  await mockObj?.withImplementation?.(impl, async () => { result = await (_dx !== undefined ? callback(_dx) : callback()); });
+  if (typeof mockObj?.withImplementation !== 'function') {
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
+  }
+  let result;
+  await mockObj.withImplementation(impl, async () => { result = await callback(dx); });
   return result;
 }`;
   }

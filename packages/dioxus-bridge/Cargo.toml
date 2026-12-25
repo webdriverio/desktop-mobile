@@ -1,6 +1,6 @@
 [package]
 name = "wdio-dioxus-bridge"
-version = "1.1.0"
+version = "2.0.0"
 authors = [ "WebdriverIO Community" ]
 categories = [ "development-tools::testing", "gui" ]
 license = "Apache-2.0 OR MIT"
@@ -16,6 +16,7 @@ name = "wdio_dioxus_bridge"
 path = "src/lib.rs"
 
 [dependencies]
+dioxus-core = "0.7"
 dioxus-desktop = "0.7"
 serde_json = "1"
 tracing = "0.1"
@@ -27,6 +28,10 @@ features = [ "derive" ]
 [dependencies.tokio]
 version = "1"
 features = [ "sync" ]
+
+[target."cfg(target_os = \"windows\")".dependencies]
+webview2-com = "0.38"
+windows-core = "0.61"
 
 [dev-dependencies.tokio]
 version = "1"

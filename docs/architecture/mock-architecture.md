@@ -28,12 +28,14 @@ Test Process (WDIO Worker)              App Process (Electron/Tauri)
 - `update()` syncs call data from inner to outer via `JSON.parse(JSON.stringify(...))`
 - JSON serialization is required due to CDP/WebDriver process boundary
 - Sync is **one-directional**: inner call data → outer mock
+- Electron replays each new call through the outer mock with a no-op implementation, which places it in the call order shared with other mocks, then copies its result from the inner mock
 - `mockImplementation`/`mockReturnValue` methods push config from outer → inner
 
 ## Serialization Layer (`@wdio/native-spy/interceptor`)
 
 The sub-path export `@wdio/native-spy/interceptor` is **test-process-only** (never bundled into the app).
 It provides a shared `IpcInterceptor` interface for building the script strings injected into the app context.
+
 - **Tauri** uses `createIpcInterceptor('tauri')` — all `build*Script` methods port from `tauri-service/src/mock.ts`
 - **Electron** uses `createIpcInterceptor('electron')` — stub (throws `Not implemented`), filled in by a future browser-mode spec
 - Transport stays in each service (`tauriExecute`, CDP, etc.) — interceptor returns strings only
@@ -44,11 +46,12 @@ Error values in `mockRejectedValue`/`mockRejectedValueOnce` are serialized with 
 ## Mock Methods (all async)
 
 Every mock method operates on **both** inner and outer:
+
 - `mockImplementation(fn)` — serializes function string to inner, sets on outer
 - `mockReturnValue(value)` — sets on inner via execute, sets on outer
 - `mockClear()` — clears both inner and outer call history
 - `mockReset()` — resets both implementations and clears history
-- `mockRestore()` — restores original API in inner, clears outer
+- `mockRestore()` — restores original API in inner, clears outer. In browser mode there's no original API, so it unregisters the mock from the page
 
 ## Auto-Update Trigger
 

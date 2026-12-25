@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { join } from 'node:path';
-import { getLogWriter } from '@wdio/native-core';
+import { getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -9,12 +10,14 @@ import {
   failStartup,
   safeDeleteSession,
   standaloneRequestTimeout,
+  standaloneServiceOptions,
 } from '@wdio/native-utils';
+import type { Options } from '@wdio/types';
 import { remote } from 'webdriverio';
 import TauriLaunchService from './launcher.js';
 import TauriWorkerService from './service.js';
-import { mergeServiceOptions } from './serviceConfig.js';
-import type { TauriCapabilities, TauriServiceGlobalOptions } from './types.js';
+import { hideSecrets } from './serviceConfig.js';
+import type { TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'service');
 
@@ -92,14 +95,31 @@ function browserSessionCapabilities(capabilities: TauriCapabilities): TauriCapab
   return copy as TauriCapabilities;
 }
 
-export async function init(
+const session = withStandaloneLogs(initSession, cleanupSession);
+
+/** Start a standalone Tauri session and return its WebdriverIO browser. */
+export const init = session.init;
+
+/**
+ * Clean up Tauri service for a standalone session.
+ * Call this when you're done with a browser instance created via init().
+ */
+export const cleanup = session.cleanup;
+
+async function initSession(
   callerCapabilities: TauriCapabilities,
   globalOptions?: TauriServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
   log.debug('Initializing Tauri service in standalone mode...');
 
   const capabilities = copyCapabilities(callerCapabilities);
-  const serviceOptions = mergeServiceOptions(globalOptions ?? {}, capabilities['wdio:tauriServiceOptions']);
+  const serviceOptions = standaloneServiceOptions<TauriServiceGlobalOptions>({
+    capabilities,
+    capabilityKey: 'wdio:tauriServiceOptions',
+    globalOptions,
+    apiName: 'tauri',
+    log,
+  });
   if (serviceOptions.captureBackendLogs || serviceOptions.captureFrontendLogs) {
     if (serviceOptions.mode === 'browser') {
       log.warn('Log capture is unavailable in browser mode: there is no Tauri app process to capture logs from');
@@ -112,25 +132,23 @@ export async function init(
     }
   }
 
-  const testRunnerOpts = globalOptions?.rootDir
-    ? { rootDir: globalOptions.rootDir, capabilities: [] }
-    : { capabilities: [] };
-  const launcher = new TauriLaunchService(globalOptions || {}, capabilities, testRunnerOpts);
+  const testRunnerOpts = { capabilities: [] } as unknown as Options.Testrunner;
+  const launcher = new TauriLaunchService(serviceOptions, capabilities, testRunnerOpts);
 
   let browser: WebdriverIO.Browser | undefined;
   try {
     await launcher.onPrepare(testRunnerOpts, [capabilities]);
 
-    await launcher.onWorkerStart('standalone', capabilities);
+    await launcher.onWorkerStart(`standalone-${randomUUID()}`, capabilities);
 
-    log.debug('Tauri service capabilities after onPrepare:', JSON.stringify(capabilities, null, 2));
+    log.debug('Tauri service capabilities after onPrepare:', JSON.stringify(capabilities, hideSecrets, 2));
 
     // Browser mode has no Tauri driver: WebdriverIO starts and manages chromedriver itself.
     const remoteOptions = launcher.isBrowserMode
       ? { capabilities: browserSessionCapabilities(capabilities), ...standaloneRequestTimeout(globalOptions) }
       : await driverRemoteOptions(capabilities, globalOptions);
 
-    const service = new TauriWorkerService(globalOptions ?? {}, capabilities);
+    const service = new TauriWorkerService(serviceOptions, capabilities);
 
     browser = await remote(remoteOptions);
 
@@ -152,11 +170,7 @@ export async function init(
   }
 }
 
-/**
- * Clean up Tauri service for a standalone session
- * Call this when you're done with a browser instance created via init()
- */
-export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
+async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Tauri standalone session...');
 
   const launcher = activeLaunchers.get(browser);
@@ -189,32 +203,30 @@ export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 /**
- * Create Tauri capabilities
+ * Build a capability for `startWdioSession()` or a WebdriverIO config.
+ *
+ * `mode` and `appBinaryPath` are read from `options` only, not from `startWdioSession()`'s global options.
  */
-export function createTauriCapabilities(
-  appBinaryPath: string,
-  options: {
-    appArgs?: string[];
-    tauriDriverPort?: number;
-    logLevel?: 'trace' | 'debug' | 'info' | 'warn' | 'error';
-    startTimeout?: number;
-    driverProvider?: 'external' | 'crabnebula' | 'embedded';
-    autoInstallTauriDriver?: boolean;
-  } = {},
-): TauriCapabilities {
-  return {
-    'tauri:options': {
-      application: appBinaryPath,
-      args: options.appArgs || [],
-    },
+export function createTauriCapabilities(options: TauriServiceOptions): TauriCapabilities {
+  if (options.mode !== 'browser' && !options.appBinaryPath) {
+    throw new Error('appBinaryPath is required for native-mode Tauri standalone sessions');
+  }
+
+  const capability: TauriCapabilities = {
+    browserName: 'tauri',
     'wdio:tauriServiceOptions': {
-      appBinaryPath,
-      appArgs: options.appArgs || [],
-      tauriDriverPort: options.tauriDriverPort,
-      logLevel: options.logLevel,
-      startTimeout: options.startTimeout,
-      driverProvider: options.driverProvider,
-      autoInstallTauriDriver: options.autoInstallTauriDriver,
+      ...options,
+      ...(options.appArgs !== undefined && { appArgs: [...options.appArgs] }),
+      ...(options.env !== undefined && { env: { ...options.env } }),
     },
   };
+
+  if (options.mode !== 'browser' && options.appBinaryPath) {
+    capability['tauri:options'] = {
+      application: options.appBinaryPath,
+      ...(options.appArgs !== undefined && { args: [...options.appArgs] }),
+    };
+  }
+
+  return capability;
 }

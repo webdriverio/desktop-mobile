@@ -123,11 +123,17 @@ describe('createFlutterMock', () => {
     expect(store.getMock('Svc.m')).toBeDefined();
   });
 
-  it('mockImplementation should reject (documented Tier-2 boundary)', async () => {
-    const { client } = makeClient();
-    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
-    await expect(mock.mockImplementation(() => undefined)).rejects.toThrow(/not supported/);
-  });
+  it.each(['mockImplementation', 'mockImplementationOnce', 'mockReturnThis', 'withImplementation'])(
+    'should reject %s without running a callback',
+    async (method) => {
+      const { client } = makeClient();
+      const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
+      const callback = vi.fn();
+      const unsupported = mock as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      await expect(unsupported[method](() => undefined, callback)).rejects.toThrow(/not supported/);
+      expect(callback).not.toHaveBeenCalled();
+    },
+  );
 
   it('mockRestore should remove the mock from the store', async () => {
     const { client } = makeClient();
@@ -162,12 +168,6 @@ describe('createFlutterMock', () => {
     expect(calls.some(([method]) => method === 'ext.wdio.resetMock')).toBe(true);
   });
 
-  it('mockReturnThis should reject (documented boundary)', async () => {
-    const { client } = makeClient();
-    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
-    await expect(mock.mockReturnThis()).rejects.toThrow(/not supported/);
-  });
-
   it('should re-wire an existing mock onto a new connection (reconnect)', async () => {
     const store = new FlutterMockStore();
     const first = makeClient();
@@ -179,5 +179,18 @@ describe('createFlutterMock', () => {
     expect(rewired).toBe(mock);
     await rewired.mockReturnValue('b');
     expect(second.calls.some(([method]) => method === 'ext.wdio.setMock')).toBe(true);
+  });
+
+  it('should reset the existing mock when re-mocking the same target', async () => {
+    const store = new FlutterMockStore();
+    const { client, calls } = makeClient();
+    const first = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
+    await first.mockReturnValue('a');
+    await first.update();
+    const second = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
+    expect(second).toBe(first);
+    expect(second.mock.calls).toHaveLength(0);
+    expect(second.getMockName()).toBe('flutter.Svc.m');
+    expect(calls.some(([method, params]) => method === 'ext.wdio.resetMock' && params.target === 'Svc.m')).toBe(true);
   });
 });

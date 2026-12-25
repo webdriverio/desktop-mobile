@@ -13,7 +13,10 @@ use webkit2gtk::{
 };
 
 use crate::platform::alert_state::{AlertStateManager, AlertType, PendingAlert};
-use crate::platform::{wrap_script_for_frame_context, FrameId, PlatformExecutor, PrintOptions};
+use crate::platform::{
+  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId,
+  PlatformExecutor, PrintOptions,
+};
 use crate::server::response::WebDriverErrorResponse;
 use crate::webdriver::Timeouts;
 
@@ -89,6 +92,18 @@ pub struct LinuxExecutor<R: Runtime> {
 impl<R: Runtime> LinuxExecutor<R> {
   pub fn new(window: WebviewWindow<R>, timeouts: Timeouts, frame_context: Vec<FrameId>) -> Self {
     Self { window, timeouts, frame_context }
+  }
+
+  /// Lets the page collect a timed-out async script's promise, which `async_script_wrapper` keeps
+  /// on the top window, so it can't use `evaluate_js_raw`, which runs in the selected frame.
+  fn release_async_script(&self, pending_key: &str) {
+    let release = format!("delete window['{pending_key}'];");
+    let _ = self.window.with_webview(move |webview| {
+      let webview = webview.inner().clone();
+      MainContext::default().spawn_local(async move {
+        let _ = webview.evaluate_javascript_future(&release, None, None).await;
+      });
+    });
   }
 }
 
@@ -190,7 +205,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
   // Core JavaScript Execution
   // =========================================================================
 
-  async fn evaluate_js(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
+  async fn evaluate_js_raw(&self, script: &str) -> Result<Value, WebDriverErrorResponse> {
     let (tx, rx) = oneshot::channel();
     let script_owned = wrap_script_for_frame_context(script, &self.frame_context);
 
@@ -426,48 +441,45 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
     &self,
     script: &str,
     args: &[Value],
+    ref_prefix: &str,
+  ) -> Result<Value, WebDriverErrorResponse> {
+    self.run_async_script(script, args, Some(ref_prefix), &self.frame_context).await
+  }
+
+  async fn execute_direct_eval(
+    &self,
+    script: &str,
+    args: &[Value],
+    ref_prefix: Option<&str>,
+  ) -> Result<Value, WebDriverErrorResponse> {
+    // The app's IPC lives in the top document, so `browser.tauri.execute()` ignores the frame
+    self.run_async_script(script, args, ref_prefix, &[]).await
+  }
+}
+
+impl<R: Runtime + 'static> LinuxExecutor<R> {
+  async fn run_async_script(
+    &self,
+    script: &str,
+    args: &[Value],
+    ref_prefix: Option<&str>,
+    frame_context: &[FrameId],
   ) -> Result<Value, WebDriverErrorResponse> {
     let args_json = serde_json::to_string(args)
       .map_err(|e| WebDriverErrorResponse::invalid_argument(&e.to_string()))?;
-
-    // Build wrapper that includes argument deserialization.
-    // call_async_javascript_function_future treats the body as function statements,
-    // so `return` is required — without it the function returns undefined immediately.
-    let wrapper = format!(
-      r"return new Promise((resolve, reject) => {{
-                var ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
-                function deserializeArg(arg) {{
-                    if (arg === null || arg === undefined) return arg;
-                    if (Array.isArray(arg)) return arg.map(deserializeArg);
-                    if (typeof arg === 'object') {{
-                        if (arg[ELEMENT_KEY]) {{
-                            var el = window['__wd_el_' + arg[ELEMENT_KEY].replace(/-/g, '')];
-                            if (!el) throw new Error('stale element reference');
-                            return el;
-                        }}
-                        var result = {{}};
-                        for (var key in arg) {{
-                            if (arg.hasOwnProperty(key)) result[key] = deserializeArg(arg[key]);
-                        }}
-                        return result;
-                    }}
-                    return arg;
-                }}
-                var __done = function(result, error) {{
-                    if (error) {{
-                        reject(new Error(typeof error === 'string' ? error : String(error)));
-                    }} else {{
-                        resolve(result);
-                    }}
-                }};
-                var __args = {args_json}.map(deserializeArg);
-                __args.push(__done);
-                try {{
-                    (function() {{ {script} }}).apply(null, __args);
-                }} catch (e) {{
-                    reject(e);
-                }}
-            }})"
+    let (refs_js, result_js) = match ref_prefix {
+      Some(prefix) => (script_result_refs_js(prefix), "__wdio_refs.withRefs(result)"),
+      None => (String::new(), "result"),
+    };
+    let pending_key = format!("__wdio_async_{}", uuid::Uuid::new_v4());
+    let wrapper = async_script_wrapper(
+      script,
+      &args_json,
+      &pending_key,
+      &refs_js,
+      &deserialize_arg_js(),
+      result_js,
+      frame_context,
     );
 
     let (tx, rx) = oneshot::channel();
@@ -514,7 +526,53 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
       Ok(Ok(Ok(value))) => Ok(value),
       Ok(Ok(Err(error))) => Err(WebDriverErrorResponse::javascript_error(&error, None)),
       Ok(Err(_)) => Err(WebDriverErrorResponse::unknown_error("Channel closed")),
-      Err(_) => Err(WebDriverErrorResponse::script_timeout()),
+      Err(_) => {
+        self.release_async_script(&pending_key);
+        Err(WebDriverErrorResponse::script_timeout())
+      }
     }
   }
+}
+
+/// `call_async_javascript_function_future` runs this as a function body, so it must `return` the
+/// promise. The script runs in the selected frame, and the top window adopts the promise it makes.
+/// `WebKitGTK` fails the call once the returned promise is garbage-collected, as it is when only an
+/// uncalled `done` refers to it, so `window[pending_key]` holds it until it settles or times out.
+fn async_script_wrapper(
+  script: &str,
+  args_json: &str,
+  pending_key: &str,
+  refs_js: &str,
+  deserialize_arg_js: &str,
+  result_js: &str,
+  frame_context: &[FrameId],
+) -> String {
+  let in_frame = wrap_script_for_frame_context(
+    &format!(
+      r"(function() {{ return new Promise((resolve, reject) => {{
+                {refs_js}
+                {deserialize_arg_js}
+                var __done = function(result, error) {{
+                    if (error) {{
+                        reject(new Error(typeof error === 'string' ? error : String(error)));
+                    }} else {{
+                        resolve({result_js});
+                    }}
+                }};
+                var __args = {args_json}.map(deserializeArg);
+                __args.push(__done);
+                try {{
+                    (function() {{ {script} }}).apply(null, __args);
+                }} catch (e) {{
+                    reject(e);
+                }}
+            }}); }})()"
+    ),
+    frame_context,
+  );
+  format!(
+    r"var __promise = Promise.resolve({in_frame});
+            window['{pending_key}'] = __promise;
+            return __promise.finally(function() {{ delete window['{pending_key}']; }});"
+  )
 }

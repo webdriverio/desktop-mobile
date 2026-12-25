@@ -33,13 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Release Preview
         id: preview
-        uses: goosewobbler/releasekit@v0.42.1
+        uses: goosewobbler/releasekit@4159ca786791b44d8ab52a93641393115af65d14 # v0.49.0
         with:
           node-version: "24"
           mode: preview
@@ -50,9 +50,6 @@ jobs:
           project-dir: .
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # releasekit validates the whole config, so the model can't be empty, but the preview
-          # skips release notes, so any value works. vars.OLLAMA_MODEL would be empty on fork PRs.
-          OLLAMA_MODEL: unused
 
       # Only the body is staged. The consumer resolves the target PR from the
       # triggering run's head SHA — carrying a PR number here would let a fork
@@ -75,7 +72,7 @@ jobs:
 
       - name: Upload preview artifact
         if: steps.stage.outputs.has_preview == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-preview
           path: preview/

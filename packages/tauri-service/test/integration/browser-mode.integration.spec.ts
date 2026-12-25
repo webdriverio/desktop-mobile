@@ -1,5 +1,6 @@
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { TauriServiceAPI } from '@wdio/native-types';
+import { targetPattern } from '@wdio/native-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mockStore from '../../src/mockStore.js';
 import TauriWorkerService from '../../src/service.js';
@@ -112,6 +113,45 @@ describe('browser mode — MockUpdateScheduler', () => {
     // After all settle, click 3's batch ran exactly once.
     expect(fake.update).toHaveBeenCalledTimes(3);
   });
+
+  it('should batch multiple browser-mode mocks into one eval per click and skip unchanged', async () => {
+    const appMocks: Record<string, unknown> = {};
+    const appWindow: Record<string, unknown> = { __wdio_mocks__: appMocks };
+    const ctx = { window: appWindow, Promise };
+    const runEval = (scriptStr: string) =>
+      new Function('window', 'Promise', `return (${scriptStr.replace(/^return /, '')})`)(ctx.window, ctx.Promise);
+
+    new Function('window', 'Promise', createIpcInterceptor('tauri').buildBrowserIpcInjectionScript())(
+      ctx.window,
+      ctx.Promise,
+    );
+    browser.execute.mockImplementation(async (script: unknown) => {
+      if (typeof script === 'string') {
+        return runEval(script);
+      }
+      return undefined;
+    });
+    (browser as unknown as Record<string, boolean>).__wdioBrowserMode__ = true;
+
+    const mockA = await (browser.tauri as unknown as TauriServiceAPI).mock('cmd_a');
+    const mockB = await (browser.tauri as unknown as TauriServiceAPI).mock('cmd_b');
+
+    (appMocks.cmd_a as (...a: unknown[]) => unknown)('hello');
+    (appMocks.cmd_b as (...a: unknown[]) => unknown)('world');
+
+    browser.execute.mockClear();
+    await browser.triggerCommand('click');
+
+    expect(browser.execute).toHaveBeenCalledTimes(1);
+    expect(mockA.mock.calls).toEqual([['hello']]);
+    expect(mockB.mock.calls).toEqual([['world']]);
+
+    browser.execute.mockClear();
+    await browser.triggerCommand('click');
+    expect(browser.execute).toHaveBeenCalledTimes(1);
+    expect(mockA.mock.calls).toEqual([['hello']]);
+    expect(mockB.mock.calls).toEqual([['world']]);
+  });
 });
 
 describe('browser mode — scheduler error handling', () => {
@@ -212,6 +252,53 @@ describe('browser mode — navigation lifecycle', () => {
   });
 });
 
+describe('browser mode — page-side mockRestore()', () => {
+  afterEach(() => {
+    mockStore.clear();
+  });
+
+  it("should make the app's next call to a restored command throw", async () => {
+    const pageWindow: Record<string, unknown> = {};
+    const liveBrowser = createFakeBrowser();
+    liveBrowser.execute.mockImplementation(async (script: unknown, ...args: unknown[]) => {
+      if (typeof script === 'string') {
+        return await new Function('window', script)(pageWindow);
+      }
+      if (typeof script === 'function') {
+        const prevWindow = (globalThis as { window?: unknown }).window;
+        (globalThis as { window?: unknown }).window = pageWindow;
+        try {
+          return await script(...args);
+        } finally {
+          if (prevWindow === undefined) {
+            delete (globalThis as { window?: unknown }).window;
+          } else {
+            (globalThis as { window?: unknown }).window = prevWindow;
+          }
+        }
+      }
+      return undefined;
+    });
+
+    const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
+    await service.before({} as never, [], liveBrowser as unknown as WebdriverIO.Browser);
+    const tauriApi = (liveBrowser as unknown as { tauri: TauriServiceAPI }).tauri;
+    const invoke = (pageWindow.__TAURI_INTERNALS__ as { invoke: (cmd: string, args?: unknown) => Promise<unknown> })
+      .invoke;
+
+    const mock = await tauriApi.mock('greet');
+    await mock.mockResolvedValue('greeting');
+    await expect(invoke('greet', { name: 'before' })).resolves.toBe('greeting');
+
+    await mock.mockRestore();
+
+    await expect(invoke('greet', { name: 'after' })).rejects.toMatchObject({
+      message: 'unmocked Tauri command in browser mode: greet',
+    });
+    expect(tauriApi.isMockFunction('greet')).toBe(false);
+  });
+});
+
 describe('browser mode — BiDi preload interceptor (#259)', () => {
   function newService(): TauriWorkerService {
     return new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER }, {} as never);
@@ -298,10 +385,10 @@ describe('browser mode — BiDi preload interceptor (#259)', () => {
         seq.push(`preload:${name}`);
         return { script: `preload-${name}` };
       });
+      instance.url.mockImplementation(async () => {
+        seq.push(`url:${name}`);
+      });
     }
-    root.url.mockImplementation(async () => {
-      seq.push('url');
-    });
 
     await newService().before({} as never, [], root as unknown as WebdriverIO.Browser);
 
@@ -312,9 +399,26 @@ describe('browser mode — BiDi preload interceptor (#259)', () => {
       };
       expect(isInjectionScript(functionDeclaration)).toBe(true);
     }
-    // The root drives navigation/fan-out; only the per-instance sessions own a preload.
+    // Only the per-instance sessions own a preload and navigate.
     expect(root.scriptAddPreloadScript).not.toHaveBeenCalled();
-    expect(seq).toEqual(['preload:browserA', 'preload:browserB', 'url']);
+    expect(seq).toEqual(['preload:browserA', 'preload:browserB', 'url:browserA', 'url:browserB']);
+  });
+
+  it("should not fail init when a multiremote instance's post-load inject throws but its preload succeeded", async () => {
+    const { root, instances } = createFakeMultiremoteBrowser(['browserA', 'browserB'], { isBidi: true });
+    instances.get('browserA')?.execute.mockRejectedValueOnce(new Error('transient execute failure'));
+
+    await expect(newService().before({} as never, [], root as unknown as WebdriverIO.Browser)).resolves.toBeUndefined();
+  });
+
+  it('should fail init when the post-load inject throws on a multiremote instance without a preload', async () => {
+    const { root, instances } = createFakeMultiremoteBrowser(['browserA', 'browserB'], { isBidi: true });
+    instances.get('browserB')?.scriptAddPreloadScript.mockRejectedValueOnce(new Error('bidi unavailable'));
+    instances.get('browserB')?.execute.mockRejectedValueOnce(new Error('inject failed'));
+
+    await expect(newService().before({} as never, [], root as unknown as WebdriverIO.Browser)).rejects.toMatchObject({
+      message: 'inject failed',
+    });
   });
 
   it('should rely on the BiDi preload and not re-inject via execute() after a navigation', async () => {
@@ -338,11 +442,17 @@ describe('browser mode — multiremote mocks', () => {
   let root: FakeBrowser;
   let instances: Map<string, FakeBrowser>;
 
-  async function setUp(options: Partial<TauriServiceOptions> = {}): Promise<TauriWorkerService> {
+  async function setUp(
+    options: Partial<TauriServiceOptions> = {},
+    instanceOptions: Partial<Record<'browserA' | 'browserB', TauriServiceOptions>> = {},
+  ): Promise<TauriWorkerService> {
     ({ root, instances } = createFakeMultiremoteBrowser(['browserA', 'browserB']));
+    const capabilitiesOf = (name: 'browserA' | 'browserB') => ({
+      capabilities: instanceOptions[name] ? { 'wdio:tauriServiceOptions': instanceOptions[name] } : {},
+    });
     const service = new TauriWorkerService({ mode: 'browser', devServerUrl: DEV_SERVER, ...options }, {
-      browserA: { capabilities: {} },
-      browserB: { capabilities: {} },
+      browserA: capabilitiesOf('browserA'),
+      browserB: capabilitiesOf('browserB'),
     } as never);
     await service.before({} as never, [], root as unknown as WebdriverIO.Browser);
     globalThis.browser = root as unknown as WebdriverIO.Browser;
@@ -373,6 +483,7 @@ describe('browser mode — multiremote mocks', () => {
     for (const name of ['browserA', 'browserB']) {
       expect(instance(name).execute).toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('greet')));
     }
+    instance('browserA').execute.mockResolvedValueOnce(true);
     expect(await tauriOf('browserA').mock('greet')).toBe(mockA);
   });
 
@@ -425,6 +536,30 @@ describe('browser mode — multiremote mocks', () => {
       ['tauri.greet', mockA],
       ['tauri.greet', mockB],
     ]);
+  });
+
+  it("should restore only an instance's mocks before each test when it sets restoreMocks", async () => {
+    const service = await setUp({}, { browserA: { restoreMocks: true } });
+    await tauriOf('browserA').mock('greet');
+    const mockB = await tauriOf('browserB').mock('greet');
+    clearExecuteCalls();
+
+    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+
+    expect(instance('browserA').execute).toHaveBeenCalledWith(expect.any(Function), '');
+    expect(instance('browserA').execute).toHaveBeenCalledWith(inApp(interceptor.buildUnregistrationScript('greet')));
+    expect(instance('browserB').execute).not.toHaveBeenCalled();
+    expect(mockStore.getAllMocks()).toEqual([['tauri.greet', mockB]]);
+  });
+
+  it("should send the target's pattern to the instance's in-app bulk call", async () => {
+    await setUp();
+    clearExecuteCalls();
+
+    await tauriOf('browserB').restoreAllMocks('gr*');
+
+    expect(instance('browserA').execute).not.toHaveBeenCalled();
+    expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), targetPattern('gr*').source);
   });
 
   it("should sync only an instance's mocks after it emits, and every instance's after a click", async () => {

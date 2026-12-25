@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@wdio/native-utils', async (importOriginal) => {
@@ -33,6 +34,8 @@ function fakeProc() {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  restorePlatform();
   // Restore real timers even if a fake-timer test threw before its own restore, so leaked fake
   // timers don't hang the next test.
   vi.useRealTimers();
@@ -61,6 +64,24 @@ describe('DevServerProcess.start', () => {
       'pnpm dev',
       expect.objectContaining({ env: expect.objectContaining({ FOO: 'bar', PATH: process.env.PATH }) }),
     );
+  });
+
+  it('should ignore the case of env names on Windows', async () => {
+    mockPlatform('win32');
+    vi.stubEnv('WDIO_DEVSERVER_CASE_TEST', 'from-process');
+    const proc = fakeProc();
+    const spawn = vi.fn(() => proc) as never;
+    const dsp = new DevServerProcess({ spawn, probe: async () => true });
+    await dsp.start({
+      command: 'pnpm dev',
+      url: URL,
+      env: { wdio_devserver_case_test: 'from-user' },
+      timeoutMs: 1000,
+      pollMs: 10,
+    });
+    const spawnedEnv = ((spawn as ReturnType<typeof vi.fn>).mock.calls[0][1] as { env: NodeJS.ProcessEnv }).env;
+    expect(spawnedEnv.wdio_devserver_case_test).toBe('from-user');
+    expect('WDIO_DEVSERVER_CASE_TEST' in spawnedEnv).toBe(false);
   });
 
   it('should throw when the server never becomes reachable', async () => {

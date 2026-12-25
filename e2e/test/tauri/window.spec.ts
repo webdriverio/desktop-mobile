@@ -1,6 +1,6 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 import { isMultiremote } from '@wdio/native-utils';
-import { browser, withExecuteOptions } from '@wdio/tauri-service';
+import { withExecuteOptions } from '@wdio/tauri-service';
 
 interface NativeWindowMetrics {
   x: number;
@@ -31,6 +31,15 @@ async function getViewportSize(): Promise<ViewportSize> {
 function expectWithinTolerance(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(WINDOW_RECT_TOLERANCE);
 }
+
+// Runs first, before any test moves the session. With the splash window, the session can start in either window.
+describe('at session start', () => {
+  it('should run scripts in the window element commands use', async () => {
+    const title = await browser.getTitle();
+
+    expect(await browser.tauri.execute(() => document.title)).toBe(title);
+  });
+});
 
 describe('Multi-Window Support', () => {
   beforeEach(async () => {
@@ -140,6 +149,84 @@ describe('per-call windowLabel option', () => {
     )) as string;
 
     expect(result).toBe('splash');
+  });
+});
+
+describe('mocks across windows', () => {
+  it('should send mock calls to the window the mock was registered in', async function () {
+    if (isMultiremote(browser) || !(await browser.tauri.listWindows()).includes('splash')) {
+      this.skip();
+    }
+
+    await browser.tauri.switchWindow('main');
+    const mock = await browser.tauri.mock('get_platform_info');
+    try {
+      await browser.tauri.switchWindow('splash');
+      await mock.mockReturnValue('from main');
+      const result = await browser.tauri.execute(
+        ({ core }) => core.invoke('get_platform_info'),
+        withExecuteOptions({ windowLabel: 'main' }),
+      );
+      expect(result).toBe('from main');
+      await mock.update();
+      expect(mock).toHaveBeenCalledTimes(1);
+    } finally {
+      await mock.mockRestore();
+      await browser.tauri.switchWindow('main');
+    }
+  });
+});
+
+// Workaround for #1060: CrabNebula's macOS driver sends script results back as JSON, so elements come back as `{}`
+const crabNebulaOnMacOS = process.platform === 'darwin' && process.env.DRIVER_PROVIDER === 'crabnebula';
+
+describe("browser.tauri.execute() in the session's window", () => {
+  async function switchToWindowTitled(title: string): Promise<void> {
+    for (const handle of await browser.getWindowHandles()) {
+      await browser.switchToWindow(handle);
+      if ((await browser.getTitle()) === title) {
+        return;
+      }
+    }
+    throw new Error(`No window titled "${title}"`);
+  }
+
+  beforeEach(async function () {
+    if (isMultiremote(browser) || !(await browser.tauri.listWindows()).includes('splash')) {
+      this.skip();
+    }
+    await browser.tauri.switchWindow('main');
+    await switchToWindowTitled('Splash Screen');
+  });
+
+  afterEach(async () => {
+    await browser.tauri.switchWindow('main');
+  });
+
+  it('should run in the window browser.switchToWindow() moved the session to', async () => {
+    const label = await browser.tauri.execute(({ core }) => core.invoke<string>('plugin:wdio|get_active_window_label'));
+
+    expect(label).toBe('splash');
+  });
+
+  it('should return an element that element commands find in that window', async function () {
+    if (crabNebulaOnMacOS) {
+      this.skip();
+    }
+    const button = await browser.tauri.execute(() => document.querySelector('#switch-main-window'));
+
+    expect(await browser.$(button as unknown as WebdriverIO.Element).getProperty('textContent')).toBe('Continue');
+  });
+
+  it('should take an element found in that window', async function () {
+    if (crabNebulaOnMacOS) {
+      this.skip();
+    }
+    const button = await browser.$('#switch-main-window');
+
+    const text = await browser.tauri.execute((_tauri, el) => (el as unknown as HTMLElement).textContent, button);
+
+    expect(text).toBe('Continue');
   });
 });
 
@@ -311,5 +398,53 @@ describe('Embedded WebDriver Close Window', () => {
     await browser.tauri.switchWindow('main');
     expect(await getCloseRequests()).toBe(2);
     expect(await browser.getWindowHandles()).not.toContain('close-guard');
+  });
+});
+
+// Last in the file: it leaves the window minimized, as Set Window Rect doesn't restore it.
+describe('Embedded WebDriver focus emulation', () => {
+  const moveFocus = () =>
+    browser.execute(() => {
+      const first = document.createElement('input');
+      const second = document.createElement('input');
+      document.body.append(first, second);
+      first.focus();
+      let blurred = false;
+      first.addEventListener('blur', () => {
+        blurred = true;
+      });
+      second.focus();
+      first.remove();
+      second.remove();
+      return { hasFocus: document.hasFocus(), visibility: document.visibilityState, blurred };
+    });
+
+  before(async function () {
+    if (process.env.DRIVER_PROVIDER !== 'embedded' || process.platform !== 'win32') {
+      this.skip();
+    }
+
+    await browser.tauri.execute(({ core }) => core.invoke('switch_to_main'));
+    await browser.tauri.switchWindow('main');
+  });
+
+  it('should keep the page focused in a hidden window opened after the session started', async () => {
+    await browser.tauri.execute(({ core }) => core.invoke('open_close_guard_window'));
+    await browser.switchToWindow('close-guard');
+    try {
+      await expect(browser).toHaveTitle('Splash Screen');
+      expect(await moveFocus()).toMatchObject({ hasFocus: true, blurred: true });
+    } finally {
+      await browser.tauri.switchWindow('main');
+    }
+  });
+
+  it('should keep the page focused and visible while the window is minimized', async () => {
+    await browser.minimizeWindow();
+    await browser.waitUntil(() =>
+      browser.tauri.execute(({ core }) => core.invoke<boolean>('plugin:window|is_minimized')),
+    );
+
+    expect(await moveFocus()).toEqual({ hasFocus: true, visibility: 'visible', blurred: true });
   });
 });

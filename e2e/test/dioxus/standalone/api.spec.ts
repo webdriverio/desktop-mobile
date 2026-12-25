@@ -15,7 +15,8 @@ const appBinaryPath = path.join(
 
 const display = await startDisplay(webkitDisplayServer);
 const browser = await startWdioSession(
-  createDioxusCapabilities(appBinaryPath, {
+  createDioxusCapabilities({
+    appBinaryPath,
     appArgs: ['foo', 'bar=baz'],
     driverProvider: 'embedded',
     embeddedPort: 4447,

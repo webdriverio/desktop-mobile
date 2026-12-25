@@ -1,5 +1,5 @@
-import { forEachMock } from './forEachMock.js';
+import { type ElectronServiceContext, forEachMock } from './forEachMock.js';
 
-export async function resetAllMocks(apiName?: string) {
-  await forEachMock(apiName, 'mockReset');
+export async function resetAllMocks(this: ElectronServiceContext | undefined, target?: string) {
+  await forEachMock('resetAllMocks', this, 'mockReset', target);
 }

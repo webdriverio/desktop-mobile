@@ -20,8 +20,9 @@
 
 import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { fn as vitestFn } from '@wdio/native-spy';
-import type { AbstractFn, ElectrobunMock, MockResult } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { parseCallData } from '@wdio/native-spy/interceptor';
+import type { AbstractFn, ElectrobunAPIs, ElectrobunMock } from '@wdio/native-types';
+import { createLogger, runThenSync } from '@wdio/native-utils';
 
 import { evaluateInActiveTarget, jsonLiteral } from './commands/execute.js';
 import { SERVICE_NAME } from './constants.js';
@@ -34,89 +35,32 @@ import {
   buildReturnThisScript,
   buildSetImplementationScript,
   buildSetValueScript,
+  buildWithImplementationScript,
 } from './innerRecorder.js';
 import type { ElectrobunMockStore } from './mockStore.js';
 import type { InnerMockSetterMethod } from './mockTypes.js';
 
 const log = createLogger(SERVICE_NAME, 'mock');
 
-interface CallData {
-  calls: unknown[][];
-  results: MockResult[];
-  invocationCallOrder: number[];
-}
-
 /**
- * Revive `{ __wdioError: true, message }` markers produced by the in-page
- * errorReplacer (innerRecorder.ts#buildReadCallDataScript) back into real Error
- * objects. Mirrors the shared sync protocol in @wdio/native-spy/interceptor;
- * inlined here because that package only exports it as a type, not at runtime.
- */
-function reconstructErrors(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(reconstructErrors);
-  }
-  const obj = value as Record<string, unknown>;
-  if (obj.__wdioError === true) {
-    const err = new Error(typeof obj.message === 'string' ? obj.message : '');
-    if (typeof obj.name === 'string') {
-      err.name = obj.name;
-    }
-    if (typeof obj.stack === 'string') {
-      err.stack = obj.stack;
-    }
-    return err;
-  }
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(obj)) {
-    out[key] = reconstructErrors(obj[key]);
-  }
-  return out;
-}
-
-function parseCallData(raw: unknown): CallData {
-  if (!raw || typeof raw !== 'object') {
-    return { calls: [], results: [], invocationCallOrder: [] };
-  }
-  const r = raw as Record<string, unknown>;
-  const calls = Array.isArray(r.calls)
-    ? (r.calls as unknown[][]).map((args) => (Array.isArray(args) ? args.map(reconstructErrors) : args) as unknown[])
-    : [];
-  const results = Array.isArray(r.results)
-    ? (r.results as MockResult[]).map((res) => ({ type: res.type, value: reconstructErrors(res.value) }))
-    : [];
-  return {
-    calls,
-    results,
-    invocationCallOrder: Array.isArray(r.invocationCallOrder) ? (r.invocationCallOrder as number[]) : [],
-  };
-}
-
-/**
- * Source text of a user implementation function, for evaluation in the page.
+ * Source text of a user function, for evaluation in the page.
  * Native and bound functions stringify to `{ [native code] }`, which would land
  * in the page as a SyntaxError — reject them up front with an actionable message.
  */
-function implSource(implFn: AbstractFn, target: string): string {
-  const source = implFn.toString();
+function fnSource(fn: (...args: never[]) => unknown, target: string, label: string): string {
+  const source = fn.toString();
   if (/\{\s*\[native code\]\s*\}/.test(source)) {
     throw new Error(
-      `browser.electrobun.mock("${target}"): mockImplementation requires a function with serialisable source — ` +
+      `browser.electrobun.mock("${target}"): ${label} requires a function with serialisable source — ` +
         'native or bound functions stringify to "[native code]" and cannot be evaluated in the webview',
     );
   }
-  // Parse-check with the page-side wrapping `(${source})` (see
-  // buildSetImplementationScript): method shorthands (`{ fetch(x) { … } }.fetch`)
-  // stringify without the `function` keyword and would otherwise only fail in the
-  // webview as an opaque SyntaxError. new Function compiles without executing.
+  // Builders wrap the source as `(${source})`. Method shorthands stringify without `function`, so they would only fail in the webview as an opaque SyntaxError. new Function compiles without running.
   try {
     new Function(`return (${source});`);
   } catch {
     throw new Error(
-      `browser.electrobun.mock("${target}"): mockImplementation source is not a valid expression — ` +
+      `browser.electrobun.mock("${target}"): ${label} source is not a valid expression — ` +
         'method shorthands lose the `function` keyword when stringified; pass a function expression or arrow function',
     );
   }
@@ -139,7 +83,8 @@ function valueLiteral(value: unknown, target: string): string {
 /**
  * Create (and register) a mock over `window.<target>` in the active webview.
  * Injects the inner recorder up front, wires the outer mock's lifecycle to the
- * bridge, stores it in `store`, and returns it.
+ * bridge, stores it in `store`, and returns it. If `target` is already mocked,
+ * re-installs the recorder, resets the existing mock and returns it.
  */
 export async function createMock(
   target: string,
@@ -153,11 +98,9 @@ export async function createMock(
 
   const existing = store.getMock(target);
   if (existing) {
-    // Re-mocking the same target returns the existing handle, but still evaluates
-    // the install script: if the app reloaded the page, the in-page registry was
-    // wiped and this re-install heals the recorder. The script's idempotence makes
-    // the call safe (no double-wrap), not redundant.
+    // Re-install in case a page reload wiped the recorder; the script is idempotent, so it never double-wraps.
     await evaluateInActiveTarget<void>(bridge, buildInstallScript(target), mockContext);
+    await existing.mockReset();
     return existing;
   }
 
@@ -204,7 +147,7 @@ export async function createMock(
   mock.mockImplementation = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, implSource(implFn, target)),
+      buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementation')),
       mockContext,
     );
     return mock;
@@ -213,7 +156,7 @@ export async function createMock(
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
     await evaluateInActiveTarget<void>(
       bridge,
-      buildSetImplementationScript(target, implSource(implFn, target), true),
+      buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementationOnce'), true),
       mockContext,
     );
     return mock;
@@ -229,6 +172,29 @@ export async function createMock(
   mock.mockReturnThis = async () => {
     await evaluateInActiveTarget<void>(bridge, buildReturnThisScript(target), mockContext);
     return mock;
+  };
+
+  mock.withImplementation = async <ReturnValue>(
+    implFn: AbstractFn,
+    callbackFn: (eb: ElectrobunAPIs) => ReturnValue,
+  ): Promise<Awaited<ReturnValue>> => {
+    const script = buildWithImplementationScript(
+      target,
+      fnSource(implFn, target, 'withImplementation'),
+      fnSource(callbackFn, target, 'withImplementation callback'),
+    );
+    return runThenSync(mock, async (): Promise<Awaited<ReturnValue>> => {
+      // JSON drops an undefined property, so `{}` means the callback returned undefined.
+      const envelope = await evaluateInActiveTarget<{ __wdio_value__?: Awaited<ReturnValue>; __wdio_error__?: string }>(
+        bridge,
+        script,
+        mockContext,
+      );
+      if (envelope && '__wdio_error__' in envelope) {
+        throw new Error(String(envelope.__wdio_error__));
+      }
+      return envelope?.__wdio_value__ as Awaited<ReturnValue>;
+    });
   };
 
   const resetOuter = () => {

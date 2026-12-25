@@ -10,8 +10,6 @@ const createMockLogger = () => ({
   trace: vi.fn(),
 });
 
-// Mock createLogger to return a mock logger instance
-// We don't need to track loggers since we're not asserting on them
 export const createLogger = vi.fn(() => createMockLogger());
 
 // Export mocks for native-utils functions used in tests
@@ -47,6 +45,10 @@ export const validateBinaryPaths = vi.fn();
 // The command-override composer is load-bearing for the mock-sync override tests
 // (they capture and invoke the registered override) — re-export the real source.
 export { installMockSyncOverride } from '../../../native-utils/src/commandOverride.js';
+export { errorMessage } from '../../../native-utils/src/errors.js';
+// beforeTest runs the real bulk mock ops against the mock store.
+export { runBulkMockOp } from '../../../native-utils/src/mockLifecycle.js';
+export { targetMatcher } from '../../../native-utils/src/mockTarget.js';
 export { isMultiremote } from '../../../native-utils/src/multiremote.js';
 export { standaloneRequestTimeout } from '../../../native-utils/src/standalone.js';
 // Teardown helpers are pure utilities the service depends on for real behavior
@@ -55,7 +57,6 @@ export { standaloneRequestTimeout } from '../../../native-utils/src/standalone.j
 export {
   BENIGN_TEARDOWN_ERROR_PATTERNS,
   DEFAULT_TEARDOWN_TIMEOUT_MS,
-  errorMessage,
   isBenignTeardownError,
   runBounded,
 } from '../../../native-utils/src/teardown.js';

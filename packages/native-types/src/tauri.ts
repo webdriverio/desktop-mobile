@@ -9,8 +9,10 @@ import type {
   LogLevel,
   MockOverride,
   MockResult,
+  PerInstance,
   RequestedMultiremoteCapabilities,
   Result,
+  ServiceApiTarget,
   ServiceMockContext,
 } from './shared.js';
 
@@ -110,9 +112,10 @@ export interface TauriExecuteOptions {
 /**
  * Tauri Service API interface for browser object
  */
-export interface TauriServiceAPI {
+export interface TauriServiceAPI<Target extends ServiceApiTarget = 'instance'> {
   /**
    * Execute JavaScript code with per-call options and arguments.
+   * On the multiremote root, runs the script in every instance and resolves with their results, in instance order.
    *
    * @example
    * ```js
@@ -127,10 +130,11 @@ export interface TauriServiceAPI {
     script: string | ((tauri: TauriAPIs, ...innerArgs: InnerArguments) => ReturnValue),
     options: TauriExecuteOptions,
     ...args: InnerArguments
-  ): Promise<Awaited<ReturnValue>>;
+  ): Promise<PerInstance<Awaited<ReturnValue>, Target>>;
 
   /**
    * Execute JavaScript code in the Tauri frontend context.
+   * On the multiremote root, runs the script in every instance and resolves with their results, in instance order.
    *
    * @example
    * ```js
@@ -143,7 +147,7 @@ export interface TauriServiceAPI {
   execute<ReturnValue, InnerArguments extends unknown[]>(
     script: string | ((tauri: TauriAPIs, ...innerArgs: InnerArguments) => ReturnValue),
     ...args: InnerArguments
-  ): Promise<Awaited<ReturnValue>>;
+  ): Promise<PerInstance<Awaited<ReturnValue>, Target>>;
 
   /**
    * Check if a value is a Tauri mock function or if a command is mocked.
@@ -187,45 +191,33 @@ export interface TauriServiceAPI {
   mock: (command: string) => Promise<TauriMock>;
 
   /**
-   * Clear all Tauri API mocks.
+   * Clear the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to clear.
-   *                        If provided, only mocks with command names starting with this prefix will be cleared.
-   *                        If omitted, all mocks will be cleared.
-   * @example
-   * ```js
-   * // Clear all mocks
-   * await browser.tauri.clearAllMocks();
-   *
-   * // Clear only clipboard-related mocks
-   * await browser.tauri.clearAllMocks('clipboard');
-   * ```
+   * @param target clear only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  clearAllMocks: (commandPrefix?: string) => Promise<void>;
+  clearAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Reset all Tauri API mocks.
+   * Reset the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to reset.
-   *                        If provided, only mocks with command names starting with this prefix will be reset.
-   *                        If omitted, all mocks will be reset.
+   * @param target reset only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  resetAllMocks: (commandPrefix?: string) => Promise<void>;
+  resetAllMocks: (target?: string) => Promise<void>;
 
   /**
-   * Restore all Tauri API mocks.
+   * Restore the Tauri mocks.
    *
-   * @param commandPrefix - Optional command name prefix to filter which mocks to restore.
-   *                        If provided, only mocks with command names starting with this prefix will be restored.
-   *                        If omitted, all mocks will be restored.
+   * @param target restore only this command, such as `'read_file'`, `'read_*'` or `'plugin:event|*'`
    */
-  restoreAllMocks: (commandPrefix?: string) => Promise<void>;
+  restoreAllMocks: (target?: string) => Promise<void>;
 
   /**
    * Trigger a deeplink to the Tauri application for testing protocol handlers.
    *
    * @param url - The deeplink URL to trigger (e.g., 'myapp://open?path=/test')
    * @returns Promise that resolves when the deeplink has been triggered
+   * @throws Error in a multiremote session where two instances run the same app, if the URL opens through the OS:
+   * with the `external` provider, and CrabNebula on Windows and Linux
    *
    * @example
    * ```js
@@ -237,7 +229,8 @@ export interface TauriServiceAPI {
   /**
    * Switch the active Tauri window for subsequent operations.
    * Changes the window that browser.tauri.execute() and other
-   * Tauri-specific operations target.
+   * Tauri-specific operations target. Existing mocks stay in the
+   * window they were created in.
    *
    * @param label - The window label to switch to (e.g., 'main', 'settings')
    * @returns Promise that resolves when the window switch is complete
@@ -252,6 +245,7 @@ export interface TauriServiceAPI {
 
   /**
    * Get a list of all available Tauri window labels.
+   * On the multiremote root, resolves with one list per instance, in instance order.
    *
    * @returns Promise that resolves to an array of window label strings
    *
@@ -261,7 +255,7 @@ export interface TauriServiceAPI {
    * console.log(windows); // ['main', 'settings']
    * ```
    */
-  listWindows: () => Promise<string[]>;
+  listWindows: () => Promise<PerInstance<string[], Target>>;
 
   /**
    * Emit a Tauri event from the test process to listeners registered in the frontend
@@ -312,10 +306,6 @@ export interface TauriServiceOptions extends BaseServiceOptions, DriverProviderC
    */
   devServerUrl?: string;
   /**
-   * The port for tauri-driver to listen on.
-   */
-  tauriDriverPort?: number;
-  /**
    * The path to the tauri-driver executable.
    */
   tauriDriverPath?: string;
@@ -348,41 +338,62 @@ export interface TauriServiceOptions extends BaseServiceOptions, DriverProviderC
    * @default 'main'
    */
   windowLabel?: string;
+  /**
+   * Environment variables for the app, merged over `process.env`. The service passes them to the
+   * driver or process that launches the app. A capability-level value replaces the service-level one,
+   * except where capabilities share one tauri-driver, which gets the first capability's.
+   */
+  env?: Record<string, string>;
+  /**
+   * Automatically install tauri-driver if not found
+   * Requires Rust toolchain (cargo) to be installed
+   * @default false
+   */
+  autoInstallTauriDriver?: boolean;
+  /**
+   * Log directory for standalone mode
+   * Full path where log files should be written
+   * If not specified, uses `logs/` in the current working directory
+   * @default undefined
+   */
+  logDir?: string;
+  /**
+   * Timeout in milliseconds for the /status endpoint poll during embedded server startup
+   * In slow CI environments (containerised Windows runners), a healthy-but-busy WebDriver server
+   * may miss the default 2000ms deadline, causing false-positive restarts
+   * @default 2000
+   */
+  statusPollTimeout?: number;
 }
 
 /**
- * Tauri service global options
- * Extends base global options with Tauri-specific configuration
+ * Tauri service global options: every per-capability option, which a capability's
+ * `wdio:tauriServiceOptions` overrides, plus the options only the service level takes.
  */
-export interface TauriServiceGlobalOptions extends BaseServiceGlobalOptions, DriverProviderConfig {
-  mode?: 'native' | 'browser';
-  devServerUrl?: string;
-  logLevel?: LogLevel;
+export interface TauriServiceGlobalOptions extends TauriServiceOptions, BaseServiceGlobalOptions {
+  /**
+   * The port for tauri-driver to listen on. Service-level only: one setting covers every driver the service starts.
+   * @default 4444
+   */
   tauriDriverPort?: number;
   nativeDriverPath?: string;
   /**
-   * Path to @crabnebula/tauri-driver executable
-   * If not provided, will be auto-detected from node_modules
+   * Automatically download and configure matching msedgedriver on Windows
+   * Detects Edge version and ensures WebDriver matches to prevent version mismatch errors
+   * Only applies on Windows platform, ignored on Linux/macOS
+   * Service-level only, since msedgedriver is machine-wide.
+   * @default true
    */
-  crabnebulaDriverPath?: string;
+  autoDownloadEdgeDriver?: boolean;
   /**
-   * Auto-manage test-runner-backend process (macOS only)
-   * Required for macOS testing with CrabNebula
-   * @default true when driverProvider is 'crabnebula' and platform is darwin
+   * Pin the exact msedgedriver version to download on Windows (e.g. `'149.0.4022.98'`), bypassing
+   * runtime detection. A CI escape hatch for the next Evergreen WebView2 drift that breaks
+   * automation. Otherwise the runtime version is auto-detected — from a fixed-version runtime folder
+   * when `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` is set, else the machine's Evergreen runtime.
+   * `EDGEDRIVER_VERSION` in the environment does the same. Windows-only.
+   * Service-level only, since msedgedriver is machine-wide.
    */
-  crabnebulaManageBackend?: boolean;
-  /**
-   * Port for test-runner-backend (macOS only)
-   * @default 3000
-   */
-  crabnebulaBackendPort?: number;
-  /**
-   * Default window label for Tauri operations.
-   * @default 'main'
-   */
-  windowLabel?: string;
-  /** Timeout for app startup in ms. A capability-level value takes precedence. */
-  startTimeout?: number;
+  edgeDriverVersion?: string;
 }
 
 /**
@@ -392,6 +403,21 @@ export interface TauriServiceGlobalOptions extends BaseServiceGlobalOptions, Dri
 export type TauriResult<T = unknown> = Result<T, string>;
 
 /**
+ * WebView2 environment options. With the `'external'` provider on Windows, tauri-driver passes them to
+ * msedgedriver as `ms:edgeOptions.webviewOptions`. The embedded provider ignores them.
+ */
+export interface TauriWebviewOptions {
+  /** Folder of a fixed-version WebView2 runtime to use. */
+  browserExecutableFolder?: string;
+  /** WebView2 user data folder. msedgedriver creates a temporary one when unset. */
+  userDataFolder?: string;
+  /** Arguments for the WebView2 browser process. Arguments for the app go in `args`. */
+  additionalBrowserArguments?: string[];
+  /** Preferred evergreen WebView2 runtime channel. */
+  releaseChannelPreference?: 'stable' | 'canary';
+}
+
+/**
  * Tauri service capabilities
  */
 export interface TauriServiceCapabilities {
@@ -399,10 +425,7 @@ export interface TauriServiceCapabilities {
   'tauri:options'?: {
     application: string;
     args?: string[];
-    webviewOptions?: {
-      width?: number;
-      height?: number;
-    };
+    webviewOptions?: TauriWebviewOptions;
   };
   'wdio:tauriServiceOptions'?: TauriServiceOptions;
 }
@@ -430,7 +453,7 @@ type TauriServiceCustomCapability = {
 /**
  * Browser extension for Tauri service
  */
-export interface TauriBrowserExtension extends BrowserBase {
+export interface TauriBrowserExtension<Target extends ServiceApiTarget = 'instance'> extends BrowserBase {
   /**
    * Access the WebdriverIO Tauri Service API.
    *
@@ -445,7 +468,7 @@ export interface TauriBrowserExtension extends BrowserBase {
    * - {@link TauriServiceAPI.switchWindow `browser.tauri.switchWindow`} - Switch WebDriver focus to another window
    * - {@link TauriServiceAPI.triggerDeeplink `browser.tauri.triggerDeeplink`} - Trigger a deeplink for testing protocol handlers
    */
-  tauri: TauriServiceAPI;
+  tauri: TauriServiceAPI<Target>;
 }
 
 // Re-export the custom capability for external use
@@ -464,10 +487,7 @@ export interface TauriCapabilities extends WebdriverIO.Capabilities {
   'tauri:options'?: {
     application: string;
     args?: string[];
-    webviewOptions?: {
-      width?: number;
-      height?: number;
-    };
+    webviewOptions?: TauriWebviewOptions;
   };
   'wdio:tauriServiceOptions'?: TauriServiceOptions;
 }

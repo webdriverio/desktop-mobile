@@ -55,6 +55,7 @@ switch (testType) {
       './test/dioxus/deeplink.spec.ts',
       // Embedded-only: wdio-dioxus-driver passes element commands to the platform's WebDriver server.
       './test/dioxus/element-events.embedded.spec.ts',
+      './test/dioxus/execute-refs.embedded.spec.ts',
       './test/dioxus/screenshot.embedded.spec.ts',
       './test/dioxus/special-keys.embedded.spec.ts',
     ];
@@ -63,7 +64,6 @@ switch (testType) {
 
 type DioxusCapability = {
   browserName?: 'dioxus';
-  'wdio:enforceWebDriverClassic'?: boolean;
   'dioxus:options': {
     application: string;
     args?: string[];
@@ -100,7 +100,6 @@ if (testType === 'multiremote') {
     browserA: {
       capabilities: {
         browserName: 'dioxus',
-        'wdio:enforceWebDriverClassic': true,
         'dioxus:options': {
           application: appBinaryPath,
           args: ['--browser=A'],
@@ -122,7 +121,6 @@ if (testType === 'multiremote') {
     browserB: {
       capabilities: {
         browserName: 'dioxus',
-        'wdio:enforceWebDriverClassic': true,
         'dioxus:options': {
           application: appBinaryPath,
           args: ['--browser=B'],
@@ -146,7 +144,6 @@ if (testType === 'multiremote') {
   capabilities = [
     {
       browserName: 'dioxus',
-      'wdio:enforceWebDriverClassic': true,
       'dioxus:options': {
         application: appBinaryPath,
         args: ['foo', 'bar=baz'],

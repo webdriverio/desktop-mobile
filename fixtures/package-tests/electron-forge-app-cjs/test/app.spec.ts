@@ -1,6 +1,5 @@
 import process from 'node:process';
-import { browser } from '@wdio/electron-service';
-import { $ } from '@wdio/globals';
+import { $, browser } from '@wdio/globals';
 
 describe('Forge App Example', () => {
   before(async () => {

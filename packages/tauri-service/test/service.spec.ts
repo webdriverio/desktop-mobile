@@ -18,10 +18,12 @@ vi.mock('@wdio/native-utils', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/commands/mock.js', () => ({
+vi.mock('../src/commands/mock.js', async (importOriginal) => ({
   clearAllMocks: vi.fn().mockResolvedValue(undefined),
   resetAllMocks: vi.fn().mockResolvedValue(undefined),
   restoreAllMocks: vi.fn().mockResolvedValue(undefined),
+  getMockTargets: (await importOriginal<typeof import('../src/commands/mock.js')>()).getMockTargets,
+  runOnMockTargets: vi.fn().mockResolvedValue(undefined),
   isMockFunction: vi.fn(),
   mock: vi.fn(),
 }));
@@ -29,6 +31,7 @@ vi.mock('../src/commands/mock.js', () => ({
 vi.mock('../src/mockStore.js', () => ({
   default: {
     clear: vi.fn(),
+    deleteMock: vi.fn(),
     getMocks: vi.fn().mockReturnValue([]),
     getAllMocks: vi.fn().mockReturnValue([]),
     getMock: vi.fn(),
@@ -37,6 +40,7 @@ vi.mock('../src/mockStore.js', () => ({
 
 vi.mock('../src/commands/execute.js', () => ({
   execute: vi.fn().mockResolvedValue(undefined),
+  executeWithElementRefs: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../src/commands/triggerDeeplink.js', () => ({
@@ -49,30 +53,43 @@ vi.mock('../src/window.js', async (importOriginal) => {
     ...actual,
     clearWindowState: vi.fn(),
     ensureActiveWindowFocus: vi.fn().mockResolvedValue(undefined),
-    getDefaultWindowLabel: vi.fn().mockReturnValue('main'),
+    followSwitchToWindow: vi.fn(),
     listWindowLabels: vi.fn().mockResolvedValue(['main']),
-    setCurrentWindowLabel: vi.fn(),
-    setSessionProvider: vi.fn(),
+    startSessionInLabelWindow: vi.fn().mockResolvedValue(undefined),
     suppressActiveWindowFocus: vi.fn(),
     switchWindowByLabel: vi.fn().mockResolvedValue(undefined),
   };
 });
 
+vi.mock('../src/windowState.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/windowState.js')>();
+  return {
+    ...actual,
+    getDefaultWindowLabel: vi.fn().mockReturnValue('main'),
+    setCurrentWindowLabel: vi.fn(),
+    setSessionProvider: vi.fn(),
+  };
+});
+
 import { waitUntilWindowAvailable } from '@wdio/native-utils';
-import { execute as executeCommand } from '../src/commands/execute.js';
-import { clearAllMocks, resetAllMocks, restoreAllMocks } from '../src/commands/mock.js';
+import { execute as executeCommand, executeWithElementRefs } from '../src/commands/execute.js';
+import { restoreAllMocks, runOnMockTargets } from '../src/commands/mock.js';
 import { triggerDeeplink } from '../src/commands/triggerDeeplink.js';
+import { createMock as createTauriMock, type MockBatchHooks, setMockBatchHooks } from '../src/mock.js';
 import mockStore from '../src/mockStore.js';
 import TauriWorkerService from '../src/service.js';
-import type { TauriCapabilities } from '../src/types.js';
+import type { TauriCapabilities, TauriServiceOptions } from '../src/types.js';
 import {
   clearWindowState,
   ensureActiveWindowFocus,
-  setCurrentWindowLabel,
-  setSessionProvider,
+  followSwitchToWindow,
+  listWindowLabels,
+  startSessionInLabelWindow,
   suppressActiveWindowFocus,
   withInternalWindowSwitch,
 } from '../src/window.js';
+import { setCurrentWindowLabel, setSessionProvider } from '../src/windowState.js';
+import { createFakeMultiremote } from './commands/multiremoteFakes.js';
 
 function createMockBrowser(overrides: Record<string, unknown> = {}): WebdriverIO.Browser {
   return {
@@ -91,6 +108,17 @@ function createMockBrowser(overrides: Record<string, unknown> = {}): WebdriverIO
     capabilities: {},
     ...overrides,
   } as unknown as WebdriverIO.Browser;
+}
+
+function batchMock(
+  browser: WebdriverIO.Browser,
+  accessor: MockBatchHooks['accessor'],
+  applyCalls: MockBatchHooks['applyCalls'],
+  mock: Partial<TauriMock['mock']> = { calls: [], results: [], invocationCallOrder: [] },
+): TauriMock {
+  const batchable = { mock } as unknown as TauriMock;
+  setMockBatchHooks(batchable, { browser, accessor, applyCalls });
+  return batchable;
 }
 
 describe('TauriWorkerService', () => {
@@ -209,7 +237,25 @@ describe('TauriWorkerService', () => {
       mockBrowser.execute('1 + 2 + 3');
 
       expect(mockExecuteAsyncScript).toHaveBeenCalled();
-      expect(mockExecuteAsyncScript.mock.calls[0][0]).toContain('return 1 + 2 + 3;');
+      expect(mockExecuteAsyncScript.mock.calls[0][0]).toContain('return (1 + 2 + 3\n);');
+    });
+
+    it('should run string scripts with comments and leading newlines on non-embedded providers', async () => {
+      const mockExecuteAsyncScript = vi.fn(async (script: string, args: unknown[]) => {
+        return await new Promise((resolve) => {
+          new Function(script).apply(null, [...args, resolve]);
+        });
+      });
+      const mockBrowser = createMockBrowser({ executeAsyncScript: mockExecuteAsyncScript });
+      const service = new TauriWorkerService({ driverProvider: 'external' }, { 'wdio:tauriServiceOptions': {} });
+
+      (service as any).patchBrowserExecute(mockBrowser);
+
+      expect(await mockBrowser.execute('1 + 1 // note')).toBe(2);
+      expect(await mockBrowser.execute('return 1 + 1 // note')).toBe(2);
+      expect(await mockBrowser.execute('\n  1 + 2\n')).toBe(3);
+      expect(await mockBrowser.execute('// heading\n1 + 2')).toBe(3);
+      expect(await mockBrowser.execute('1 + 2 // a; b')).toBe(3);
     });
 
     it('should not prepend return for statement-style string scripts on non-embedded providers', () => {
@@ -369,6 +415,122 @@ describe('TauriWorkerService', () => {
       await service.before({} as any, [], mockBrowser);
 
       expect(setCurrentWindowLabel).toHaveBeenCalledWith(mockBrowser, 'main');
+    });
+
+    it("should take a single session's window label from its alwaysMatch capabilities", async () => {
+      const mockBrowser = createMockBrowser();
+      const capabilities = {
+        alwaysMatch: { 'wdio:tauriServiceOptions': { windowLabel: 'popup' } },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({ windowLabel: 'settings' }, capabilities);
+
+      await service.before(capabilities, [], mockBrowser);
+
+      expect(setCurrentWindowLabel).toHaveBeenCalledWith(mockBrowser, 'popup');
+    });
+
+    it.each([
+      ['the service-level label', { windowLabel: 'settings' }, 'settings'],
+      ['main', {}, 'main'],
+    ])(
+      'should give each multiremote instance its own window label, or else %s',
+      async (_fallback, serviceOptions, fallbackLabel) => {
+        const instanceA = createMockBrowser({ sessionId: 'session-a' });
+        const instanceB = createMockBrowser({ sessionId: 'session-b' });
+        const mrBrowser = createMockBrowser({
+          isMultiremote: true,
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+        });
+        const capabilities = {
+          browserA: { capabilities: { 'wdio:tauriServiceOptions': { windowLabel: 'popup' } } },
+          browserB: { capabilities: {} },
+        } as unknown as TauriCapabilities;
+        const service = new TauriWorkerService(serviceOptions, capabilities);
+
+        await service.before(capabilities, [], mrBrowser);
+
+        expect(vi.mocked(setCurrentWindowLabel).mock.calls).toEqual([
+          [instanceA, 'popup'],
+          [instanceB, fallbackLabel],
+        ]);
+      },
+    );
+
+    it("should take a multiremote instance's window label from the capabilities its session requested", async () => {
+      const instanceA = createMockBrowser({
+        sessionId: 'session-a',
+        requestedCapabilities: { alwaysMatch: { 'wdio:tauriServiceOptions': { windowLabel: 'popup' } } },
+      });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA'],
+        getInstance: () => instanceA,
+      });
+      const capabilities = { browserA: { capabilities: {} } } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({ windowLabel: 'settings' }, capabilities);
+
+      await service.before(capabilities, [], mrBrowser);
+
+      expect(setCurrentWindowLabel).toHaveBeenCalledWith(instanceA, 'popup');
+    });
+
+    it("should make a standard browser's switchToWindow follow the window it moves to", async () => {
+      const mockBrowser = createMockBrowser();
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+
+      await service.before({} as any, [], mockBrowser);
+
+      expect(followSwitchToWindow).toHaveBeenCalledWith(mockBrowser);
+    });
+
+    it("should make each multiremote instance's switchToWindow follow the window it moves to", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const capabilities = {
+        browserA: { capabilities: {} },
+        browserB: { capabilities: {} },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+
+      await service.before(capabilities, [], mrBrowser);
+
+      expect(vi.mocked(followSwitchToWindow).mock.calls).toEqual([[instanceA], [instanceB]]);
+    });
+
+    it("should start each multiremote instance's session in its label's window", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const capabilities = {
+        browserA: { capabilities: {} },
+        browserB: { capabilities: {} },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+
+      await service.before(capabilities, [], mrBrowser);
+
+      expect(vi.mocked(startSessionInLabelWindow).mock.calls).toEqual([[instanceA], [instanceB]]);
+    });
+
+    it("should finish setting up when the session can't move to its label's window", async () => {
+      const mockBrowser = createMockBrowser();
+      vi.mocked(startSessionInLabelWindow).mockRejectedValueOnce(new Error('no such window'));
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+
+      await service.before({} as any, [], mockBrowser);
+
+      expect(startSessionInLabelWindow).toHaveBeenCalledWith(mockBrowser);
+      expect(followSwitchToWindow).toHaveBeenCalledWith(mockBrowser);
     });
 
     it('should call patchBrowserExecute for standard browser', async () => {
@@ -672,8 +834,12 @@ describe('TauriWorkerService', () => {
       await service.before({} as any, [], mockBrowser);
     });
 
+    afterEach(() => {
+      vi.mocked(executeCommand).mockReset().mockResolvedValue(undefined);
+    });
+
     it('should call updateAllMocks after execute', async () => {
-      vi.mocked(executeCommand).mockResolvedValueOnce('result' as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce('result' as any);
       vi.mocked(mockStore.getMocks).mockReturnValue([]);
 
       await (mockBrowser as any).tauri.execute(() => 'result');
@@ -682,7 +848,7 @@ describe('TauriWorkerService', () => {
     });
 
     it('should return the result from execute', async () => {
-      vi.mocked(executeCommand).mockResolvedValueOnce('my-result' as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce('my-result' as any);
 
       const result = await (mockBrowser as any).tauri.execute(() => 'my-result');
 
@@ -692,7 +858,7 @@ describe('TauriWorkerService', () => {
     it('should call update() on each mock in the store after execute', async () => {
       const mockUpdate = vi.fn().mockResolvedValue(undefined);
       vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.read_clipboard', { update: mockUpdate } as any]]);
-      vi.mocked(executeCommand).mockResolvedValueOnce(undefined as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
       await (mockBrowser as any).tauri.execute(() => undefined);
 
@@ -702,7 +868,7 @@ describe('TauriWorkerService', () => {
     it('should throw AggregateError when a mock update fails on both initial attempt and retry', async () => {
       const failingUpdate = vi.fn().mockRejectedValue(new Error('connection refused'));
       vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.cmd', { update: failingUpdate } as any]]);
-      vi.mocked(executeCommand).mockResolvedValueOnce(undefined as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
       await expect((mockBrowser as any).tauri.execute(() => undefined)).rejects.toThrow(AggregateError);
       expect(failingUpdate).toHaveBeenCalledTimes(2);
@@ -711,7 +877,7 @@ describe('TauriWorkerService', () => {
     it('should succeed when a mock update fails on first attempt but succeeds on retry', async () => {
       const updateFn = vi.fn().mockRejectedValueOnce(new Error('transient')).mockResolvedValueOnce(undefined);
       vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.cmd', { update: updateFn } as any]]);
-      vi.mocked(executeCommand).mockResolvedValueOnce(undefined as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
       await expect((mockBrowser as any).tauri.execute(() => undefined)).resolves.not.toThrow();
       expect(updateFn).toHaveBeenCalledTimes(2);
@@ -720,7 +886,7 @@ describe('TauriWorkerService', () => {
     it('should include the failing mock ID in the AggregateError message', async () => {
       const failingUpdate = vi.fn().mockRejectedValue(new Error('fail'));
       vi.mocked(mockStore.getMocks).mockReturnValue([['tauri.read_file', { update: failingUpdate } as any]]);
-      vi.mocked(executeCommand).mockResolvedValueOnce(undefined as any);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
       const err = await (mockBrowser as any).tauri.execute(() => undefined).catch((e: unknown) => e);
 
@@ -728,33 +894,381 @@ describe('TauriWorkerService', () => {
       expect((err as AggregateError).message).toContain('tauri.read_file');
     });
 
-    it('should run mock updates sequentially on win32', async () => {
-      mockPlatform('win32');
+    it.each(['win32', 'linux', 'darwin'] as const)(
+      'should run mock updates one at a time on a %s runner',
+      async (platform) => {
+        mockPlatform(platform);
+
+        try {
+          const mockBrowser = createMockBrowser();
+          const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
+          await service.before({} as any, [], mockBrowser);
+
+          const callOrder: string[] = [];
+          const makeUpdate = (id: string) =>
+            vi.fn().mockImplementation(async () => {
+              callOrder.push(`start:${id}`);
+              await Promise.resolve();
+              callOrder.push(`end:${id}`);
+            });
+
+          vi.mocked(mockStore.getMocks).mockReturnValue([
+            ['tauri.a', { update: makeUpdate('a') } as any],
+            ['tauri.b', { update: makeUpdate('b') } as any],
+          ]);
+          vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+          await (mockBrowser as any).tauri.execute(() => undefined);
+
+          expect(callOrder).toEqual(['start:a', 'end:a', 'start:b', 'end:b']);
+        } finally {
+          restorePlatform();
+        }
+      },
+    );
+
+    it('should update every mock and list every failure when updates fail', async () => {
+      const failA = new Error('a failed');
+      const failC = new Error('c failed');
+      const updateA = vi.fn().mockRejectedValue(failA);
+      const updateB = vi.fn().mockResolvedValue(undefined);
+      const updateC = vi.fn().mockRejectedValue(failC);
+      vi.mocked(mockStore.getMocks).mockReturnValue([
+        ['tauri.a', { update: updateA } as any],
+        ['tauri.b', { update: updateB } as any],
+        ['tauri.c', { update: updateC } as any],
+      ]);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
       try {
-        const mockBrowser = createMockBrowser();
+        const err = await (mockBrowser as any).tauri.execute(() => undefined).catch((e: unknown) => e);
+
+        expect(err).toBeInstanceOf(AggregateError);
+        expect((err as AggregateError).message).toBe('Mock updates failed for: tauri.a, tauri.c');
+        expect((err as AggregateError).errors).toEqual([failA, failC]);
+        expect(updateA).toHaveBeenCalledTimes(2);
+        expect(updateB).toHaveBeenCalledOnce();
+        expect(updateC).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.mocked(mockStore.getMocks).mockReset().mockReturnValue([]);
+      }
+    });
+
+    it('should group native mocks by window label into one eval per window', async () => {
+      vi.mocked(executeCommand).mockClear();
+      const applyMainA = vi.fn();
+      const applyMainB = vi.fn();
+      const applyPopup = vi.fn();
+      const mockMainA = batchMock(mockBrowser, { kind: 'native', command: 'cmd_a', windowLabel: 'main' }, applyMainA);
+      const mockMainB = batchMock(mockBrowser, { kind: 'native', command: 'cmd_b', windowLabel: 'main' }, applyMainB);
+      const mockPopup = batchMock(
+        mockBrowser,
+        { kind: 'native', command: 'cmd_popup', windowLabel: 'popup' },
+        applyPopup,
+      );
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['tauri.cmd_a', mockMainA],
+        ['tauri.cmd_popup', mockPopup],
+        ['tauri.cmd_b', mockMainB],
+      ]);
+      vi.mocked(executeCommand)
+        .mockResolvedValueOnce({
+          cmd_a: { start: 0, calls: [['a1']], results: [{ type: 'return', value: 1 }], invocationCallOrder: [1] },
+          cmd_b: { start: 0, calls: [['b1']], results: [{ type: 'return', value: 2 }], invocationCallOrder: [2] },
+        })
+        .mockResolvedValueOnce({
+          cmd_popup: { start: 0, calls: [['p1']], results: [{ type: 'return', value: 3 }], invocationCallOrder: [3] },
+        });
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      await (mockBrowser as any).tauri.execute(() => undefined);
+
+      expect(executeCommand).toHaveBeenCalledTimes(2);
+      expect(executeCommand).toHaveBeenNthCalledWith(1, mockBrowser, expect.stringContaining('"cmd_a"'), {
+        windowLabel: 'main',
+        __wdioOptions__: true,
+      });
+      expect(executeCommand).toHaveBeenNthCalledWith(1, mockBrowser, expect.stringContaining('"cmd_b"'), {
+        windowLabel: 'main',
+        __wdioOptions__: true,
+      });
+      expect(executeCommand).toHaveBeenNthCalledWith(2, mockBrowser, expect.stringContaining('"cmd_popup"'), {
+        windowLabel: 'popup',
+        __wdioOptions__: true,
+      });
+      expect(applyMainA.mock.calls[0][0].calls).toEqual([['a1']]);
+      expect(applyMainB.mock.calls[0][0].calls).toEqual([['b1']]);
+      expect(applyPopup.mock.calls[0][0].calls).toEqual([['p1']]);
+    });
+
+    it('should run window lanes sequentially across platforms', async () => {
+      mockPlatform('linux');
+      try {
+        const localBrowser = createMockBrowser();
         const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': {} });
-        await service.before({} as any, [], mockBrowser);
+        await service.before({} as any, [], localBrowser);
+        vi.mocked(executeCommand).mockClear();
 
-        const callOrder: string[] = [];
-        const makeUpdate = (id: string) =>
-          vi.fn().mockImplementation(async () => {
-            callOrder.push(`start:${id}`);
-            await Promise.resolve();
-            callOrder.push(`end:${id}`);
-          });
-
-        vi.mocked(mockStore.getMocks).mockReturnValue([
-          ['tauri.a', { update: makeUpdate('a') } as any],
-          ['tauri.b', { update: makeUpdate('b') } as any],
+        const order: string[] = [];
+        vi.mocked(executeCommand).mockImplementation(async (_b, _s, opts?: { windowLabel?: string }) => {
+          order.push(`start:${opts?.windowLabel}`);
+          await Promise.resolve();
+          order.push(`end:${opts?.windowLabel}`);
+          return {};
+        });
+        vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+          ['tauri.a', batchMock(localBrowser, { kind: 'native', command: 'a', windowLabel: 'main' }, vi.fn())],
+          ['tauri.b', batchMock(localBrowser, { kind: 'native', command: 'b', windowLabel: 'popup' }, vi.fn())],
         ]);
-        vi.mocked(executeCommand).mockResolvedValueOnce(undefined as any);
+        vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
 
-        await (mockBrowser as any).tauri.execute(() => undefined);
+        await (localBrowser as any).tauri.execute(() => undefined);
 
-        expect(callOrder).toEqual(['start:a', 'end:a', 'start:b', 'end:b']);
+        expect(order).toEqual(['start:main', 'end:main', 'start:popup', 'end:popup']);
       } finally {
         restorePlatform();
+      }
+    });
+
+    it('should batch browser-mode mocks into one browser.execute eval and pass since/lastCallOrder', async () => {
+      const bmBrowser = createMockBrowser();
+      const service = new TauriWorkerService(
+        { mode: 'browser', devServerUrl: 'http://localhost:1420' },
+        { 'wdio:tauriServiceOptions': { mode: 'browser', devServerUrl: 'http://localhost:1420' } },
+      );
+      await service.before({} as any, [], bmBrowser);
+
+      const executeSpy = vi.mocked(bmBrowser.execute);
+      executeSpy.mockClear();
+      executeSpy.mockImplementation(async (script: unknown) => {
+        if (typeof script === 'string' && script.includes('"cmd_a"')) {
+          return {
+            cmd_a: { unchanged: true },
+            cmd_b: {
+              start: 1,
+              calls: [['new-b']],
+              results: [{ type: 'return', value: 'ok' }],
+              invocationCallOrder: [9],
+            },
+          };
+        }
+        return undefined;
+      });
+      const applyA = vi.fn();
+      const applyB = vi.fn();
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        [
+          'tauri.cmd_a',
+          batchMock(bmBrowser, { kind: 'browser', command: 'cmd_a' }, applyA, {
+            calls: [['old']],
+            results: [],
+            invocationCallOrder: [4],
+          }),
+        ],
+        [
+          'tauri.cmd_b',
+          batchMock(bmBrowser, { kind: 'browser', command: 'cmd_b' }, applyB, {
+            calls: [['b0']],
+            results: [],
+            invocationCallOrder: [5],
+          }),
+        ],
+      ]);
+
+      await (bmBrowser as any).tauri.emitEvent('ping');
+
+      expect(executeSpy).toHaveBeenCalledTimes(2);
+      const sentScript = executeSpy.mock.calls[1][0] as string;
+      expect(sentScript).toContain('"n":"cmd_a","s":1,"o":4');
+      expect(sentScript).toContain('"n":"cmd_b","s":1,"o":5');
+      expect(applyA).toHaveBeenCalledWith(expect.objectContaining({ unchanged: true }));
+      expect(applyB).toHaveBeenCalledWith(expect.objectContaining({ start: 1, calls: [['new-b']] }));
+    });
+
+    it('should drop only the closed window group while syncing other windows', async () => {
+      vi.mocked(executeCommand)
+        .mockResolvedValueOnce('popup')
+        .mockResolvedValueOnce('popup')
+        .mockResolvedValueOnce('main');
+      const popupA = await createTauriMock('popup_a', mockBrowser);
+      const popupB = await createTauriMock('popup_b', mockBrowser);
+      const mainMock = await createTauriMock('main_cmd', mockBrowser);
+      vi.mocked(executeCommand).mockClear();
+      vi.mocked(mockStore.deleteMock).mockClear();
+
+      vi.mocked(executeCommand).mockImplementation(async (_b, _s, opts?: { windowLabel?: string }) => {
+        if (opts?.windowLabel === 'popup') {
+          throw new Error("Window 'popup' not found. Available: [main]");
+        }
+        return {
+          main_cmd: {
+            start: 0,
+            calls: [['from-main']],
+            results: [{ type: 'return', value: 1 }],
+            invocationCallOrder: [1],
+          },
+        };
+      });
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['tauri.popup_a', popupA],
+        ['tauri.popup_b', popupB],
+        ['tauri.main_cmd', mainMock],
+      ]);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      await expect((mockBrowser as any).tauri.execute(() => undefined)).resolves.toBeUndefined();
+
+      expect(executeCommand).toHaveBeenCalledTimes(2);
+      expect(mockStore.deleteMock).toHaveBeenCalledTimes(2);
+      expect(mockStore.deleteMock).toHaveBeenCalledWith(mockBrowser, 'tauri.popup_a');
+      expect(mockStore.deleteMock).toHaveBeenCalledWith(mockBrowser, 'tauri.popup_b');
+      expect(mainMock.mock.calls).toEqual([['from-main']]);
+
+      vi.mocked(executeCommand).mockClear();
+      await popupB.update();
+      await popupA.mockClear();
+      expect(executeCommand).not.toHaveBeenCalled();
+    });
+
+    it('should apply healthy mocks in a window before retrying and throwing for per-mock batch errors', async () => {
+      vi.mocked(executeCommand).mockClear();
+      const applyHealthy = vi.fn();
+      const applyBroken = vi.fn();
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        [
+          'tauri.broken',
+          batchMock(mockBrowser, { kind: 'native', command: 'broken', windowLabel: 'main' }, applyBroken),
+        ],
+        [
+          'tauri.healthy',
+          batchMock(mockBrowser, { kind: 'native', command: 'healthy', windowLabel: 'main' }, applyHealthy),
+        ],
+      ]);
+      vi.mocked(executeCommand).mockResolvedValue({
+        broken: { calls: [], results: [], invocationCallOrder: [], __error: 'circular reference' },
+        healthy: { calls: [['ok']], results: [{ type: 'return', value: 1 }], invocationCallOrder: [1] },
+      });
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      const err = await (mockBrowser as any).tauri.execute(() => undefined).catch((e: unknown) => e);
+
+      expect(applyHealthy).toHaveBeenCalledWith(expect.objectContaining({ calls: [['ok']] }));
+      expect(applyBroken).not.toHaveBeenCalled();
+      expect(executeCommand).toHaveBeenCalledTimes(2);
+      expect(err).toBeInstanceOf(AggregateError);
+      expect((err as AggregateError).message).toBe('Mock updates failed for: tauri.broken');
+      expect((err as AggregateError).errors).toHaveLength(1);
+      expect((err as AggregateError).errors[0]).toMatchObject({
+        message: 'Batch read failed for mock "tauri.broken": circular reference',
+      });
+    });
+
+    it('should retry a failed window batch once and surface AggregateError listing all mock IDs on persistent failure', async () => {
+      vi.mocked(executeCommand).mockClear();
+      vi.mocked(mockStore.getMocks).mockReturnValueOnce([
+        ['tauri.cmd_a', batchMock(mockBrowser, { kind: 'native', command: 'cmd_a', windowLabel: 'main' }, vi.fn())],
+        ['tauri.cmd_b', batchMock(mockBrowser, { kind: 'native', command: 'cmd_b', windowLabel: 'main' }, vi.fn())],
+      ]);
+      vi.mocked(executeCommand).mockRejectedValue(new Error('Direct eval HTTP error: 500 Internal Server Error'));
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      const err = await (mockBrowser as any).tauri.execute(() => undefined).catch((e: unknown) => e);
+
+      expect(executeCommand).toHaveBeenCalledTimes(2);
+      expect(err).toBeInstanceOf(AggregateError);
+      expect((err as AggregateError).message).toContain('tauri.cmd_a');
+      expect((err as AggregateError).message).toContain('tauri.cmd_b');
+    });
+
+    it('should route each multiremote instance group to its own browser when called on root', async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const service = new TauriWorkerService({}, {
+        browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+      } as unknown as TauriCapabilities);
+      await service.before({} as never, [], mrBrowser);
+
+      vi.mocked(executeCommand).mockResolvedValue('main');
+      const mockA = await createTauriMock('greet', instanceA);
+      const mockB = await createTauriMock('greet', instanceB);
+      vi.mocked(executeCommand).mockClear();
+      vi.mocked(executeCommand).mockImplementation(async (target) => ({
+        greet: {
+          start: 0,
+          calls: [[target === instanceA ? 'from-A' : 'from-B']],
+          results: [{ type: 'return', value: undefined }],
+          invocationCallOrder: [1],
+        },
+      }));
+      vi.mocked(mockStore.getAllMocks).mockReturnValueOnce([
+        ['tauri.greet', mockA],
+        ['tauri.greet', mockB],
+      ]);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      await (mrBrowser as any).tauri.execute(() => undefined);
+
+      expect(executeCommand).toHaveBeenCalledTimes(2);
+      expect(executeCommand).toHaveBeenNthCalledWith(1, instanceA, expect.any(String), {
+        windowLabel: 'main',
+        __wdioOptions__: true,
+      });
+      expect(executeCommand).toHaveBeenNthCalledWith(2, instanceB, expect.any(String), {
+        windowLabel: 'main',
+        __wdioOptions__: true,
+      });
+      expect(mockA.mock.calls).toEqual([['from-A']]);
+      expect(mockB.mock.calls).toEqual([['from-B']]);
+    });
+
+    it("should sync separate instances in parallel from the root, and each instance's windows one at a time", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const service = new TauriWorkerService({}, {
+        browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+      } as unknown as TauriCapabilities);
+      await service.before({} as never, [], mrBrowser);
+
+      const mocks: Array<[string, Awaited<ReturnType<typeof createTauriMock>>]> = [];
+      for (const instance of [instanceA, instanceB]) {
+        for (const [command, windowLabel] of [
+          ['greet', 'main'],
+          ['save', 'settings'],
+        ]) {
+          vi.mocked(executeCommand).mockResolvedValueOnce(windowLabel);
+          mocks.push([`tauri.${command}`, await createTauriMock(command, instance)]);
+        }
+      }
+      const events: string[] = [];
+      vi.mocked(executeCommand).mockReset();
+      vi.mocked(executeCommand).mockImplementation(async (target, _script, options) => {
+        const lane = `${target === instanceA ? 'A' : 'B'}:${(options as { windowLabel?: string }).windowLabel}`;
+        events.push(`start:${lane}`);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        events.push(`end:${lane}`);
+        return {};
+      });
+      vi.mocked(mockStore.getAllMocks).mockReturnValueOnce(mocks);
+      vi.mocked(executeWithElementRefs).mockResolvedValueOnce(undefined as any);
+
+      await (mrBrowser as any).tauri.execute(() => undefined);
+
+      expect(events).toHaveLength(8);
+      expect(events.indexOf('start:B:main')).toBeLessThan(events.indexOf('end:A:main'));
+      for (const app of ['A', 'B']) {
+        expect(events.indexOf(`end:${app}:main`)).toBeLessThan(events.indexOf(`start:${app}:settings`));
       }
     });
 
@@ -782,6 +1296,109 @@ describe('TauriWorkerService', () => {
       await (mrBrowser as any).tauri.execute(() => undefined);
 
       expect(mockStore.getAllMocks).toHaveBeenCalledOnce();
+    });
+
+    describe('on the multiremote root', () => {
+      afterEach(() => {
+        vi.mocked(executeWithElementRefs).mockReset().mockResolvedValue(undefined);
+      });
+
+      async function multiremoteRoot() {
+        const instanceA = createMockBrowser({ sessionId: 'session-a' });
+        const instanceB = createMockBrowser({ sessionId: 'session-b' });
+        const mrBrowser = createMockBrowser({
+          isMultiremote: true,
+          instances: ['browserA', 'browserB'],
+          getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+        });
+        const service = new TauriWorkerService({}, {
+          browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+          browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+        } as unknown as TauriCapabilities);
+        await service.before({} as never, [], mrBrowser);
+        vi.mocked(executeWithElementRefs).mockClear();
+        vi.mocked(mockStore.getAllMocks).mockClear();
+        return { instanceA, instanceB, root: (mrBrowser as unknown as { tauri: TauriServiceAPI }).tauri };
+      }
+
+      it("should run in every instance and resolve with each instance's result, in instance order", async () => {
+        const { instanceA, instanceB, root } = await multiremoteRoot();
+        const script = (_tauri: unknown, n: number) => n;
+        vi.mocked(executeWithElementRefs).mockImplementation(async (browser) => (browser === instanceA ? 'a' : 'b'));
+
+        const result = await root.execute(script, 1);
+
+        expect(result).toEqual(['a', 'b']);
+        expect(vi.mocked(executeWithElementRefs).mock.calls).toEqual([
+          [instanceA, script, 1],
+          [instanceB, script, 1],
+        ]);
+        expect(mockStore.getAllMocks).toHaveBeenCalledOnce();
+      });
+
+      it('should reject naming the instance that failed, after syncing the mocks of those that ran', async () => {
+        const { instanceA, root } = await multiremoteRoot();
+        const failure = new Error('no such window');
+        vi.mocked(executeWithElementRefs).mockImplementation(async (browser) => {
+          if (browser === instanceA) {
+            return 'a';
+          }
+          throw failure;
+        });
+
+        const error = await root.execute(() => 1).catch((e: unknown) => e);
+
+        expect(error).toMatchObject({ message: 'execute failed on browserB: no such window', cause: failure });
+        expect(mockStore.getAllMocks).toHaveBeenCalledOnce();
+      });
+    });
+  });
+
+  describe('tauri.listWindows() on the multiremote root', () => {
+    afterEach(() => {
+      vi.mocked(listWindowLabels).mockReset().mockResolvedValue(['main']);
+    });
+
+    async function multiremoteRoot() {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const service = new TauriWorkerService({}, {
+        browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+      } as unknown as TauriCapabilities);
+      await service.before({} as never, [], mrBrowser);
+      return { instanceA, instanceB, root: (mrBrowser as unknown as { tauri: TauriServiceAPI<'root'> }).tauri };
+    }
+
+    it("should resolve with each instance's window labels, in instance order", async () => {
+      const { instanceA, instanceB, root } = await multiremoteRoot();
+      vi.mocked(listWindowLabels).mockImplementation(async (browser) =>
+        browser === instanceA ? ['main'] : ['main', 'settings'],
+      );
+
+      await expect(root.listWindows()).resolves.toEqual([['main'], ['main', 'settings']]);
+      expect(vi.mocked(listWindowLabels).mock.calls).toEqual([[instanceA], [instanceB]]);
+    });
+
+    it('should reject naming the instance that failed', async () => {
+      const { instanceA, root } = await multiremoteRoot();
+      const failure = new Error('no such window');
+      vi.mocked(listWindowLabels).mockImplementation(async (browser) => {
+        if (browser === instanceA) {
+          return ['main'];
+        }
+        throw failure;
+      });
+
+      await expect(root.listWindows()).rejects.toMatchObject({
+        message: 'listWindows failed on browserB: no such window',
+        cause: failure,
+      });
     });
   });
 
@@ -928,14 +1545,18 @@ describe('TauriWorkerService', () => {
         await runInApp({ invoke: ipcInvoke });
 
         expect(ipcInvoke).toHaveBeenCalledTimes(1);
-        expect(ipcInvoke).toHaveBeenCalledWith(command, args);
+        expect(ipcInvoke).toHaveBeenCalledWith(command, args, expect.anything());
       });
 
       it("should bypass the user's mocks of the event commands", async () => {
         await emit('main');
-        const mockAwareInvoke = await runInApp({ invoke: vi.fn().mockResolvedValue(undefined) });
+        const ipcInvoke = vi.fn().mockResolvedValue(undefined);
+        const mockAwareInvoke = await runInApp({ invoke: ipcInvoke });
 
         expect(mockAwareInvoke).not.toHaveBeenCalled();
+        expect(ipcInvoke).toHaveBeenCalledWith(expect.any(String), expect.anything(), {
+          headers: { 'Wdio-Skip-Mocks': '1' },
+        });
       });
 
       it('should rethrow a failed emit unchanged, without syncing mocks, outside multiremote', async () => {
@@ -979,6 +1600,7 @@ describe('TauriWorkerService', () => {
           const emitTo = [
             'plugin:event|emit_to',
             { target: { kind: 'AnyLabel', label: 'main' }, event: 'foo', payload: 'payload' },
+            { 'Wdio-Skip-Mocks': '1' },
           ];
           expect(vi.mocked(executeCommand).mock.calls.map(([b, , ...args]) => [b, ...args])).toEqual([
             [instances.browserA, ...emitTo],
@@ -1108,6 +1730,78 @@ describe('TauriWorkerService', () => {
       expect(context.browser).toBe(mrBrowser);
       expect(context.provider).toBe('external');
     });
+
+    describe('instancesShareApp', () => {
+      const app = (application: string) => ({ 'tauri:options': { application } });
+
+      async function startMultiremote(requested: Record<string, Record<string, unknown>>) {
+        const instances = Object.fromEntries(
+          Object.entries(requested).map(([name, requestedCapabilities]) => [
+            name,
+            createMockBrowser({ sessionId: `session-${name}`, requestedCapabilities }),
+          ]),
+        );
+        const root = createMockBrowser({
+          isMultiremote: true,
+          instances: Object.keys(instances),
+          getInstance: (name: string) => instances[name],
+        });
+        const capabilities = Object.fromEntries(
+          Object.keys(instances).map((name) => [name, { capabilities: {} }]),
+        ) as unknown as TauriCapabilities;
+        const service = new TauriWorkerService({ driverProvider: 'external' }, capabilities);
+        await service.before(capabilities, [], root);
+        return { root, ...instances };
+      }
+
+      async function instancesShareAppFor(browser: WebdriverIO.Browser): Promise<boolean | undefined> {
+        vi.mocked(triggerDeeplink).mockClear();
+        await (browser as unknown as { tauri: TauriServiceAPI }).tauri.triggerDeeplink('myapp://test');
+        return vi.mocked(triggerDeeplink).mock.contexts[0].instancesShareApp;
+      }
+
+      it('should be set on each instance and the root when two instances run the same app', async () => {
+        const { root, browserA, browserB } = await startMultiremote({ browserA: app('/one'), browserB: app('/one') });
+
+        expect(await instancesShareAppFor(browserA)).toBe(true);
+        expect(await instancesShareAppFor(browserB)).toBe(true);
+        expect(await instancesShareAppFor(root)).toBe(true);
+      });
+
+      it('should be set on an instance whose own app is not shared', async () => {
+        const { root, browserC } = await startMultiremote({
+          browserA: app('/one'),
+          browserB: app('/one'),
+          browserC: app('/two'),
+        });
+
+        expect(await instancesShareAppFor(browserC)).toBe(true);
+        expect(await instancesShareAppFor(root)).toBe(true);
+      });
+
+      it('should not be set when each instance runs its own app', async () => {
+        const { root, browserA, browserB } = await startMultiremote({ browserA: app('/one'), browserB: app('/two') });
+
+        expect(await instancesShareAppFor(browserA)).toBe(false);
+        expect(await instancesShareAppFor(browserB)).toBe(false);
+        expect(await instancesShareAppFor(root)).toBe(false);
+      });
+
+      it("should not be set when the instances' apps are unknown", async () => {
+        const { root, browserA } = await startMultiremote({ browserA: {}, browserB: {} });
+
+        expect(await instancesShareAppFor(browserA)).toBe(false);
+        expect(await instancesShareAppFor(root)).toBe(false);
+      });
+
+      it('should not be set outside multiremote', async () => {
+        const mockBrowser = createMockBrowser();
+        const service = new TauriWorkerService({ driverProvider: 'external' }, app('/one'));
+        await service.before(app('/one'), [], mockBrowser);
+
+        expect(await instancesShareAppFor(mockBrowser)).toBe(false);
+      });
+    });
   });
 
   describe('tauri.isMockFunction()', () => {
@@ -1170,64 +1864,53 @@ describe('TauriWorkerService', () => {
   });
 
   describe('beforeTest()', () => {
-    it('should call clearAllMocks when clearMocks option is true', async () => {
+    // What beforeTest asked runOnMockTargets to do: the command, and each target's name and prefix
+    const ranOps = () =>
+      vi
+        .mocked(runOnMockTargets)
+        .mock.calls.map(([commandName, targets]) => [commandName, targets.map(({ name }) => name)]);
+
+    it.each([
+      { option: 'clearMocks', commandName: 'clearAllMocks' },
+      { option: 'resetMocks', commandName: 'resetAllMocks' },
+      { option: 'restoreMocks', commandName: 'restoreAllMocks' },
+    ] as const)('should run $commandName on the browser with $option', async ({ option, commandName }) => {
       const mockBrowser = createMockBrowser();
-      const service = new TauriWorkerService({ clearMocks: true }, { 'wdio:tauriServiceOptions': {} });
+      const service = new TauriWorkerService({ [option]: true }, { 'wdio:tauriServiceOptions': {} });
       (service as any).browser = mockBrowser;
 
       await service.beforeTest({}, {});
 
-      expect(clearAllMocks).toHaveBeenCalled();
+      expect(ranOps()).toEqual([[commandName, [undefined]]]);
+      expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(mockBrowser);
     });
 
-    it('should call resetAllMocks when resetMocks option is true', async () => {
-      const mockBrowser = createMockBrowser();
-      const service = new TauriWorkerService({ resetMocks: true }, { 'wdio:tauriServiceOptions': {} });
-      (service as any).browser = mockBrowser;
-
-      await service.beforeTest({}, {});
-
-      expect(resetAllMocks).toHaveBeenCalled();
-    });
-
-    it('should call restoreAllMocks when restoreMocks option is true', async () => {
-      const mockBrowser = createMockBrowser();
-      const service = new TauriWorkerService({ restoreMocks: true }, { 'wdio:tauriServiceOptions': {} });
-      (service as any).browser = mockBrowser;
-
-      await service.beforeTest({}, {});
-
-      expect(restoreAllMocks).toHaveBeenCalled();
-    });
-
-    it('should not call any mock functions when all options are false', async () => {
-      const mockBrowser = createMockBrowser();
+    it('should not run any op when all options are false', async () => {
       const service = new TauriWorkerService(
         { clearMocks: false, resetMocks: false, restoreMocks: false },
         { 'wdio:tauriServiceOptions': {} },
       );
-      (service as any).browser = mockBrowser;
+      (service as any).browser = createMockBrowser();
 
       await service.beforeTest({}, {});
 
-      expect(clearAllMocks).not.toHaveBeenCalled();
-      expect(resetAllMocks).not.toHaveBeenCalled();
-      expect(restoreAllMocks).not.toHaveBeenCalled();
+      expect(runOnMockTargets).not.toHaveBeenCalled();
     });
 
-    it('should call all mock functions when all options are true', async () => {
-      const mockBrowser = createMockBrowser();
+    it('should run every op, in order, when all options are true', async () => {
       const service = new TauriWorkerService(
         { clearMocks: true, resetMocks: true, restoreMocks: true },
         { 'wdio:tauriServiceOptions': {} },
       );
-      (service as any).browser = mockBrowser;
+      (service as any).browser = createMockBrowser();
 
       await service.beforeTest({}, {});
 
-      expect(clearAllMocks).toHaveBeenCalled();
-      expect(resetAllMocks).toHaveBeenCalled();
-      expect(restoreAllMocks).toHaveBeenCalled();
+      expect(ranOps().map(([commandName]) => commandName)).toEqual([
+        'clearAllMocks',
+        'resetAllMocks',
+        'restoreAllMocks',
+      ]);
     });
 
     it('should still reset and restore when clearing fails, then report every failure', async () => {
@@ -1236,26 +1919,66 @@ describe('TauriWorkerService', () => {
         { 'wdio:tauriServiceOptions': {} },
       );
       (service as any).browser = createMockBrowser();
-      vi.mocked(clearAllMocks).mockRejectedValueOnce(new Error('clear failed'));
-      vi.mocked(restoreAllMocks).mockRejectedValueOnce(new Error('restore failed'));
+      vi.mocked(runOnMockTargets)
+        .mockRejectedValueOnce(new Error('clear failed'))
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('restore failed'));
 
       await expect(service.beforeTest({}, {})).rejects.toMatchObject({ message: 'clear failed; restore failed' });
 
-      expect(resetAllMocks).toHaveBeenCalled();
-      expect(restoreAllMocks).toHaveBeenCalled();
+      expect(runOnMockTargets).toHaveBeenCalledTimes(3);
     });
 
-    it('should pass clearMocksPrefix to clearAllMocks', async () => {
-      const mockBrowser = createMockBrowser();
-      const service = new TauriWorkerService(
-        { clearMocks: true, clearMocksPrefix: 'plugin:' },
-        { 'wdio:tauriServiceOptions': {} },
-      );
-      (service as any).browser = mockBrowser;
+    it('should read the options from wdio:tauriServiceOptions', async () => {
+      const service = new TauriWorkerService({}, { 'wdio:tauriServiceOptions': { restoreMocks: true } });
+      (service as any).browser = createMockBrowser();
 
       await service.beforeTest({}, {});
 
-      expect(clearAllMocks).toHaveBeenCalledWith('plugin:');
+      expect(ranOps()).toEqual([['restoreAllMocks', [undefined]]]);
+    });
+
+    describe('in multiremote', () => {
+      function setUp(
+        options: TauriServiceOptions = {},
+        instanceOptions: Partial<Record<'browserA' | 'browserB', TauriServiceOptions>> = {},
+      ) {
+        const fakes = createFakeMultiremote();
+        const capabilitiesOf = (name: 'browserA' | 'browserB') => ({
+          capabilities: instanceOptions[name] ? { 'wdio:tauriServiceOptions': instanceOptions[name] } : {},
+        });
+        const service = new TauriWorkerService(options, {
+          browserA: capabilitiesOf('browserA'),
+          browserB: capabilitiesOf('browserB'),
+        } as unknown as TauriCapabilities);
+        (service as any).browser = fakes.root;
+        return { service, fakes };
+      }
+
+      it("should run the service's options on every instance", async () => {
+        const { service } = setUp({ restoreMocks: true });
+
+        await service.beforeTest({}, {});
+
+        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA', 'browserB']]]);
+      });
+
+      it("should apply an instance's own option to that instance only", async () => {
+        const { service, fakes } = setUp({}, { browserA: { restoreMocks: true } });
+
+        await service.beforeTest({}, {});
+
+        expect(ranOps()).toEqual([['restoreAllMocks', ['browserA']]]);
+        expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(fakes.browserA);
+      });
+
+      it("should let an instance's false override the service's true", async () => {
+        const { service } = setUp({ resetMocks: true }, { browserB: { resetMocks: false } });
+
+        await service.beforeTest({}, {});
+
+        expect(ranOps()).toEqual([['resetAllMocks', ['browserA']]]);
+      });
     });
   });
 
@@ -1268,6 +1991,17 @@ describe('TauriWorkerService', () => {
       await service.beforeCommand('getTitle', []);
 
       expect(ensureActiveWindowFocus).toHaveBeenCalledWith(mockBrowser, 'getTitle');
+    });
+
+    it('should not check window focus in browser mode, which has no Tauri backend to ask', async () => {
+      const options = { mode: 'browser', devServerUrl: 'http://localhost:1420' } as const;
+      const service = Object.assign(new TauriWorkerService(options, { 'wdio:tauriServiceOptions': options }), {
+        browser: createMockBrowser(),
+      });
+
+      await service.beforeCommand('getTitle', []);
+
+      expect(ensureActiveWindowFocus).not.toHaveBeenCalled();
     });
 
     it('should not run focus recovery in front of a window switch', async () => {

@@ -1,28 +1,24 @@
 # wdio_flutter
 
-The app-side contract for [`@wdio/flutter-service`](https://www.npmjs.com/package/@wdio/flutter-service)
-— the Dart half of `browser.flutter.mock.*` and `browser.flutter.execute`.
+The Dart side of [`@wdio/flutter-service`](https://www.npmjs.com/package/@wdio/flutter-service)'s `browser.flutter.mock()` and `browser.flutter.execute()`.
 
-Dart is ahead-of-time compiled with no runtime monkeypatch, so both are **cooperative**: your app
-routes its DI seams through `wdioRegistry` (for mocking) and registers named handlers on
-`wdioHandlers` (for `execute`), then calls `enableWdioMocking()` once at startup. The WebdriverIO
-Flutter service drives these over the Dart VM Service via `ext.wdio.*` service extensions — your
-test controls mocked values, reads call data, and invokes handlers through the converged
-`browser.flutter.*` surface.
+Dart can't replace a function at runtime, and the service doesn't run Dart code you pass it, so your app takes part: it routes the functions you want to mock through `wdioRegistry`, registers the handlers `execute` calls on `wdioHandlers`, and calls `enableWdioMocking()` at startup. The service drives these over the Dart VM Service, through `ext.wdio.*` service extensions.
 
-This is pure Dart (`dart:developer` only) — no Flutter dependency — so it works in any Flutter app.
+The package is plain Dart, using only `dart:developer`, so it works in any Flutter app.
 
 ## Setup
 
-Add the dependency:
+`wdio_flutter` isn't on pub.dev yet ([#479](https://github.com/webdriverio/desktop-mobile/issues/479)). Until it is, add it from this repository:
 
 ```yaml
 dependencies:
-  wdio_flutter: ^1.0.0
+  wdio_flutter:
+    git:
+      url: https://github.com/webdriverio/desktop-mobile
+      path: packages/flutter-bridge
 ```
 
-Enable it in `main()` — **after** `enableFlutterDriverExtension()` (which initializes the binding)
-and **before** `runApp()`:
+Enable it in `main()`, after `enableFlutterDriverExtension()`, which initialises Flutter's binding, and before `runApp()`:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -36,9 +32,9 @@ void main() {
 }
 ```
 
-## Wiring a seam
+## Making a Function Mockable
 
-Route the method you want to be mockable through the registry:
+Route the function through the registry, under the name tests will mock it by:
 
 ```dart
 class GreetingService {
@@ -47,48 +43,40 @@ class GreetingService {
 }
 ```
 
-Now the test can mock it:
+A test can then mock it:
 
 ```js
 const greet = await browser.flutter.mock('GreetingService.greet');
 await greet.mockReturnValue('mocked');
-// … exercise the app …
+// ...exercise the app...
 await greet.update();
 expect(greet.mock.calls).toHaveLength(1);
 ```
 
-This is a documented **boundary**: you mock the seams the app exposes (idiomatic Flutter DI), not
-arbitrary internals — Dart can't replace a function in place at runtime.
+Tests can mock only the functions the app routes through the registry, not any function in the app.
 
-> **Serialization note.** Call args and recorded return values are sent test-side as JSON. A
-> non-JSON-serializable Dart object (a custom class instance) is encoded as its `toString()` rather
-> than throwing — the call is still recorded, but assert against serializable values
-> (`String`/`num`/`bool`/`List`/`Map`) for deep equality.
+Call arguments and recorded return values go to the test as JSON. A value that doesn't convert to JSON, such as an instance of your own class, is sent as its `toString()`. The call is still recorded, but compare strings, numbers, booleans, lists and maps for exact matches.
 
-## Registering execute handlers
+## Registering `execute` Handlers
 
-`browser.flutter.execute` follows the same cooperative model. Dart is ahead-of-time compiled, so
-there's no runtime source eval — instead your app registers named handlers, and the test invokes
-them by name. Register them alongside `enableWdioMocking()`:
+`browser.flutter.execute()` calls handlers the app registers by name. Register them next to `enableWdioMocking()`:
 
 ```dart
 void main() {
   enableFlutterDriverExtension();
   enableWdioMocking();
-  wdioHandlers.register('readCounter', () => counter);   // sync
-  wdioHandlers.register('add', (int a, int b) => a + b);  // positional args
-  wdioHandlers.register('loadUser', (String id) async => fetchUser(id)); // async (Future)
+  wdioHandlers.register('readCounter', () => counter);
+  wdioHandlers.register('add', (int a, int b) => a + b);
+  wdioHandlers.register('loadUser', (String id) async => fetchUser(id));
   runApp(const MyApp());
 }
 ```
 
 ```js
-// test — args are JSON-serialised, the result is returned as-is
-await browser.flutter.execute('readCounter'); // → 0
-await browser.flutter.execute('add', 2, 3); // → 5
-await browser.flutter.execute('loadUser', 'u1'); // awaits the Future
+// Arguments are sent as JSON; a handler's Future is awaited
+await browser.flutter.execute('readCounter'); // 0
+await browser.flutter.execute('add', 2, 3); // 5
+await browser.flutter.execute('loadUser', 'u1');
 ```
 
-`execute` is **handler-only**: an unknown name throws an error listing the registered handlers. It
-does not evaluate the name as Dart, and attaching a compiler yourself (`flutter attach`) doesn't
-change that — so register a handler for anything you want to drive.
+A name with no handler throws an error that lists the registered handlers. `execute` never runs the name as Dart, even with `flutter attach`, so register a handler for anything you want a test to do.

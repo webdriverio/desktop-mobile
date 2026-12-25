@@ -3,7 +3,8 @@ name: Standing Release PR
 # Maintains the standing release PR (ci.releaseStrategy: standing-pr). On every push
 # to main, either the push is the merge of the standing PR itself — in which case the
 # publish is dispatched to release.yml — or it's a regular merge whose changes get
-# accumulated into the standing PR.
+# accumulated into the standing PR. Adding release:retry to a merged standing PR re-runs its
+# failed publish.
 #
 # The release:immediate bypass path does NOT live here: it's handled by release.yml's
 # CI-gated gate job (workflow_run after CI), so immediate releases only publish from
@@ -24,12 +25,13 @@ on:
 # `release/next` mirrors ci.standingPr.branch: workflow expressions can't read the config.
 concurrency:
   # Maintainer edits and label changes on the standing PR share a per-PR group that cancels in-progress
-  # runs, so a flurry of them collapses into one rebuild. Events on any other PR (and bot events) get a
-  # throwaway group: they do nothing here, and in the shared group they could displace a pending push
-  # update. Push and dispatch runs never cancel each other.
+  # runs, so a flurry of them collapses into one rebuild. Every other PR event gets a throwaway group, so
+  # it can't displace a pending push update. On a merged standing PR, that also stops a later label change
+  # cancelling a release:retry. Push and dispatch runs never cancel each other.
   group: >-
     ${{ github.event_name != 'pull_request' && 'standing-release-pr'
-    || (github.event.pull_request.head.ref == 'release/next' && github.event.sender.type != 'Bot')
+    || (github.event.pull_request.head.ref == 'release/next' && github.event.pull_request.state == 'open'
+      && github.event.sender.type != 'Bot')
     && format('standing-release-pr-edit-{0}', github.event.pull_request.number)
     || format('standing-release-pr-noop-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -54,7 +56,7 @@ jobs:
       # Sparse checkout of just the config file — avoids cloning the whole repo while
       # letting the branch name come from a single source of truth (ci.standingPr.branch).
       - name: Checkout config
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: releasekit.config.json
           sparse-checkout-cone-mode: false
@@ -174,4 +176,32 @@ jobs:
             --ref main \
             --field "standing_pr_number=$PR_NUMBER"
           echo "Dispatched release.yml with standing_pr_number=$PR_NUMBER"
+          echo "Watch publish progress: https://github.com/$REPO/actions/workflows/release.yml"
+
+  # The label is hardcoded (workflow `if` can't read ci.labels.retry); _release.reusable.yml removes it
+  # after the run.
+  trigger-retry:
+    name: Trigger publish retry via release.yml
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.action == 'labeled'
+      && github.event.label.name == 'release:retry'
+      && github.event.pull_request.merged == true
+      && github.event.pull_request.head.ref == 'release/next'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch release.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml \
+            --repo "$REPO" \
+            --ref main \
+            --field "standing_pr_number=$PR_NUMBER"
+          echo "Dispatched release.yml with standing_pr_number=$PR_NUMBER (retry)"
           echo "Watch publish progress: https://github.com/$REPO/actions/workflows/release.yml"

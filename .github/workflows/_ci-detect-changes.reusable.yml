@@ -8,7 +8,7 @@ name: Detect Affected Services (Reusable)
 # here — only ci.yml jobs and the per-service reusable workflows.
 #
 # The classifier runs on bare node (no install step) — Node 24 strips its type
-# syntax natively — and is unit-tested via `pnpm test:scripts` plus typechecked via
+# syntax natively — and is unit-tested via `pnpm test:repo` plus typechecked via
 # `pnpm typecheck:scripts` (both wired into the unconditional lint job).
 
 permissions:
@@ -60,20 +60,20 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       # Pin the node version: native type stripping for the classifier needs >= 23.6;
       # the runner image carries 24, so this is a PATH switch, not a download.
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - name: List Changed Files
         id: changes
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           # paths-filter's base-ref handling is battle-tested for pull_request (the PR base) and push
           # (the before-sha), but NOT for workflow_dispatch — the `ci:run` path (see dependabot-ci.yml).

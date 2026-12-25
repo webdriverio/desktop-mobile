@@ -4,7 +4,9 @@ This document covers all configuration options for the WDIO Electron Service, in
 
 ## Service Configuration
 
-The service can be configured by setting `wdio:electronServiceOptions` either on the service level or capability level, in which capability level configurations take precedence, e.g. the following WebdriverIO configuration:
+Set options on the service, or per capability in `wdio:electronServiceOptions`. A capability's value takes precedence over the service's. Some options work only at the service level; their sections say so.
+
+For example, this WebdriverIO configuration:
 
 _`wdio.conf.ts`_
 
@@ -15,15 +17,15 @@ export const config = {
     [
       'electron',
       {
-        appBinaryPath: '/foo/bar/myApp'
+        appBinaryPath: '/foo/bar/myApp',
       },
     ],
   ],
   capabilities: [
     {
-      'browserName': 'electron',
+      browserName: 'electron',
       'wdio:electronServiceOptions': {
-        appBinaryPath: '/foo/bar/myOtherApp'
+        appBinaryPath: '/foo/bar/myOtherApp',
         appArgs: ['foo', 'bar'],
       },
     },
@@ -52,7 +54,12 @@ The service supports the following configuration options:
 
 An array of string arguments to be passed through to the app on execution of the test run. Electron [command line switches](https://www.electronjs.org/docs/latest/api/command-line-switches) and some [Chromium switches](https://peter.sh/experiments/chromium-command-line-switches) can be used here.
 
+Setting `appArgs` replaces the default `['--no-sandbox']`. To keep the app running without the sandbox, include `--no-sandbox` in your list.
+
+The app receives both `goog:chromeOptions.args` and `appArgs`, so a flag in both lists is passed twice. In [browser mode](./browser-mode.md), `appArgs` aren't passed to Chrome; set Chrome flags in `goog:chromeOptions.args`.
+
 Type: `string[]`
+Default: `['--no-sandbox']`
 
 ### `appBinaryPath`:
 
@@ -64,21 +71,21 @@ If you manually set the path to the Electron binary, the path will be in differe
 
 Here are some examples of binary paths using default build configurations for a hypothetical app called `myApp` which is built in the `workspace/myApp` directory:
 
-#### MacOS (Arm)
+#### macOS (Arm)
 
 ```ts
 '/workspace/myApp/dist-electron/mac-arm64/myApp.app/Contents/MacOS/myApp'; // Electron Builder
 '/workspace/myApp/out/myApp-darwin-arm64/myApp.app/Contents/MacOS/myApp'; // Electron Forge
 ```
 
-#### MacOS (Intel)
+#### macOS (Intel)
 
 ```ts
-'/workspace/myApp/dist-electron/mac-x64/myApp.app/Contents/MacOS/myApp'; // Electron Builder
+'/workspace/myApp/dist-electron/mac/myApp.app/Contents/MacOS/myApp'; // Electron Builder
 '/workspace/myApp/out/myApp-darwin-x64/myApp.app/Contents/MacOS/myApp'; // Electron Forge
 ```
 
-#### MacOS (Universal)
+#### macOS (Universal)
 
 ```ts
 '/workspace/myApp/dist-electron/mac-universal/myApp.app/Contents/MacOS/myApp'; // Electron Builder
@@ -92,6 +99,13 @@ Here are some examples of binary paths using default build configurations for a 
 '/workspace/myApp/out/myApp-linux-x64/myApp'; // Electron Forge
 ```
 
+#### Linux (Arm)
+
+```ts
+'/workspace/myApp/dist-electron/linux-arm64-unpacked/myApp'; // Electron Builder
+'/workspace/myApp/out/myApp-linux-arm64/myApp'; // Electron Forge
+```
+
 #### Windows
 
 ```ts
@@ -99,7 +113,17 @@ Here are some examples of binary paths using default build configurations for a 
 'C:\\workspace\\myApp\\out\\myApp-win32-x64\\myApp.exe'; // Electron Forge
 ```
 
+#### Windows (Arm)
+
+```ts
+'C:\\workspace\\myApp\\dist-electron\\win-arm64-unpacked\\myApp.exe'; // Electron Builder
+'C:\\workspace\\myApp\\out\\myApp-win32-arm64\\myApp.exe'; // Electron Forge
+```
+
+Electron Builder names other architectures' folders the same way, such as `win-ia32-unpacked` and `linux-armv7l-unpacked`. Setting its `defaultArch` changes the names: see [Which build is used](#which-build-is-used).
+
 Note:
+
 - The above examples assume electron-builder's `"directories": { "output": "dist-electron" }` config (default is `"dist"`). Your actual binary path depends on your electron-builder configuration.
 - Electron Forge uses a standardised output directory which can be represented as `out/{appName}-{OS}-{arch}`
 
@@ -126,6 +150,23 @@ When this option is provided, the service will load this specific configuration 
 Type: `string`
 Example: `'config/electron-builder-staging.config.js'`
 
+### `rootDir`:
+
+Where the service looks for your app's `package.json`, searching upward from it. It reads the `electron` dependency there to choose the Chromedriver version, and the Electron Forge or electron-builder config to [find your app binary](#automatic-detection-of-app-binary). Set it when your WebdriverIO config isn't next to your app's `package.json`, as in a monorepo, or in [standalone mode](./standalone-mode.md), which has no WebdriverIO config.
+
+Service level only. In standalone mode, pass it in `startWdioSession()`'s second argument.
+
+Type: `string`
+Default: WebdriverIO's `rootDir`, else the current working directory
+
+### `devServer`:
+
+Starts the dev server for browser mode before the run, waits until `devServerUrl` responds, and stops it afterwards. Ignored outside browser mode. Service level only: one dev server serves every capability.
+
+Type: `string | { command, cwd?, env?, timeoutMs?, reuseExistingServer? } | () => Promise<{ url, close }>`
+
+See [Auto-managing the dev server](./browser-mode.md#auto-managing-the-dev-server) for the three forms.
+
 ### `devServerUrl`:
 
 The URL of the Vite (or webpack) dev server to navigate to when `mode` is `'browser'`. Must be a valid URL; the service throws a `SevereServiceError` at startup if the value is missing or malformed.
@@ -145,6 +186,7 @@ Controls which test execution mode the service uses.
 Type: `'native' | 'browser'`
 
 Default: `'native'`
+
 - **`'native'`** (default) — launches your packaged Electron app via Chromedriver, establishes a CDP bridge to the main process, and provides the full `browser.electron.*` API surface.
 - **`'browser'`** — skips binary detection, Chromedriver setup, and the CDP bridge entirely. The service sets `browserName` to `'chrome'` and navigates to `devServerUrl`. IPC calls are intercepted at the `window.electron.ipcRenderer` JavaScript boundary, making it suitable for fast renderer-only tests against a running dev server.
 
@@ -156,24 +198,28 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls .mockClear() on all mocked APIs before each test. This will clear mock history, but not reset its implementation.
+Calls `mockClear()` on every mock before each test, clearing their call history.
 
 Type: `boolean`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls .mockReset() on all mocked APIs before each test. This will clear mock history and reset its implementation to an empty function (will return undefined).
+Calls `mockReset()` on every mock before each test, clearing their call history and resetting their implementations.
 
 Type: `boolean`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls .mockRestore() on all mocked APIs before each test. This will restore the original API function, the mock will be removed.
+Calls `mockRestore()` on every mock before each test, removing them and restoring the original functions.
 
 Type: `boolean`
 Default: `false`
+
+To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
+
+**Multiremote:** an option set in an instance's `wdio:electronServiceOptions` overrides the service-level setting for that instance's mocks.
 
 ### `cdpBridgeTimeout`:
 
@@ -196,9 +242,12 @@ Number of times to retry connecting to the node debugger once its port is open.
 Type: `number`
 Default: `3`
 
+**Multiremote:** the three `cdpBridge*` options apply to every instance from the service level. A value in an instance's `wdio:electronServiceOptions` is ignored.
+
 ### `apparmorAutoInstall`:
 
 Control automatic installation of AppArmor profiles on Linux if needed. This helps resolve Electron startup issues on Ubuntu 24.04+ and other AppArmor-enabled Linux distributions where unprivileged user namespace restrictions prevent Electron from starting.
+
 - `false` (default): Never install; warn and continue without AppArmor profile
 - `true`: Install only if running as root (no sudo)
 - `'sudo'`: Install if root or via non-interactive sudo (`sudo -n`) if available
@@ -323,89 +372,20 @@ Example:
 ```ts
 import { startWdioSession } from '@wdio/electron-service';
 
-const browser = await startWdioSession([
-  {
-    browserName: 'electron',
-    'wdio:electronServiceOptions': {
-      appBinaryPath: '/path/to/binary',
-      captureMainProcessLogs: true,
-      captureRendererLogs: true,
-      logDir: './logs', // Logs written to ./logs/wdio-{timestamp}.log
-    },
+const browser = await startWdioSession({
+  browserName: 'electron',
+  'wdio:electronServiceOptions': {
+    appBinaryPath: '/path/to/binary',
+    captureMainProcessLogs: true,
+    captureRendererLogs: true,
+    logDir: './logs', // Logs written to ./logs/wdio-{timestamp}.log
   },
-]);
+});
 ```
 
-## Log Output Format
+## Log Capture
 
-### Test Runner Mode
-
-Logs are forwarded to WDIO's logger and appear in your test output with appropriate prefixes:
-
-```
-[Electron:MainProcess] Application started
-[Electron:Renderer] Page loaded successfully
-[Electron:MainProcess:app1] Multiremote instance log
-```
-
-### Standalone Mode
-
-Logs are written to timestamped files with full metadata:
-
-```
-2025-12-29T19:07:00.123Z INFO electron-service:service: [Electron:MainProcess] Application started
-2025-12-29T19:07:01.456Z WARN electron-service:service: [Electron:Renderer] Deprecated API used
-```
-
-## Multiremote Support
-
-When using multiremote configurations, logs automatically include the instance ID:
-
-```ts
-export const config = {
-  capabilities: {
-    app1: {
-      capabilities: {
-        browserName: 'electron',
-        'wdio:electronServiceOptions': {
-          appBinaryPath: '/path/to/app1',
-          captureMainProcessLogs: true,
-        },
-      },
-    },
-    app2: {
-      capabilities: {
-        browserName: 'electron',
-        'wdio:electronServiceOptions': {
-          appBinaryPath: '/path/to/app2',
-          captureMainProcessLogs: true,
-        },
-      },
-    },
-  },
-};
-```
-
-Output:
-
-```
-[Electron:MainProcess:app1] App 1 started
-[Electron:MainProcess:app2] App 2 started
-```
-
-## Log Capture Requirements
-
-**Main Process Logs:**
-- Requires the `EnableNodeCliInspectArguments` Electron fuse to be enabled
-- Requires CDP bridge connection to main process
-- If CDP bridge is unavailable (e.g., fuse disabled), main process log capture will be disabled with a warning
-
-**Renderer Process Logs:**
-- Uses Puppeteer CDP sessions - works independently of main process CDP bridge
-- Does NOT require the `EnableNodeCliInspectArguments` fuse
-- Will continue to work even if main process CDP bridge is unavailable
-
-This means you can capture renderer logs even when the CDP bridge is unavailable for the main process.
+[Log Forwarding](./log-forwarding.md) covers the log output, multiremote and what each kind of capture needs.
 
 ## Automatic detection of App binary
 
@@ -413,13 +393,31 @@ The service will automatically determine the path to the Electron binary of your
 
 If you want to manually set this value, you can specify the [`appBinaryPath`](#appbinarypath) option.
 
+### Which build is used
+
+If your output directory holds builds for more than one architecture, the service launches the first one it finds. It tries the machine's own architecture, then the ones it can run under emulation or in 32-bit mode, then the rest:
+
+| Machine running the tests | Order                       |
+| ------------------------- | --------------------------- |
+| Windows x64               | `x64`, `ia32`, `arm64`      |
+| Windows ARM64             | `arm64`, `x64`, `ia32`      |
+| Linux x64                 | `x64`, `arm64`, `armv7l`    |
+| Linux ARM64               | `arm64`, `x64`, `armv7l`    |
+| Apple Silicon Mac         | `arm64`, `universal`, `x64` |
+| Intel Mac                 | `x64`, `universal`, `arm64` |
+
+For example, on a Windows ARM64 machine with both `win-unpacked` and `win-arm64-unpacked`, the service uses `win-arm64-unpacked`.
+
+If the machine can't run any of the builds, the service still launches the first one it finds, and logs a warning.
+
+- **Node.js architecture:** the machine's architecture comes from the Node.js running the tests. An x64 Node.js under Rosetta or Windows emulation gets the x64 build, so use a native Node.js to test the native one. An emulated Node.js can also log the warning for a build the machine runs natively.
+- **Electron Builder's `defaultArch`:** only the platform's `defaultArch`, `x64` unless you set it, gets a folder name without the architecture. With `win.defaultArch: 'arm64'`, the ARM64 build goes in `win-unpacked` and the x64 one in `win-x64-unpacked`, and the service follows the same rule.
+
+To use a different build, set [`appBinaryPath`](#appbinarypath).
+
 ### Build tool compatibility
 
-The v10 release is exercised in CI against:
-- **electron-builder** 26.x
-- **@electron-forge/cli** 7.x
-
-Other 2.x and 7.x versions generally work because the layout of `dist-electron/` and `out/` paths has been stable across these majors. If you run into a detection issue with a specific version, please open an issue with your build tool config so the path resolver can be updated.
+CI tests the service against electron-builder 26 and Electron Forge 7. Other 26.x and 7.x versions should work, as their output folders haven't changed. If the service can't find your build, open an issue with your build tool's config.
 
 ### Supported config locations:
 
@@ -442,13 +440,13 @@ Other 2.x and 7.x versions generally work because the layout of `dist-electron/`
 
 ## Chromedriver Configuration
 
-`wdio-electron-service` needs Chromedriver to work. The Chromedriver version needs to be appropriate for the version of Electron that your app was built with, you can either let the service handle this (default) or manage it yourself.
+The service needs Chromedriver. The Chromedriver version needs to be appropriate for the version of Electron that your app was built with, you can either let the service handle this (default) or manage it yourself.
 
 ### Service Managed
 
 If you are not specifying a Chromedriver binary then the service will download and use the appropriate version for your app's Electron version. The Electron version of your app is determined by the version of `electron` or `electron-nightly` in your `package.json`, however you may want to override this behaviour - for instance, if the app you are testing is in a different repo from the tests. You can specify the Electron version manually by setting the `browserVersion` capability, as shown in the example configuration below:
 
-This is **required**, not merely an override, when the project running the tests has no `electron` dependency of its own — otherwise the run fails with _"Could not determine the Electron version under test"_. Setting `appBinaryPath` alone is not enough. If the version is a fork or nightly that the service cannot map to a Chromium version, use [User Managed](#user-managed) instead. See [Common Issues](./common-issues.md#could-not-determine-the-electron-version-under-test).
+This is **required**, not merely an override, when the project running the tests has no `electron` dependency of its own — otherwise the run fails with _"Could not determine the Electron version under test"_. Setting `appBinaryPath` alone is not enough. If the version is a fork or nightly that the service cannot map to a Chromium version, use [User Managed](#user-managed) instead. See [Troubleshooting](./troubleshooting.md#could-not-determine-the-electron-version-under-test).
 
 _`wdio.conf.ts`_
 

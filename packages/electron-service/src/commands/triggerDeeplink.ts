@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { ElectronServiceGlobalOptions } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { createLogger, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
@@ -12,6 +12,7 @@ interface ServiceContext {
   browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
   globalOptions: ElectronServiceGlobalOptions;
   userDataDir?: string;
+  instancesShareApp?: boolean;
 }
 
 /**
@@ -213,6 +214,7 @@ export async function executeDeeplinkCommand(command: string, args: string[]): P
  * @returns A promise that resolves when the deeplink has been triggered
  * @throws Error if appBinaryPath is not configured (Windows only)
  * @throws Error if the URL is invalid or uses http/https/file protocols
+ * @throws Error on macOS when two multiremote instances run the same app
  *
  * @example
  * ```ts
@@ -230,9 +232,20 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
   let userDataDir = this.userDataDir;
   const platform = process.platform;
 
+  if (platform === 'darwin' && this.instancesShareApp) {
+    throw new Error(
+      "triggerDeeplink() can't reach a multiremote instance on macOS when two instances run the same app. " +
+        "It opens the URL with `open`, which can't tell the copies apart. " +
+        'In script mode (`appEntryPoint`), every instance runs Electron itself, so they always count as the same app. ' +
+        'Test deeplinks on macOS without multiremote.',
+    );
+  }
+
   // Auto-detect user data directory if not already configured
   // Critical for Windows/Linux: ensures second instance matches the test instance via single-instance lock
-  if (!userDataDir && this.browser) {
+  // Only an instance gets here, as the root's triggerDeeplink calls each instance's.
+  // The check narrows the type for execute.
+  if (!userDataDir && this.browser && !isMultiremote(this.browser)) {
     try {
       log.debug('Fetching user data directory from running app...');
       userDataDir = await this.browser.electron.execute((electron: typeof import('electron')) => {

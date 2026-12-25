@@ -1,9 +1,17 @@
 import type { FrameworkAdapter, InnerMockMethod, InnerMockSetterMethod } from './framework.js';
-import { errorReconstructExpr, mockLookupExpr, WDIO_MOCK_SETUP_SCRIPT } from './injection.js';
+import {
+  buildBatchCallDataReadScript,
+  buildCallDataReadScript,
+  errorReconstructExpr,
+  mockLookupExpr,
+  scriptStringLiteral,
+  WDIO_MOCK_SETUP_SCRIPT,
+} from './injection.js';
 import type { IpcContext } from './ipcContext.js';
 import { buildContextSeedScript } from './ipcContext.js';
 import type { SerializedHandler } from './serialize.js';
 import { safeJson } from './serialize.js';
+import type { BatchCallDataTarget } from './syncProtocol.js';
 
 export class TauriAdapter implements FrameworkAdapter {
   readonly framework = 'tauri' as const;
@@ -13,31 +21,20 @@ export class TauriAdapter implements FrameworkAdapter {
   const spy = window.__wdio_spy__;
   if (!spy?.fn) { throw new Error('@wdio/native-spy not available. Make sure @wdio/tauri-plugin is imported and initialized in your app.'); }
   const mockFn = spy.fn();
-  mockFn.mockName(${JSON.stringify(`tauri.${mockName}`)});
+  mockFn.mockName(${scriptStringLiteral(`tauri.${mockName}`)});
   if (!window.__wdio_mocks__) { window.__wdio_mocks__ = {}; }
-  window.__wdio_mocks__[${JSON.stringify(mockName)}] = mockFn;
+  window.__wdio_mocks__[${scriptStringLiteral(mockName)}] = mockFn;
   mockFn.mockClear();
+  return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
 }`;
   }
 
   buildCallDataReadScript(mockName: string): string {
-    const lookup = mockLookupExpr(mockName);
-    return `(_tauri) => {
-  const mockObj = ${lookup};
-  if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
-  const m = mockObj.mock;
-  const errorReplacer = function(_k, v) {
-    if (v instanceof Error) {
-      return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-    }
-    return v;
-  };
-  return {
-    calls: JSON.parse(JSON.stringify(m.calls || [], errorReplacer)),
-    results: JSON.parse(JSON.stringify(m.results || [], errorReplacer)),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
-}`;
+    return buildCallDataReadScript('_tauri', mockName);
+  }
+
+  buildBatchCallDataReadScript(mocks: readonly (string | BatchCallDataTarget)[]): string {
+    return buildBatchCallDataReadScript('_tauri', mocks);
   }
 
   buildSetImplementationScript(mockName: string, s: SerializedHandler, once = false): string {
@@ -70,8 +67,8 @@ export class TauriAdapter implements FrameworkAdapter {
 
   buildUnregistrationScript(mockName: string): string {
     return `(_tauri) => {
-  if (window.__wdio_mocks__?.[${JSON.stringify(mockName)}]) {
-    delete window.__wdio_mocks__[${JSON.stringify(mockName)}];
+  if (window.__wdio_mocks__?.[${scriptStringLiteral(mockName)}]) {
+    delete window.__wdio_mocks__[${scriptStringLiteral(mockName)}];
   }
 }`;
   }
@@ -171,10 +168,11 @@ ${WDIO_MOCK_SETUP_SCRIPT}
     }
     return Promise.resolve();
   }
-  window.__TAURI_INTERNALS__.invoke = function(cmd, args, options) {
+  window.__TAURI_INTERNALS__.invoke = function(cmd, args) {
     var mock = window.__wdio_mocks__ && window.__wdio_mocks__[cmd];
     if (mock && typeof mock === 'function') {
-      var mockResult = Promise.resolve().then(function() { return mock(args, options); });
+      // As in native mode, the mock gets the args but not Tauri's InvokeOptions.
+      var mockResult = Promise.resolve().then(function() { return mock(args); });
       if (cmd && cmd.indexOf('plugin:event|') === 0) {
         return mockResult.then(function() { return __wdio_handle_plugin_event__(cmd, args); });
       }
@@ -200,7 +198,7 @@ ${WDIO_MOCK_SETUP_SCRIPT}
   const tauri = _tauri ?? { core: { invoke: (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args) } };
   const mockObj = ${lookup};
   if (typeof mockObj?.withImplementation !== 'function') {
-    throw new Error(${JSON.stringify(`${mockName} is not mocked in this window`)});
+    throw new Error(${scriptStringLiteral(`${mockName} is not mocked in this window`)});
   }
   let result;
   await mockObj.withImplementation(impl, async () => { result = await callback(tauri); });

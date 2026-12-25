@@ -23,16 +23,6 @@ describe('Dioxus App Interactions', () => {
     const text = await result.getText();
     expect(text).toBe('Success!');
   });
-
-  it('should handle multiple elements', async () => {
-    const buttons = await browser.$$('button');
-    expect(buttons).toHaveLength(5);
-
-    for (const button of buttons) {
-      const text = await button.getText();
-      console.log('Button text:', text);
-    }
-  });
 });
 ```
 
@@ -53,8 +43,8 @@ describe('Dioxus API Access', () => {
 
   it('should use async operations', async () => {
     const data = await browser.dioxus.execute(async ({ invoke }) => {
-      const user = await invoke('get_user');
-      const permissions = await invoke('get_user_permissions', { userId: (user as any).id });
+      const user = await invoke<{ id: number }>('get_user');
+      const permissions = await invoke('get_user_permissions', { userId: user.id });
       return { user, permissions };
     });
 
@@ -69,14 +59,12 @@ describe('Dioxus API Access', () => {
     expect(result.received).toBe('test_user');
   });
 
-  it('should handle errors', async () => {
-    try {
-      await browser.dioxus.execute(() => {
+  it('should reject when the script throws', async () => {
+    await expect(
+      browser.dioxus.execute(() => {
         throw new Error('Test error');
-      });
-    } catch (error) {
-      expect(error.message).toContain('Test error');
-    }
+      }),
+    ).rejects.toThrow('Test error');
   });
 });
 ```
@@ -119,20 +107,14 @@ describe('Command Mocking', () => {
     });
 
     await mock.update();
-    expect(mock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(mock).toHaveBeenCalledTimes(2);
   });
 
   it('should handle errors in mocks', async () => {
     const mock = await browser.dioxus.mock('risky_operation');
     await mock.mockRejectedValue(new Error('Operation failed'));
 
-    try {
-      await browser.dioxus.execute(({ invoke }) => {
-        return invoke('risky_operation');
-      });
-    } catch (error) {
-      expect(error.message).toBe('Operation failed');
-    }
+    await expect(browser.dioxus.execute(({ invoke }) => invoke('risky_operation'))).rejects.toThrow('Operation failed');
   });
 
   it('should restore mocks after test', async () => {
@@ -174,26 +156,6 @@ describe('Custom Dioxus Commands', () => {
 });
 ```
 
-## Log Capture
-
-```typescript
-describe('Log Capture', () => {
-  it('should verify console logs', async () => {
-    // Log capture enabled in wdio.conf.ts:
-    // captureBackendLogs: true
-    // captureFrontendLogs: true
-
-    const logs = await browser.getLogs('browser');
-
-    await browser.$('button').click();
-
-    const newLogs = await browser.getLogs('browser');
-    const hasExpectedLog = newLogs.some((log) => log.message.includes('Button clicked'));
-    expect(hasExpectedLog).toBe(true);
-  });
-});
-```
-
 ## Multi-Window Testing
 
 ```typescript
@@ -203,22 +165,6 @@ describe('Multi-Window Testing', () => {
     console.log('Available windows:', windows);
     expect(windows).toContain('main');
     expect(windows).toContain('window-1');
-  });
-
-  it('should switch between windows', async () => {
-    const mainContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(mainContent).toBe('Main Window');
-
-    await browser.dioxus.switchWindow('window-1');
-
-    const settingsContent = await browser.dioxus.execute(() => {
-      return document.querySelector('h1')?.textContent;
-    });
-    expect(settingsContent).toBe('Settings');
-
-    await browser.dioxus.switchWindow('main');
   });
 
   it('should handle non-existent window gracefully', async () => {
@@ -241,73 +187,74 @@ capabilities: [
 ];
 ```
 
-## Deeplink Testing
-
-```typescript
-describe('Deeplink Tests', () => {
-  it('should handle custom protocol deeplinks', async () => {
-    await browser.dioxus.triggerDeeplink('myapp://open?file=test.txt');
-
-    await browser.waitUntil(
-      async () => {
-        const openedFile = await browser.dioxus.execute(() => {
-          return globalThis.lastOpenedFile;
-        });
-        return openedFile === 'test.txt';
-      },
-      {
-        timeout: 5000,
-        timeoutMsg: 'App did not handle the deeplink',
-      },
-    );
-  });
-});
-```
-
 ## Multiremote Testing
 
 ```typescript
-describe('Multiremote — Multiple App Instances', () => {
-  it('should mock different commands per instance', async () => {
-    const mock1 = await browser.app1.dioxus.mock('get_user');
+describe('Multiremote', () => {
+  it('should mock a command separately on each instance', async () => {
+    const app1 = browser.getInstance('app1');
+    const app2 = browser.getInstance('app2');
+
+    const mock1 = await app1.dioxus.mock('get_user');
     await mock1.mockReturnValue({ id: 1, name: 'User1' });
 
-    const mock2 = await browser.app2.dioxus.mock('get_user');
+    const mock2 = await app2.dioxus.mock('get_user');
     await mock2.mockReturnValue({ id: 2, name: 'User2' });
 
-    const user1 = await browser.app1.dioxus.execute(({ invoke }) => {
+    const user1 = await app1.dioxus.execute(({ invoke }) => {
       return invoke('get_user');
     });
 
-    const user2 = await browser.app2.dioxus.execute(({ invoke }) => {
+    const user2 = await app2.dioxus.execute(({ invoke }) => {
       return invoke('get_user');
     });
 
     expect(user1.id).toBe(1);
     expect(user2.id).toBe(2);
   });
+
+  it('should restore mocks independently', async () => {
+    const app1 = browser.getInstance('app1');
+    const app2 = browser.getInstance('app2');
+
+    const mock1 = await app1.dioxus.mock('get_config');
+    await mock1.mockReturnValue({ version: '1.0.0' });
+
+    const mock2 = await app2.dioxus.mock('get_config');
+    await mock2.mockReturnValue({ version: '2.0.0' });
+
+    await app1.dioxus.restoreAllMocks();
+
+    // app1 now calls the real command, app2 is still mocked
+    const config2 = await app2.dioxus.execute(({ invoke }) => {
+      return invoke('get_config');
+    });
+
+    expect(config2.version).toBe('2.0.0');
+  });
 });
 ```
 
 ## Standalone Session
 
-Use `startWdioSession` to manage a session outside of the WebdriverIO test runner:
+Use `startWdioSession` to manage a session outside of the WebdriverIO test runner. Install its peer dependencies first, as the [Quick Start](./quick-start.md#1-install-webdriverio) describes.
 
 ```typescript
-import { startWdioSession } from '@wdio/dioxus-service';
+import { cleanupWdioSession, createDioxusCapabilities, startWdioSession } from '@wdio/dioxus-service';
 
-const browser = await startWdioSession({
-  browserName: 'dioxus',
-  'dioxus:options': {
-    application: './target/debug/my_app',
-  },
+const capabilities = createDioxusCapabilities({
+  appBinaryPath: './target/debug/my_app',
 });
+
+const browser = await startWdioSession(capabilities);
 
 const heading = await browser.$('h1');
 console.log(await heading.getText());
 
-await browser.deleteSession();
+await cleanupWdioSession(browser);
 ```
+
+End the session with `cleanupWdioSession(browser)`. `browser.deleteSession()` skips the service's cleanup and doesn't stop what the launcher started.
 
 ## Common Testing Patterns
 
@@ -366,6 +313,7 @@ it('should persist state across reload', async () => {
 
 - [API Reference](./api-reference.md) for complete API documentation
 - [Configuration](./configuration.md) for testing setup options
-- [Log Forwarding](./log-forwarding.md) for logging patterns
+- [Log Forwarding](./log-forwarding.md) for capturing the app's logs
+- [Deeplink Testing](./deeplink-testing.md) for testing URL scheme handlers
 - [App Setup](./app-setup.md) for setting up the Dioxus app
 - [Troubleshooting](./troubleshooting.md) for common issues

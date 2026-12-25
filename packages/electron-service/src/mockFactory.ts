@@ -1,6 +1,7 @@
 import type { Mock } from '@wdio/native-spy';
 import type { AbstractFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
+import mockStore from './mockStore.js';
 
 const log = createLogger('electron-service', 'mock');
 
@@ -11,22 +12,47 @@ const log = createLogger('electron-service', 'mock');
 
 export type MockAccessor =
   | { kind: 'api'; apiName: string; funcName: string }
-  | { kind: 'prototype'; className: string; methodName: string };
+  | { kind: 'prototype'; className: string; methodName: string }
+  | { kind: 'constructor'; className: string };
 
-/**
- * Shape of mock call data delivered to a mock's `__applyCalls()` by the
- * batched scheduler. Each mock variant uses what it needs and ignores the
- * rest (API mocks ignore results; browser-mode mocks consume invocationCallOrder).
- */
+// The keys from `electron` to the inner mock. A class constructor's inner mock is the class itself,
+// which a Proxy on `electron` serves in place of the real one.
+export function innerMockPath(accessor: MockAccessor): string[] {
+  switch (accessor.kind) {
+    case 'api':
+      return [accessor.apiName, accessor.funcName];
+    case 'prototype':
+      return [accessor.className, 'prototype', accessor.methodName];
+    case 'constructor':
+      return [accessor.className];
+  }
+}
+
+// A browser-mode mock is read from the page by its channel, not from the Electron process
+export type MockReadAccessor = MockAccessor | { kind: 'browser'; channel: string };
+
+// Only browser-mode mocks use invocationCallOrder
 export interface MockApplyData {
   calls: unknown[][];
   results?: Array<{ type: string; value: unknown }>;
   invocationCallOrder?: number[];
 }
 
-// Re-export the user-facing accessor type from native-types under the local
-// `MockReadAccessor` alias for use across service modules.
-export type { ElectronMockReadAccessor as MockReadAccessor } from '@wdio/native-types';
+export interface MockSyncHooks {
+  accessor: MockReadAccessor;
+  applyCalls: (data: MockApplyData) => void;
+}
+
+// Kept off the mock object so the scheduler's hooks stay out of the public mock type
+const mockSyncHooks = new WeakMap<object, MockSyncHooks>();
+
+export function getMockSyncHooks(mock: object): MockSyncHooks | undefined {
+  return mockSyncHooks.get(mock);
+}
+
+export function setMockSyncHooks(mock: object, hooks: MockSyncHooks): void {
+  mockSyncHooks.set(mock, hooks);
+}
 
 // ============================================================================
 // Restore helper for API-function mocks
@@ -43,24 +69,24 @@ export async function restoreElectronFunctionality(
       try {
         const electronApi = electron[apiName as keyof typeof electron] as unknown as Record<
           string,
-          { mockRestore?: () => void }
+          ((() => unknown) & { mockRestore?: () => void }) | undefined
         >;
-        const fn = electronApi[funcName];
-
-        if (fn?.mockRestore) {
-          fn.mockRestore();
-          return 'SUCCESS_MOCK_RESTORE';
-        }
-
         const originalApi = globalThis.originalApi as unknown as Record<string, Record<string, () => unknown>>;
         const originalFn = originalApi?.[apiName]?.[funcName];
-        if (originalFn) {
-          const targetApi = electron[apiName as keyof typeof electron] as unknown as Record<string, () => unknown>;
-          targetApi[funcName] = originalFn;
-          return 'SUCCESS_FALLBACK';
-        }
+        const spy = electronApi?.[funcName];
 
-        return 'NO_RESTORE_AVAILABLE';
+        // Also restore the spy itself, so a copy the app saved calls the original.
+        spy?.mockRestore?.();
+        if (originalFn) {
+          electronApi[funcName] = originalFn;
+          return 'SUCCESS';
+        }
+        if (!spy?.mockRestore) {
+          return 'NO_RESTORE_AVAILABLE';
+        }
+        // The API has no original function, so delete the spy.
+        delete electronApi[funcName];
+        return 'SUCCESS_MOCK_RESTORE';
       } catch (e) {
         return `ERROR: ${String(e)}`;
       }
@@ -76,9 +102,8 @@ export async function restoreElectronFunctionality(
 // ============================================================================
 // Shared mock-method factory
 //
-// Assigns all 12 async mock methods to `mock` using the accessor to address the
-// inner mock inside the Electron process. `update` is intentionally excluded —
-// the two callers use different sync strategies and assign it themselves.
+// Assigns the async mock methods to `mock`. Each runs a script in the Electron main process, which is
+// serialized, so it resolves the inner mock's key path itself. Callers assign `update`.
 // ============================================================================
 
 interface BuildMockMethodsOpts {
@@ -101,25 +126,21 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     outerMockImplementationOnce,
     browserToUse,
   } = opts;
+  const path = innerMockPath(accessor);
+  // The store's key, read before a user can rename the mock.
+  const storeKey = outerMock.getMockName();
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
-    await browserToUse.electron.execute<void, [MockAccessor, string, ExecuteOpts]>(
-      (electron, accessor, implStr) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
+      (electron, path, implStr) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         const impl = new Function(`return ${implStr}`)() as AbstractFn;
         innerMock.mockImplementation(impl);
       },
-      accessor,
+      path,
       implFn.toString(),
       { internal: true },
     );
@@ -128,23 +149,16 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
-    await browserToUse.electron.execute<void, [MockAccessor, string, ExecuteOpts]>(
-      (electron, accessor, implStr) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
+      (electron, path, implStr) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         const impl = new Function(`return ${implStr}`)() as AbstractFn;
         innerMock.mockImplementationOnce(impl);
       },
-      accessor,
+      path,
       implFn.toString(),
       { internal: true },
     );
@@ -153,22 +167,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockReturnValue = async (value: unknown) => {
-    await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-      (electron, accessor, returnValue) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+      (electron, path, returnValue) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         innerMock.mockReturnValue(returnValue);
       },
-      accessor,
+      path,
       value,
       { internal: true },
     );
@@ -176,22 +183,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockReturnValueOnce = async (value: unknown) => {
-    await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-      (electron, accessor, returnValue) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+      (electron, path, returnValue) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         innerMock.mockReturnValueOnce(returnValue);
       },
-      accessor,
+      path,
       value,
       { internal: true },
     );
@@ -199,22 +199,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockResolvedValue = async (value: unknown) => {
-    await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-      (electron, accessor, resolvedValue) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+      (electron, path, resolvedValue) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         innerMock.mockResolvedValue(resolvedValue);
       },
-      accessor,
+      path,
       value,
       { internal: true },
     );
@@ -222,22 +215,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockResolvedValueOnce = async (value: unknown) => {
-    await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-      (electron, accessor, resolvedValue) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+      (electron, path, resolvedValue) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         innerMock.mockResolvedValueOnce(resolvedValue);
       },
-      accessor,
+      path,
       value,
       { internal: true },
     );
@@ -246,42 +232,28 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
 
   mock.mockRejectedValue = async (value: unknown) => {
     if (value instanceof Error) {
-      await browserToUse.electron.execute<void, [MockAccessor, string, ExecuteOpts]>(
-        (electron, accessor, errMsg) => {
-          let innerMock: Mock;
-          if (accessor.kind === 'api') {
-            innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-              accessor.funcName
-            ];
-          } else {
-            const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-              prototype: Record<string, Mock>;
-            };
-            innerMock = cls.prototype[accessor.methodName];
-          }
+      await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
+        (electron, path, errMsg) => {
+          const innerMock = path.reduce<unknown>(
+            (target, key) => (target as Record<string, unknown>)[key],
+            electron,
+          ) as Mock;
           innerMock.mockRejectedValue(new Error(errMsg));
         },
-        accessor,
+        path,
         value.message,
         { internal: true },
       );
     } else {
-      await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-        (electron, accessor, rejectedValue) => {
-          let innerMock: Mock;
-          if (accessor.kind === 'api') {
-            innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-              accessor.funcName
-            ];
-          } else {
-            const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-              prototype: Record<string, Mock>;
-            };
-            innerMock = cls.prototype[accessor.methodName];
-          }
+      await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+        (electron, path, rejectedValue) => {
+          const innerMock = path.reduce<unknown>(
+            (target, key) => (target as Record<string, unknown>)[key],
+            electron,
+          ) as Mock;
           innerMock.mockRejectedValue(rejectedValue);
         },
-        accessor,
+        path,
         value,
         { internal: true },
       );
@@ -291,42 +263,28 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
 
   mock.mockRejectedValueOnce = async (value: unknown) => {
     if (value instanceof Error) {
-      await browserToUse.electron.execute<void, [MockAccessor, string, ExecuteOpts]>(
-        (electron, accessor, errMsg) => {
-          let innerMock: Mock;
-          if (accessor.kind === 'api') {
-            innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-              accessor.funcName
-            ];
-          } else {
-            const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-              prototype: Record<string, Mock>;
-            };
-            innerMock = cls.prototype[accessor.methodName];
-          }
+      await browserToUse.electron.execute<void, [string[], string, ExecuteOpts]>(
+        (electron, path, errMsg) => {
+          const innerMock = path.reduce<unknown>(
+            (target, key) => (target as Record<string, unknown>)[key],
+            electron,
+          ) as Mock;
           innerMock.mockRejectedValueOnce(new Error(errMsg));
         },
-        accessor,
+        path,
         value.message,
         { internal: true },
       );
     } else {
-      await browserToUse.electron.execute<void, [MockAccessor, unknown, ExecuteOpts]>(
-        (electron, accessor, rejectedValue) => {
-          let innerMock: Mock;
-          if (accessor.kind === 'api') {
-            innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-              accessor.funcName
-            ];
-          } else {
-            const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-              prototype: Record<string, Mock>;
-            };
-            innerMock = cls.prototype[accessor.methodName];
-          }
+      await browserToUse.electron.execute<void, [string[], unknown, ExecuteOpts]>(
+        (electron, path, rejectedValue) => {
+          const innerMock = path.reduce<unknown>(
+            (target, key) => (target as Record<string, unknown>)[key],
+            electron,
+          ) as Mock;
           innerMock.mockRejectedValueOnce(rejectedValue);
         },
-        accessor,
+        path,
         value,
         { internal: true },
       );
@@ -335,22 +293,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   mock.mockClear = async () => {
-    await browserToUse.electron.execute<void, [MockAccessor, ExecuteOpts]>(
-      (electron, accessor) => {
-        let innerMock: Mock | undefined;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)?.[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as
-            | { prototype: Record<string, Mock> }
-            | undefined;
-          innerMock = cls?.prototype?.[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], ExecuteOpts]>(
+      (electron, path) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown> | undefined)?.[key],
+          electron,
+        ) as Mock | undefined;
         innerMock?.mockClear?.();
       },
-      accessor,
+      path,
       { internal: true },
     );
     outerMockClear();
@@ -359,22 +310,15 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
 
   mock.mockReset = async () => {
     const currentName = outerMock.getMockName();
-    await browserToUse.electron.execute<void, [MockAccessor, ExecuteOpts]>(
-      (electron, accessor) => {
-        let innerMock: Mock | undefined;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)?.[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as
-            | { prototype: Record<string, Mock> }
-            | undefined;
-          innerMock = cls?.prototype?.[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], ExecuteOpts]>(
+      (electron, path) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown> | undefined)?.[key],
+          electron,
+        ) as Mock | undefined;
         innerMock?.mockReset?.();
       },
-      accessor,
+      path,
       { internal: true },
     );
     // Temporarily restore the sync mockClear so outerMockReset's internal mockFn.mockClear()
@@ -388,49 +332,75 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
     return mock;
   };
 
+  let ownsApi = true;
   mock.mockRestore = async () => {
+    // Mocks are installed by API path, so only the mock that owns the API may restore it.
+    if (!ownsApi) {
+      return mock;
+    }
+    let result: string | undefined;
     if (accessor.kind === 'api') {
-      await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
-    } else {
-      await browserToUse.electron.execute<void, [string, string, ExecuteOpts]>(
+      result = await restoreElectronFunctionality(accessor.apiName, accessor.funcName, browserToUse);
+    } else if (accessor.kind === 'prototype') {
+      result = await browserToUse.electron.execute<string | undefined, [string, string, ExecuteOpts]>(
         (electron, className, methodName) => {
-          const cls = electron[className as keyof typeof electron] as unknown as {
-            prototype: Record<string, () => unknown>;
-          };
-          const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
-          const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
-          if (originalFn !== undefined) {
-            cls.prototype[methodName] = originalFn;
-          } else {
-            delete cls.prototype[methodName];
+          try {
+            const cls = electron[className as keyof typeof electron] as unknown as
+              | { prototype: Record<string, () => unknown> }
+              | undefined;
+            if (!cls) {
+              return undefined;
+            }
+            const globalApi = globalThis as unknown as Record<string, Record<string, Record<string, () => unknown>>>;
+            const originalFn = globalApi.__protoOriginals?.[className]?.[methodName];
+            if (originalFn !== undefined) {
+              cls.prototype[methodName] = originalFn;
+            } else {
+              delete cls.prototype[methodName];
+            }
+            return undefined;
+          } catch (e) {
+            return `ERROR: ${String(e)}`;
           }
         },
         accessor.className,
         accessor.methodName,
         { internal: true },
       );
+    } else {
+      await browserToUse.electron.execute<void, [string, ExecuteOpts]>(
+        (_electron, className) => {
+          const classMocks = (globalThis as Record<string, unknown>).__electronClassMocks as
+            | Record<string, unknown>
+            | undefined;
+          if (classMocks) {
+            delete classMocks[className];
+          }
+        },
+        accessor.className,
+        { internal: true },
+      );
+    }
+    // Internal commands swallow errors, so each script returns its error as a string instead.
+    if (result?.startsWith('ERROR: ')) {
+      throw new Error(`Failed to restore ${storeKey}: ${result.slice('ERROR: '.length)}`);
     }
     outerMockClear();
+    mockStore.deleteMock(browserToUse, storeKey);
+    ownsApi = false;
     return mock;
   };
 
   mock.mockReturnThis = async () => {
-    await browserToUse.electron.execute<void, [MockAccessor, ExecuteOpts]>(
-      (electron, accessor) => {
-        let innerMock: Mock;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, Mock>)[
-            accessor.funcName
-          ];
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, Mock>;
-          };
-          innerMock = cls.prototype[accessor.methodName];
-        }
+    await browserToUse.electron.execute<void, [string[], ExecuteOpts]>(
+      (electron, path) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown>)[key],
+          electron,
+        ) as Mock;
         innerMock.mockReturnThis();
       },
-      accessor,
+      path,
       { internal: true },
     );
     return mock;
@@ -442,25 +412,14 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   ): Promise<Awaited<ReturnValue>> => {
     // Unlike the setters, this isn't an internal command, so the callback's errors reject and the
     // mocks sync afterwards.
-    return (await browserToUse.electron.execute<unknown, [MockAccessor, string, string]>(
-      async (electron, accessor, implFnStr, callbackFnStr) => {
-        let innerMock: { withImplementation?: (impl: unknown, cb: () => unknown) => unknown } | undefined;
-        if (accessor.kind === 'api') {
-          innerMock = (electron[accessor.apiName as keyof typeof electron] as unknown as Record<string, unknown>)[
-            accessor.funcName
-          ] as typeof innerMock;
-        } else {
-          const cls = electron[accessor.className as keyof typeof electron] as unknown as {
-            prototype: Record<string, unknown>;
-          };
-          innerMock = cls.prototype[accessor.methodName] as typeof innerMock;
-        }
+    return (await browserToUse.electron.execute<unknown, [string[], string, string]>(
+      async (electron, path, implFnStr, callbackFnStr) => {
+        const innerMock = path.reduce<unknown>(
+          (target, key) => (target as Record<string, unknown> | undefined)?.[key],
+          electron,
+        ) as { withImplementation?: (impl: unknown, cb: () => unknown) => unknown } | undefined;
         if (typeof innerMock?.withImplementation !== 'function') {
-          const name =
-            accessor.kind === 'api'
-              ? `${accessor.apiName}.${accessor.funcName}`
-              : `${accessor.className}.${accessor.methodName}`;
-          throw new Error(`${name} is not mocked`);
+          throw new Error(`${path.filter((key) => key !== 'prototype').join('.')} is not mocked`);
         }
         const impl = new Function(`return ${implFnStr}`)() as AbstractFn;
         const callback = new Function(`return ${callbackFnStr}`)() as AbstractFn;
@@ -470,7 +429,7 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
         });
         return result;
       },
-      accessor,
+      path,
       implFn.toString(),
       callbackFn.toString(),
     )) as Awaited<ReturnValue>;

@@ -69,7 +69,21 @@ describe('executeScript', () => {
   it('should wrap a bare expression string and return its value', async () => {
     const { bridge, send } = fakeBridge({ result: { value: 3 } });
     await expect(executeScript(bridge, '1 + 2')).resolves.toBe(3);
-    expect(lastExpression(send)).toContain('return (1 + 2)');
+    expect(lastExpression(send)).toContain('return (1 + 2\n);');
+  });
+
+  it('should wrap string scripts with comments and leading newlines into valid JS', async () => {
+    const evalScript = async (script: string): Promise<unknown> => {
+      const { bridge, send } = fakeBridge({ result: { value: undefined } });
+      await executeScript(bridge, script);
+      return new Function(`return ${lastExpression(send)}`)();
+    };
+
+    expect(await evalScript('1 + 1 // note')).toBe(2);
+    expect(await evalScript('return 1 + 1 // note')).toBe(2);
+    expect(await evalScript('\n  1 + 2\n')).toBe(3);
+    expect(await evalScript('// heading\n1 + 2')).toBe(3);
+    expect(await evalScript('1 + 2 // a; b')).toBe(3);
   });
 
   it('should run a statement-style string as a function body', async () => {
@@ -81,17 +95,31 @@ describe('executeScript', () => {
   it('should throw when a string-form script receives positional arguments', async () => {
     const { bridge } = fakeBridge({ result: { value: undefined } });
     await expect(executeScript(bridge, 'return 1', 'extra' as never)).rejects.toThrow(
-      /positional arguments are not supported with string-form scripts/,
+      /positional arguments need a function, or a string holding a function's source/,
     );
   });
 
-  it('should treat a function declaration as a statement body, not an expression', async () => {
+  it('should call string function sources with the realm object and positional args', async () => {
+    const evalScript = async (script: string, ...args: unknown[]): Promise<unknown> => {
+      const { bridge, send } = fakeBridge({ result: { value: undefined } });
+      await executeScript(bridge, script, ...args);
+      return new Function(`return ${lastExpression(send)}`)();
+    };
+
+    expect(await evalScript('(rn) => typeof rn')).toBe('object');
+    expect(await evalScript('rn => typeof rn')).toBe('object');
+    expect(await evalScript('// note\n(rn, n) => n + 1', 41)).toBe(42);
+    expect(await evalScript('function (_rn, a, b) { return a + b; }', 20, 22)).toBe(42);
+    expect(await evalScript('function foo() { return 42; }')).toBe(42);
+    expect(await evalScript('function () { return 42 }()')).toBe(42);
+    expect(await evalScript('function foo() { return 42 }\nreturn foo()')).toBe(42);
+  });
+
+  it('should treat a non-function declaration as a statement body, not an expression', async () => {
     const { bridge, send } = fakeBridge({ result: { value: undefined } });
-    await executeScript(bridge, 'function foo() { return 42; }');
+    await executeScript(bridge, 'class Foo {}');
     const expr = lastExpression(send);
-    // A function declaration at the top level is a statement — wrapping it as `return (function foo…)`
-    // would return the function object instead of undefined (expected for a declaration with no call).
-    expect(expr).not.toContain('return (function foo');
-    expect(expr).toContain('function foo');
+    expect(expr).not.toContain('return (class Foo');
+    expect(expr).toContain('class Foo');
   });
 });
