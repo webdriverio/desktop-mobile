@@ -8,6 +8,10 @@ describe('React Native execute', () => {
     expect(await browser.reactNative.execute('return 7 * 6')).toBe(42);
   });
 
+  it('should pass positional args to a string script as `arguments`', async () => {
+    expect(await browser.reactNative.execute('return arguments[0] + arguments[1]', 2, 3)).toBe(5);
+  });
+
   it('should call a function exposed on globalThis', async () => {
     const result = await browser.reactNative.execute(() => (globalThis as unknown as Greeter).greet('RN'));
     expect(result).toBe('Hello, RN!');

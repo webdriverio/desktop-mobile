@@ -77,8 +77,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.reactNative.execute argument', index)).join(', ');
 }
 
-function wrapStringScript(script: string): string {
-  return `(function () { ${wrapStringScriptBody(script)}})()`;
+function wrapStringScript(script: string, args: unknown[]): string {
+  return `(function () { ${wrapStringScriptBody(script)}})(${inlineArgs(args)})`;
 }
 
 /**
@@ -126,12 +126,6 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
   } else if (isFunctionSource(script)) {
     functionSource = script;
   }
-  if (functionSource === undefined && innerArgs.length > 0) {
-    throw new Error(
-      "browser.reactNative.execute: positional arguments need a function, or a string holding a function's source. " +
-        'Other string scripts run through Runtime.evaluate, which has no arguments binding.',
-    );
-  }
   const expression =
     functionSource !== undefined
       ? `(function () {
@@ -139,7 +133,7 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
           var rn = globalThis;
           return userFn(rn, ${inlineArgs(innerArgs)});
         })()`
-      : wrapStringScript(script as string);
+      : wrapStringScript(script as string, innerArgs);
 
   return evaluateInRealm<ReturnValue>(bridge, expression);
 }

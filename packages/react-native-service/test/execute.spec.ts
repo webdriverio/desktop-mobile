@@ -46,6 +46,12 @@ describe('evaluateInRealm', () => {
 });
 
 describe('executeScript', () => {
+  const evalScript = async (script: string, ...args: unknown[]): Promise<unknown> => {
+    const { bridge, send } = fakeBridge({ result: { value: undefined } });
+    await executeScript(bridge, script, ...args);
+    return new Function(`return ${lastExpression(send)}`)();
+  };
+
   it('should evaluate a function and return its value', async () => {
     const { bridge, send } = fakeBridge({ result: { value: 42 } });
     await expect(executeScript(bridge, () => 42)).resolves.toBe(42);
@@ -73,12 +79,6 @@ describe('executeScript', () => {
   });
 
   it('should wrap string scripts with comments and leading newlines into valid JS', async () => {
-    const evalScript = async (script: string): Promise<unknown> => {
-      const { bridge, send } = fakeBridge({ result: { value: undefined } });
-      await executeScript(bridge, script);
-      return new Function(`return ${lastExpression(send)}`)();
-    };
-
     expect(await evalScript('1 + 1 // note')).toBe(2);
     expect(await evalScript('return 1 + 1 // note')).toBe(2);
     expect(await evalScript('\n  1 + 2\n')).toBe(3);
@@ -92,20 +92,12 @@ describe('executeScript', () => {
     expect(lastExpression(send)).not.toContain('return (return 5)');
   });
 
-  it('should throw when a string-form script receives positional arguments', async () => {
-    const { bridge } = fakeBridge({ result: { value: undefined } });
-    await expect(executeScript(bridge, 'return 1', 'extra' as never)).rejects.toThrow(
-      /positional arguments need a function, or a string holding a function's source/,
-    );
+  it('should pass positional args to other string scripts as `arguments`', async () => {
+    expect(await evalScript('return arguments[0] + arguments[1]', 2, 3)).toBe(5);
+    expect(await evalScript('arguments[0] * 2', 21)).toBe(42);
   });
 
   it('should call string function sources with the realm object and positional args', async () => {
-    const evalScript = async (script: string, ...args: unknown[]): Promise<unknown> => {
-      const { bridge, send } = fakeBridge({ result: { value: undefined } });
-      await executeScript(bridge, script, ...args);
-      return new Function(`return ${lastExpression(send)}`)();
-    };
-
     expect(await evalScript('(rn) => typeof rn')).toBe('object');
     expect(await evalScript('rn => typeof rn')).toBe('object');
     expect(await evalScript('// note\n(rn, n) => n + 1', 41)).toBe(42);
