@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 
 // The React Native e2e fixture is never installed. CI scaffolds a fresh app with
 // `@react-native-community/cli init` at the workflow's `rn-version` input and overlays only

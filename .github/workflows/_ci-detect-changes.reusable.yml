@@ -8,7 +8,7 @@ name: Detect Affected Services (Reusable)
 # here — only ci.yml jobs and the per-service reusable workflows.
 #
 # The classifier runs on bare node (no install step) — Node 24 strips its type
-# syntax natively — and is unit-tested via `pnpm test:scripts` plus typechecked via
+# syntax natively — and is unit-tested via `pnpm test:repo` plus typechecked via
 # `pnpm typecheck:scripts` (both wired into the unconditional lint job).
 
 permissions:

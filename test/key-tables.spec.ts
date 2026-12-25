@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 const TAURI_COPY = 'packages/tauri-plugin-webdriver/src/platform/key_input.rs';
 const DIOXUS_COPIES = {
   'packages/dioxus-embedded-driver/src/server/handlers/actions.rs': [
