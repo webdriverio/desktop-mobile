@@ -172,14 +172,14 @@ describe('pending change', () => {
     expect(log).toEqual([]);
   });
 
-  // When the window loses focus, the field gets a blur but keeps focus. Chrome fires no change then;
-  // telling that blur apart safely needs the drivers to fire the change in their own focus moves (#1055).
-  it("should fire it on a blur at the field, even one it keeps focus through, but not on the window's", () => {
+  it('should fire nothing on a blur the field keeps focus through, but still fire when focus later leaves', () => {
     type($('#a'), 'x');
     window.dispatchEvent(new FocusEvent('blur'));
     expect(log).toEqual([]);
     $('#a').dispatchEvent(new FocusEvent('blur'));
-    expect(log).toEqual(['change a=x', 'blur a=x']);
+    expect(log).toEqual(['blur a=x']);
+    $('#b').focus();
+    expect(log).toEqual(['blur a=x', 'change a=x', 'blur a=x', 'focus b=']);
   });
 
   it('should keep it through a blur or focusout on another element', () => {
@@ -297,6 +297,29 @@ describe('pending change', () => {
         'document focusout',
         'focus b=',
       ]);
+    });
+
+    it.each([
+      ['click', () => events.wdioFocusForClick($('#b'))],
+      ['Tab', () => events.wdioTabKey(new KeyboardEvent('keydown', { key: 'Tab' }))],
+      [
+        'clear',
+        () => {
+          $('#b').value = 'old';
+          events.wdioClearElement($('#b'));
+        },
+      ],
+    ])('should fire change before listeners installed before the helpers when %s moves focus', (_name, move) => {
+      listen();
+      for (const type of ['blur', 'focusout']) {
+        window.removeEventListener(type, events.wdioFocusLoss, true);
+      }
+      for (const type of ['blur', 'focusout']) {
+        window.addEventListener(type, events.wdioFocusLoss, true);
+      }
+      type($('#a'), 'x');
+      move();
+      expect(log.slice(0, 4)).toEqual(['change a=x', 'window blur', 'document blur', 'blur a=x']);
     });
 
     it.each(['open', 'closed'] as const)(
@@ -1119,6 +1142,20 @@ describe('wdioFocusForClick', () => {
     events.wdioRecordPendingChange(field, '');
     events.wdioFocusForClick(host);
     expect(shadowLog).toEqual(['change', 'blur']);
+  });
+
+  it("should fire change before a component's own capture blur listener", () => {
+    render('<div id="host"></div><button id="b">b</button>');
+    const root = $('#host').attachShadow({ mode: 'open' });
+    root.innerHTML = '<input id="s">';
+    const field = root.querySelector('#s') as HTMLInputElement;
+    const order: string[] = [];
+    root.addEventListener('blur', () => order.push('root blur'), true);
+    field.addEventListener('change', () => order.push('change'));
+    field.addEventListener('blur', () => order.push('blur'));
+    type(field, 'x');
+    events.wdioFocusForClick($('#b'));
+    expect(order).toEqual(['change', 'root blur', 'blur']);
   });
 
   it('should focus the shadow button a slotted label is shown in', () => {
