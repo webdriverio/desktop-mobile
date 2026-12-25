@@ -186,7 +186,7 @@ expect(track.mock.calls).toHaveLength(1);
 Calling `mock(target)` again returns the same mock, reset: its calls and its stubbed value are cleared. Set the return value in `beforeEach`, after `mock()`, rather than in `beforeAll`.
 
 - You can mock only the functions the app routes through the registry, not any function in the app.
-- There's no `mockImplementation`, because a JavaScript function can't run in Dart. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON.
+- There's no `mockImplementation`, `mockImplementationOnce`, `withImplementation` or `mockReturnThis`, because a mock's result is sent to the app as JSON. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON. For a result that depends on the arguments, register an `execute` handler that swaps in a fake inside the app.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.
 
 ### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
@@ -257,7 +257,6 @@ The optional second argument takes the service options, as you'd pass them to th
 ## Known Limitations
 
 - `execute` and `mock` need a debug or profile build, and the app's cooperation through `wdio_flutter`.
-- There's no `mockImplementation`.
 - There's no frontend log capture ([#942](https://github.com/webdriverio/desktop-mobile/issues/942)).
 - Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
 - Some options don't work as described yet; see [Service Options](#service-options).
