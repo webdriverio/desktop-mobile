@@ -347,7 +347,7 @@ describe('browser mode — multiremote mocks', () => {
     const mockB = await dioxusOf('browserB').mock('greet');
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await expect(service.afterTest({}, {})).resolves.toBeUndefined();
 
     for (const name of ['browserA', 'browserB']) {
       expect(ranInApp(name, script)).toBe(true);
@@ -368,7 +368,7 @@ describe('browser mode — multiremote mocks', () => {
     const mockB = await dioxusOf('browserB').mock('greet');
     clearExecuteCalls();
 
-    await expect(service.beforeTest({}, {})).resolves.toBeUndefined();
+    await expect(service.afterTest({}, {})).resolves.toBeUndefined();
 
     expect(ranInApp('browserA', interceptor.buildUnregistrationScript('greet'))).toBe(true);
     expect(instance('browserB').execute).not.toHaveBeenCalled();

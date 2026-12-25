@@ -458,7 +458,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     }
   }
 
-  async beforeTest() {
+  async afterTest() {
     if (!this.browser) {
       return;
     }

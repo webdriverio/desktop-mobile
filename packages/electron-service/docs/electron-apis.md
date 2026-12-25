@@ -183,7 +183,7 @@ expect(mockSetName.mock.results).toHaveLength(2);
 
 ### Service Configuration
 
-You can automatically manage mocks before each test using service configuration:
+You can automatically manage mocks after each test (`afterTest`) using service configuration:
 
 ```ts
 export const config = {
@@ -191,9 +191,9 @@ export const config = {
     [
       'electron',
       {
-        clearMocks: true, // Calls mockClear() before each test
-        resetMocks: false, // Calls mockReset() before each test
-        restoreMocks: false, // Calls mockRestore() before each test
+        clearMocks: true, // Calls mockClear() after each test
+        resetMocks: false, // Calls mockReset() after each test
+        restoreMocks: false, // Calls mockRestore() after each test
       },
     ],
   ],
@@ -201,6 +201,8 @@ export const config = {
 ```
 
 These apply to every mock. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
+
+Mock cleanup runs in `afterTest`, so mocks created in `beforeEach` stay intact for the test, but `afterEach` hooks cannot read cleared, reset or restored mocks.
 
 ### Mocking in Multiremote
 

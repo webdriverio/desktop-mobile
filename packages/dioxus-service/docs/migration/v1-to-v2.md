@@ -147,7 +147,7 @@ for (const name of browser.instances) {
 
 #### `clearMocks`, `resetMocks` and `restoreMocks` take effect
 
-`clearMocks`, `resetMocks` and `restoreMocks` did nothing in v1. They now run before each test, on every mock. Remove them if your tests rely on mocks carrying over between tests.
+`clearMocks`, `resetMocks` and `restoreMocks` did nothing in v1. They now run after each test, on every mock. Remove them if your tests rely on mocks carrying over between tests.
 
 v1 also ignored `clearMocksPrefix`, `resetMocksPrefix` and `restoreMocksPrefix`, and v2 removes them. To clean up only some commands' mocks, call the bulk method with a [target](#the-bulk-mock-methods-take-a-target) in a `beforeEach` hook:
 
