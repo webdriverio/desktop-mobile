@@ -327,6 +327,17 @@ describe('MultiTargetCdpBridge multi-target routing', () => {
     await expect(bridge.switchTarget('window-9')).rejects.toThrow();
   });
 
+  it('should report whether a target is open without changing the active one', async () => {
+    h.targets = [target('A', 'views://mainview/index.html'), target('B', 'views://secondview/index.html')];
+    const bridge = makeBridge();
+    await bridge.connect();
+    h.targets = [target('B', 'views://secondview/index.html')];
+
+    await expect(bridge.isTargetOpen('A')).resolves.toBe(false);
+    await expect(bridge.isTargetOpen('B')).resolves.toBe(true);
+    expect(bridge.activeLabel).toBe('main');
+  });
+
   it('should send a command to a specific target via sendTo', async () => {
     h.targets = [target('A', 'views://mainview/index.html'), target('B', 'views://secondview/index.html')];
     const bridge = makeBridge();

@@ -1,18 +1,17 @@
 import vm from 'node:vm';
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock at the boundary — the CdpBridge — not the local modules. send() runs the
+// Mock at the boundary — the bridge — not the local modules. send() runs the
 // emitted Runtime.evaluate expression in a Node vm sandbox holding a shared
 // `window`, so the actual inner-recorder JS (innerRecorder.ts) is exercised
 // end-to-end: install → record real calls → read-back → impl/return/clear/etc.
 // (No CEF in unit tests; the in-webview round-trip itself is only fully proven
 // against a real app — see the E2E-validation gap note in the PR.)
-vi.mock('@wdio/native-cdp-bridge', () => ({ MultiTargetCdpBridge: class {} }));
 
 import { createMock } from '../src/mock.js';
 import { ElectrobunMockStore } from '../src/mockStore.js';
+import type { ActiveMockWindow } from '../src/mockWindow.js';
 
 interface FakeWindow {
   __WDIO_ELECTROBUN_MOCKS__?: Record<string, unknown>;
@@ -26,7 +25,7 @@ interface FakeWindow {
  * evaluates and returns. Results are JSON-cloned to mimic CDP returnByValue.
  */
 function makeBridge(initialWindow: FakeWindow = {}): {
-  bridge: CdpBridge;
+  activeWindow: ActiveMockWindow;
   send: ReturnType<typeof vi.fn>;
   window: FakeWindow;
 } {
@@ -53,8 +52,8 @@ function makeBridge(initialWindow: FakeWindow = {}): {
     return { result: { value: cloned } };
   });
 
-  const bridge = { send } as unknown as CdpBridge;
-  return { bridge, send, window };
+  const activeWindow: ActiveMockWindow = async () => ({ bridge: { send }, isOpen: async () => true });
+  return { activeWindow, send, window };
 }
 
 // Two chains whose nodes link to each other and back, like React fibers and their alternates.
@@ -84,9 +83,9 @@ describe('createMock (Electrobun mocking)', () => {
 
   describe('install', () => {
     it('should inject the inner recorder over the dotted target path on mock()', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
 
-      await createMock('api.fetchData', bridge, store);
+      await createMock('api.fetchData', activeWindow, store);
 
       const reg = window.__WDIO_ELECTROBUN_MOCKS__ as Record<string, { original: unknown }>;
       expect(reg['api.fetchData']).toBeDefined();
@@ -95,9 +94,9 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should register the outer mock in the store and flag it as an electrobun mock', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 1 } });
 
-      const mock = await createMock('api.fetchData', bridge, store);
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       expect(store.getMock('api.fetchData')).toBe(mock);
       expect((mock as unknown as { __isElectrobunMock: boolean }).__isElectrobunMock).toBe(true);
@@ -105,40 +104,40 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject a target that is not a valid dotted property path', async () => {
-      const { bridge, send } = makeBridge({ api: { fetchData: () => 1 } });
+      const { activeWindow, send } = makeBridge({ api: { fetchData: () => 1 } });
 
-      await expect(createMock("api['fetch-data']", bridge, store)).rejects.toThrow(/valid dotted property path/);
-      await expect(createMock("x'); doEvil(); //", bridge, store)).rejects.toThrow(/valid dotted property path/);
+      await expect(createMock("api['fetch-data']", activeWindow, store)).rejects.toThrow(/valid dotted property path/);
+      await expect(createMock("x'); doEvil(); //", activeWindow, store)).rejects.toThrow(/valid dotted property path/);
       // Rejected before any script reaches the page.
       expect(send).not.toHaveBeenCalled();
     });
 
     it('should throw inside the page when the target is not a function', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: 42 } });
+      const { activeWindow } = makeBridge({ api: { fetchData: 42 } });
 
-      await expect(createMock('api.fetchData', bridge, store)).rejects.toThrow(/is not a function/);
+      await expect(createMock('api.fetchData', activeWindow, store)).rejects.toThrow(/is not a function/);
     });
 
     it('should return the existing handle (idempotent install) when re-mocking the same target', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 1 } });
 
-      const first = await createMock('api.fetchData', bridge, store);
-      const second = await createMock('api.fetchData', bridge, store);
+      const first = await createMock('api.fetchData', activeWindow, store);
+      const second = await createMock('api.fetchData', activeWindow, store);
 
       expect(second).toBe(first);
       expect(store.getMocks()).toHaveLength(1);
     });
 
     it('should reset the existing mock when re-mocking the same target', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const first = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const first = await createMock('api.fetchData', activeWindow, store);
       await first.mockReturnValue(7);
       const spy = (window.api as { fetchData: () => unknown }).fetchData;
       spy();
       await first.update();
       expect(first.mock.calls).toHaveLength(1);
 
-      const second = await createMock('api.fetchData', bridge, store);
+      const second = await createMock('api.fetchData', activeWindow, store);
 
       expect(second.mock.calls).toHaveLength(0);
       await second.update();
@@ -149,15 +148,15 @@ describe('createMock (Electrobun mocking)', () => {
 
     it('should reinstall the recorder when re-mocking after a page reload', async () => {
       const original = (): number => 1;
-      const { bridge, window } = makeBridge({ api: { fetchData: original } });
-      const first = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: original } });
+      const first = await createMock('api.fetchData', activeWindow, store);
       await first.mockReturnValue(7);
 
       // A reload clears the registry, and the page defines its own function again.
       delete window.__WDIO_ELECTROBUN_MOCKS__;
       (window.api as { fetchData: unknown }).fetchData = original;
 
-      const second = await createMock('api.fetchData', bridge, store);
+      const second = await createMock('api.fetchData', activeWindow, store);
 
       expect(second).toBe(first);
       expect(window.__WDIO_ELECTROBUN_MOCKS__?.['api.fetchData']).toBeDefined();
@@ -167,8 +166,8 @@ describe('createMock (Electrobun mocking)', () => {
 
   describe('update', () => {
     it('should read inner call data back and populate the outer mock.calls/results', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       // Drive real calls through the installed spy in the page.
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
@@ -186,8 +185,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should keep undefined arguments, nested or not, instead of turning them into null', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
 
       spy({ a: 1 }, undefined);
@@ -203,8 +202,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should read an object in each call that passes it, and each object once per call', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
       const cfg = { a: 1 };
 
@@ -220,8 +219,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should replace outer state wholesale when the inner history shrinks', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
 
       spy('x');
@@ -236,8 +235,8 @@ describe('createMock (Electrobun mocking)', () => {
 
   describe('behaviour setters push to the inner recorder', () => {
     it('should make the inner spy return the mockReturnValue', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockReturnValue(99);
 
@@ -246,8 +245,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should make the inner spy resolve the mockResolvedValue', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockResolvedValue({ ok: true });
 
@@ -256,8 +255,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reconstruct an Error for mockRejectedValue inside the page', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockRejectedValue(new Error('boom'));
 
@@ -266,8 +265,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should preserve the Error name and stack through reconstruction', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const original = new TypeError('bad shape');
       original.stack = 'TypeError: bad shape\n    at original (api.ts:1:1)';
 
@@ -283,8 +282,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should run the pushed mockImplementation in the page', async () => {
-      const { bridge, window } = makeBridge({ api: { add: () => 0 } });
-      const mock = await createMock('api.add', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { add: () => 0 } });
+      const mock = await createMock('api.add', activeWindow, store);
 
       await mock.mockImplementation((...args: unknown[]) => (args[0] as number) + (args[1] as number));
 
@@ -293,9 +292,10 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should label in-page failures with the mock context, not execute', async () => {
-      const failing = {
-        send: vi.fn(async () => ({ exceptionDetails: { text: 'boom' } })),
-      } as unknown as CdpBridge;
+      const failing: ActiveMockWindow = async () => ({
+        bridge: { send: async () => ({ exceptionDetails: { text: 'boom' } }) },
+        isOpen: async () => true,
+      });
 
       await expect(createMock('api.fetchData', failing, store)).rejects.toThrow(
         'browser.electrobun.mock("api.fetchData") failed: boom',
@@ -303,8 +303,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject a native function passed as a mockImplementation', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await expect(mock.mockImplementation(Array.prototype.push as (...args: unknown[]) => unknown)).rejects.toThrow(
         /native or bound functions/,
@@ -312,8 +312,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should round-trip a mockReturnValue containing U+2028/U+2029', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockReturnValue('a\u2028b\u2029c');
 
@@ -322,8 +322,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should round-trip a mockRejectedValue whose message contains U+2028', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockRejectedValue(new Error('line\u2028break'));
 
@@ -336,8 +336,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject a method shorthand passed as a mockImplementation', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const shorthand = {
         fetch(x: unknown) {
           return x;
@@ -350,8 +350,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject a function passed as a mockReturnValue (not JSON-serialisable)', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await expect(mock.mockReturnValue(() => 1)).rejects.toThrow(/not JSON-serialisable/);
     });
@@ -359,8 +359,8 @@ describe('createMock (Electrobun mocking)', () => {
 
   describe('lifecycle', () => {
     it('should clear inner + outer call history on mockClear', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
 
       spy('x');
@@ -375,8 +375,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reset the inner implementation on mockReset and keep the mock name', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 1 } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 1 } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       await mock.mockReturnValue(7);
       const spy = (window.api as { fetchData: () => unknown }).fetchData;
@@ -390,8 +390,8 @@ describe('createMock (Electrobun mocking)', () => {
 
     it('should restore the original function and drop the store entry on mockRestore', async () => {
       const original = (): string => 'real';
-      const { bridge, window } = makeBridge({ api: { fetchData: original } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: original } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       expect((window.api as { fetchData: unknown }).fetchData).not.toBe(original);
 
@@ -405,8 +405,8 @@ describe('createMock (Electrobun mocking)', () => {
 
   describe('withImplementation', () => {
     it('should use the temporary implementation until an async callback settles', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       await mock.mockReturnValue('default');
 
       const result = await mock.withImplementation(
@@ -423,8 +423,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should resolve to undefined when the callback returns nothing', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       const result = await mock.withImplementation(
         () => 'temporary',
@@ -435,11 +435,11 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should pass window.__WDIO_ELECTROBUN__ to the callback and restore the implementation and once-queue', async () => {
-      const { bridge, window } = makeBridge({
+      const { activeWindow, window } = makeBridge({
         __WDIO_ELECTROBUN__: { tag: 'eb-surface' },
         api: { fetchData: () => 'real' },
       });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const mock = await createMock('api.fetchData', activeWindow, store);
       await mock.mockImplementation(() => 'base-impl');
       await mock.mockReturnValueOnce('queued-once');
 
@@ -460,8 +460,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should pass an empty object when window.__WDIO_ELECTROBUN__ is absent', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
 
       const keys = await mock.withImplementation(
         () => 'temp',
@@ -472,8 +472,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should restore the implementation and sync calls when an async callback rejects', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       await mock.mockReturnValue('default');
 
       await expect(
@@ -492,8 +492,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should restore the implementation and sync calls when a sync callback throws', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       await mock.mockResolvedValue('resolved-default');
 
       await expect(
@@ -511,8 +511,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should still reject with the callback error if syncing calls fails afterwards', async () => {
-      const { bridge } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       vi.spyOn(mock, 'update').mockRejectedValue(new Error('page closed'));
 
       await expect(
@@ -526,8 +526,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject without running the callback when the target is not mocked in the window', async () => {
-      const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, window } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       delete (window.__WDIO_ELECTROBUN_MOCKS__ as Record<string, unknown>)['api.fetchData'];
 
       await expect(
@@ -541,8 +541,8 @@ describe('createMock (Electrobun mocking)', () => {
     });
 
     it('should reject native functions or method shorthands before sending a script to the page', async () => {
-      const { bridge, send } = makeBridge({ api: { fetchData: () => 'real' } });
-      const mock = await createMock('api.fetchData', bridge, store);
+      const { activeWindow, send } = makeBridge({ api: { fetchData: () => 'real' } });
+      const mock = await createMock('api.fetchData', activeWindow, store);
       send.mockClear();
 
       const shorthand = {

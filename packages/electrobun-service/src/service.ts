@@ -13,6 +13,7 @@ import { mock } from './commands/mock.js';
 import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { CUSTOM_CAPABILITY_NAME, DEFAULT_REMOTE_DEBUGGING_PORT, SERVICE_NAME } from './constants.js';
 import { ElectrobunMockStore } from './mockStore.js';
+import { cdpMockWindow, w3cMockWindow } from './mockWindow.js';
 import { getServiceOptionsFromCapability, mergeServiceOptions } from './serviceConfig.js';
 import type { ElectrobunCapabilities, ElectrobunServiceOptions } from './types.js';
 import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge } from './webdriverEval.js';
@@ -394,6 +395,7 @@ async function syncWebDriverWindow(browser: WebdriverIO.Browser, bridge: CdpBrid
  */
 function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: ElectrobunMockStore): void {
   const resolveStashedNodes = stashedNodeResolver(browser);
+  const activeWindow = cdpMockWindow(bridge);
   const electrobun: ElectrobunServiceAPI = {
     execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
       execute<R, A>(bridge, resolveStashedNodes, script, ...args),
@@ -404,7 +406,7 @@ function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: 
       await syncWebDriverWindow(browser, bridge);
     },
     listWindows: async () => bridge.listWindows(),
-    mock: (target: string) => mock(target, bridge, mockStore),
+    mock: (target: string) => mock(target, activeWindow, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
     clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
@@ -433,6 +435,7 @@ function installApiW3C(
   // Safe cast: execute and mock only call `send('Runtime.evaluate', …)`, which WebDriverEvalBridge implements.
   const bridge = evalBridge as unknown as CdpBridge;
   const resolveStashedNodes = stashedNodeResolver(browser);
+  const activeWindow = w3cMockWindow(browser, bridge);
   const electrobun: ElectrobunServiceAPI = {
     execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
       execute<R, A>(bridge, resolveStashedNodes, script, ...args),
@@ -456,7 +459,7 @@ function installApiW3C(
       const handles = await browser.getWindowHandles();
       return handles.map((_, i) => (i === 0 ? 'main' : `window-${i}`));
     },
-    mock: (target: string) => mock(target, bridge, mockStore),
+    mock: (target: string) => mock(target, activeWindow, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
     clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),

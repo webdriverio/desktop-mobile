@@ -167,6 +167,11 @@ export class MultiTargetCdpBridge extends EventEmitter {
     return [...this.#targets];
   }
 
+  /** Whether the target with this DevTools ID is still open, asked of the runtime without changing the bridge. */
+  async isTargetOpen(id: string): Promise<boolean> {
+    return (await this.#devTool.list()).some((target) => target.id === id);
+  }
+
   /** Live content targets (registration/label order). */
   listTargets(): TargetRegistryEntry[] {
     return [...this.#targets];
