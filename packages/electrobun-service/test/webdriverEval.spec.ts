@@ -26,6 +26,25 @@ describe('WebDriverEvalBridge', () => {
     expect(await b.send('Runtime.evaluate', { expression: '1' })).toEqual({ result: { value: undefined } });
   });
 
+  it.each([
+    ['NaN', 'NaN'],
+    ['1 / 0', 'Infinity'],
+    ['-0', '-0'],
+    ['10n', '10n'],
+    ['0', undefined],
+    ["'NaN'", undefined],
+  ])('should send %s as the unserializableValue %s', async (expression, unserializableValue) => {
+    // WebDriver sends the outcome back as JSON
+    const runInPage = (script: string) =>
+      new Promise<{ value: unknown }>((resolve) =>
+        new Function(script)((outcome: unknown) => resolve(JSON.parse(JSON.stringify({ value: outcome })))),
+      );
+
+    const { result } = await bridge(runInPage).send('Runtime.evaluate', { expression });
+
+    expect(result?.unserializableValue).toBe(unserializableValue);
+  });
+
   it('should map a caught page error to exceptionDetails carrying the message', async () => {
     const b = bridge(vi.fn().mockResolvedValue({ value: { ok: false, error: 'Test error from execute' } }));
     const response = await b.send('Runtime.evaluate', { expression: '1' });

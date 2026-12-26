@@ -1,4 +1,5 @@
 import * as babelParser from '@babel/parser';
+import { remoteObjectValue } from '@wdio/native-cdp-bridge';
 import { runOnEachInstance } from '@wdio/native-core';
 import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
@@ -86,7 +87,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
 
   await syncMockStatus(browser, args);
 
-  return result.result.value as ReturnValue;
+  return remoteObjectValue(result.result) as ReturnValue;
 }
 
 function wrapStringScriptForCdp(script: string): string {

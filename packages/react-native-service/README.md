@@ -146,6 +146,8 @@ Runs a function or a string of code in the app's Hermes runtime and resolves wit
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
 ```
 
+`NaN`, `Infinity`, `-0` and a BigInt come back as they are. Inside an object or array, `NaN` and `Infinity` become `null`, `-0` becomes `0`, and a BigInt isn't supported.
+
 It throws if Metro's inspector proxy has no Hermes runtime for the app; see [Build Requirements](#build-requirements).
 
 ### `browser.reactNative.mock(path)`

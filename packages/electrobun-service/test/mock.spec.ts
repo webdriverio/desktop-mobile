@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // end-to-end: install → record real calls → read-back → impl/return/clear/etc.
 // (No CEF in unit tests; the in-webview round-trip itself is only fully proven
 // against a real app — see the E2E-validation gap note in the PR.)
-vi.mock('@wdio/native-cdp-bridge', () => ({ MultiTargetCdpBridge: class {} }));
+vi.mock('@wdio/native-cdp-bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wdio/native-cdp-bridge')>()),
+  MultiTargetCdpBridge: class {},
+}));
 
 import { createMock } from '../src/mock.js';
 import { ElectrobunMockStore } from '../src/mockStore.js';

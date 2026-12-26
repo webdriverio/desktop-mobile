@@ -7,5 +7,6 @@ export * from './connection.js';
 export * from './constants.js';
 export * from './devTool.js';
 export * from './multiTargetBridge.js';
+export * from './remoteObject.js';
 export * from './targetRegistry.js';
 export * from './types.js';

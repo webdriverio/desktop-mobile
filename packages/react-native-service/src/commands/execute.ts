@@ -16,7 +16,7 @@
 //
 // Invariant: only `Runtime.evaluate` — never `Page.navigate`.
 
-import type { CdpBridge } from '@wdio/native-cdp-bridge';
+import { type CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ReactNativeAPIs, ReactNativeExecuteOptions } from '@wdio/native-types';
 import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
@@ -28,6 +28,7 @@ export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions
 interface RemoteObject {
   type?: string;
   value?: unknown;
+  unserializableValue?: string;
   description?: string;
 }
 
@@ -103,7 +104,7 @@ export async function evaluateInRealm<ReturnValue>(
     throw new Error(`${context} failed: ${detail}`);
   }
 
-  return response.result?.value as ReturnValue;
+  return remoteObjectValue(response.result ?? {}) as ReturnValue;
 }
 
 /**

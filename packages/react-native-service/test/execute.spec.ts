@@ -39,6 +39,11 @@ describe('evaluateInRealm', () => {
     expect(send.mock.calls[0][1]).toMatchObject({ returnByValue: true, awaitPromise: true });
   });
 
+  it('should return a value CDP cannot send as JSON', async () => {
+    const { bridge } = fakeBridge({ result: { type: 'number', unserializableValue: '-Infinity' } });
+    await expect(evaluateInRealm(bridge, '-1 / 0')).resolves.toBe(Number.NEGATIVE_INFINITY);
+  });
+
   it('should throw with the exception detail on a CDP exception', async () => {
     const { bridge } = fakeBridge({ exceptionDetails: { exception: { description: 'boom' } } });
     await expect(evaluateInRealm(bridge, 'x')).rejects.toThrow(/failed: boom/);
