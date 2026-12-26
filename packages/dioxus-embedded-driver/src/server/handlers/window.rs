@@ -227,7 +227,7 @@ fn outer_size(window: &Window) -> PhysicalSize<u32> {
   if !cfg!(target_os = "linux") {
     return outer;
   }
-  // tao starts with the window's position as its outer size, until the window first moves or resizes
+  // Workaround for tauri-apps/tao#1492; drop once a fix lands
   let inner = window.inner_size();
   PhysicalSize::new(outer.width.max(inner.width), outer.height.max(inner.height))
 }
