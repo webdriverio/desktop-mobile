@@ -286,13 +286,17 @@ describe('CrabNebula Backend', () => {
       return kill;
     }
 
-    it('should kill a backend whose run has ended', async () => {
-      const kill = await startWithPortHeldBy('    1 node /app/node_modules/.bin/test-runner-backend --port 3000\n');
+    it.each([
+      ['an npm', '/app/node_modules/.bin/test-runner-backend'],
+      ['a pnpm', '/app/node_modules/.bin/../.pnpm/x/node_modules/@crabnebula/test-runner-backend/cli.js'],
+    ])('should kill a backend started from %s install whose run has ended', async (_, script) => {
+      const kill = await startWithPortHeldBy(`    1 node ${script} --port 3000\n`);
       expect(kill).toHaveBeenCalledWith(4242, 'SIGKILL');
     });
 
     it.each([
       ['another program', '    1 node /app/node_modules/.bin/vite --port 3000\n'],
+      ['a program in a folder named after it', '    1 node /work/test-runner-backend-demo/server.js --port 3000\n'],
       ["another run's backend", ' 9000 node /app/node_modules/.bin/test-runner-backend --port 3000\n'],
     ])('should leave %s running', async (_, psOutput) => {
       const kill = await startWithPortHeldBy(psOutput);
