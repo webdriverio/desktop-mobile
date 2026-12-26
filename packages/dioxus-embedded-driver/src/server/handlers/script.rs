@@ -1,19 +1,20 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
-use crate::webdriver::element::{ELEMENT_KEY, ELEMENT_VAR_PREFIX};
-use crate::webdriver::session::Session;
+use crate::webdriver::element::{ElementStore, ELEMENT_KEY, ELEMENT_VAR_PREFIX, SHADOW_KEY};
 
 const SCRIPT_RESULT_REFS_JS: &str = include_str!("script-result-refs.js");
+const SCRIPT_ARGS_JS: &str = include_str!("script-args.js");
 
 #[derive(Debug, Deserialize)]
 pub struct ExecuteScriptRequest {
@@ -60,134 +61,114 @@ async fn run_script_with_refs(
   timeout_ms: u64,
   ref_prefix: &str,
 ) -> WebDriverResult {
-  let result = run_script(script, args, timeout_ms).await?;
+  let result =
+    run_script(script, args, timeout_ms).await.map_err(|error| match error.message.as_str() {
+      "__wdio_stale__" => WebDriverErrorResponse::stale_element_reference(),
+      "__wdio_detached__" => WebDriverErrorResponse::detached_shadow_root(),
+      _ => error,
+    })?;
   let mut sessions = state.sessions.write().await;
   sessions.get_mut(session_id)?.elements.register_script_refs(&result, ref_prefix);
   Ok(WebDriverResponse::success(result))
 }
 
-/// Resolve a request's WebDriver args into (call-site expressions, pass-through values).
-///
-/// Each element reference (`{"element-6066-…": id}`) becomes a `window[var]`
-/// expression inserted directly into the JS call site, so the receiving
-/// script gets an actual DOM node. Non-element args become `__argN` slots
-/// and are pushed into `pass_through` for delivery via the embedded queue.
-/// Stale element refs resolve to `null`.
-fn resolve_call_args(session: &Session, args: &[Value]) -> (Vec<String>, Vec<Value>) {
-  let mut call_args: Vec<String> = Vec::new();
-  let mut pass_through: Vec<Value> = Vec::new();
-  let mut pass_idx: usize = 0;
-
-  for arg in args {
-    if let Some(elem_id) = arg.get(ELEMENT_KEY).and_then(|v| v.as_str()) {
-      let js_expr = if let Some(var_name) = session.elements.get(elem_id) {
-        format!("window[{}]", serde_json::to_string(var_name).unwrap_or_else(|_| "null".into()))
-      } else {
-        "null".into()
-      };
-      call_args.push(js_expr);
-    } else {
-      call_args.push(format!("__arg{pass_idx}"));
-      pass_through.push(arg.clone());
-      pass_idx += 1;
+/// The variable name of every element and shadow root the args refer to, at any depth, by reference ID.
+/// An ID the session doesn't know is left out, so the page reports it as stale.
+fn referenced_vars(
+  args: &[Value],
+  elements: &ElementStore,
+) -> Result<HashMap<String, String>, WebDriverErrorResponse> {
+  let mut vars = HashMap::new();
+  let mut pending: Vec<&Value> = args.iter().collect();
+  while let Some(arg) = pending.pop() {
+    match arg {
+      Value::Array(items) => pending.extend(items),
+      Value::Object(entries) => {
+        match entries.get(ELEMENT_KEY).or_else(|| entries.get(SHADOW_KEY)) {
+          Some(id) => {
+            let id = id.as_str().ok_or_else(|| {
+              WebDriverErrorResponse::invalid_argument("An element reference's ID must be a string")
+            })?;
+            if let Some(var) = elements.get(id) {
+              vars.insert(id.to_string(), var.to_string());
+            }
+          }
+          None => pending.extend(entries.values()),
+        }
+      }
+      _ => {}
     }
   }
+  Ok(vars)
+}
 
-  (call_args, pass_through)
+/// Defines `__wdio_refs` for the result and `__wdio_args`, the args with each reference replaced by its node.
+/// The page's loop passes the args in as `__arg0`, `__arg1`, and so on.
+fn script_prelude(
+  args: &[Value],
+  elements: &ElementStore,
+  ref_prefix: &str,
+) -> Result<String, WebDriverErrorResponse> {
+  let vars = json!(referenced_vars(args, elements)?);
+  let names = (0..args.len()).map(|i| format!("__arg{i}")).collect::<Vec<_>>().join(", ");
+  Ok(format!(
+    "{}\n{SCRIPT_ARGS_JS}\nvar __wdio_args = __wdioScriptArgs([{names}], {vars});",
+    script_result_refs_js(ref_prefix)
+  ))
 }
 
 /// POST `/session/{session_id}/execute/sync`
 ///
 /// Wraps the script body in a function and passes `args` as positional
 /// parameters, matching the W3C WebDriver script execution semantics.
-///
-/// WebDriver element references (`{"element-6066-11e4-a52e-4f735466cecf": id}`)
-/// are resolved to `window[varName]` inline so the script receives an actual
-/// DOM node rather than a plain JSON object. This is required for WDIO's
-/// `isDisplayed()` atom and other element-aware scripts.
 pub async fn execute_sync(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
   Json(request): Json<ExecuteScriptRequest>,
 ) -> WebDriverResult {
   let ref_prefix = Uuid::new_v4().to_string();
-  let (timeout_ms, call_expr, pass_through) = {
+  let (timeout_ms, prelude) = {
     let sessions = state.sessions.read().await;
     let session = sessions.get(&session_id)?;
-    let (call_args, pass_through) = resolve_call_args(session, &request.args);
-
-    let param_names: Vec<String> = (0..pass_through.len()).map(|i| format!("__arg{i}")).collect();
-    let param_list = param_names.join(", ");
-    let call_list = call_args.join(", ");
-    let call = if call_list.is_empty() {
-      format!("(function() {{ {} }})()", request.script)
-    } else {
-      format!("(function({param_list}) {{ {} }})({call_list})", request.script)
-    };
-    let call_expr =
-      format!("{}\nreturn __wdio_refs.withRefs(await {call});", script_result_refs_js(&ref_prefix));
-
-    (session.timeouts.script_ms, call_expr, pass_through)
+    let prelude = script_prelude(&request.args, &session.elements, &ref_prefix)?;
+    (session.timeouts.script_ms, prelude)
   };
+  let wrapped = format!(
+    "{prelude}
+    return __wdio_refs.withRefs(await (function() {{ {} }}).apply(null, __wdio_args));",
+    request.script
+  );
 
-  run_script_with_refs(&state, &session_id, &call_expr, &pass_through, timeout_ms, &ref_prefix)
-    .await
+  run_script_with_refs(&state, &session_id, &wrapped, &request.args, timeout_ms, &ref_prefix).await
 }
 
 /// POST `/session/{session_id}/execute/async`
 ///
 /// Async scripts receive an extra `done` callback as the last argument.
 /// The script must call it (optionally with a result value) to resolve.
-///
-/// Element references are resolved the same way as in `execute_sync` so
-/// `browser.executeAsync(fn, element)` and WDIO atoms that take elements
-/// receive an actual DOM node rather than a plain JSON object.
 pub async fn execute_async(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
   Json(request): Json<ExecuteScriptRequest>,
 ) -> WebDriverResult {
   let ref_prefix = Uuid::new_v4().to_string();
-  let (timeout_ms, wrapped, pass_through) = {
+  let (timeout_ms, prelude) = {
     let sessions = state.sessions.read().await;
     let session = sessions.get(&session_id)?;
-    let (call_args, pass_through) = resolve_call_args(session, &request.args);
-
-    // Inner-function params name each non-element pass-through plus `__done`.
-    // Call site preserves original arg order — resolved element exprs and
-    // `__argN` slots — and appends `__done` so it lands as the last argument,
-    // matching the W3C async-script contract.
-    let param_names: Vec<String> = (0..pass_through.len()).map(|i| format!("__arg{i}")).collect();
-    let param_list = if param_names.is_empty() {
-      "__done".to_string()
-    } else {
-      format!("{}, __done", param_names.join(", "))
-    };
-    let call_list = if call_args.is_empty() {
-      "__done".to_string()
-    } else {
-      format!("{}, __done", call_args.join(", "))
-    };
-
-    let wrapped = format!(
-      r#"{refs_js}
-      return (function() {{
-        return new Promise(function(resolve, reject) {{
-          var __done = function(result) {{ resolve(__wdio_refs.withRefs(result)); }};
-          try {{ (function({param_list}) {{ {script} }})({call_list}); }}
-          catch (e) {{ reject(e); }}
-        }});
-      }})()"#,
-      refs_js = script_result_refs_js(&ref_prefix),
-      param_list = param_list,
-      call_list = call_list,
-      script = request.script,
-    );
-
-    (session.timeouts.script_ms, wrapped, pass_through)
+    let prelude = script_prelude(&request.args, &session.elements, &ref_prefix)?;
+    (session.timeouts.script_ms, prelude)
   };
+  let wrapped = format!(
+    "{prelude}
+    return new Promise(function(resolve, reject) {{
+      var __done = function(result) {{ resolve(__wdio_refs.withRefs(result)); }};
+      try {{ (function() {{ {} }}).apply(null, __wdio_args.concat([__done])); }}
+      catch (e) {{ reject(e); }}
+    }});",
+    request.script
+  );
 
-  run_script_with_refs(&state, &session_id, &wrapped, &pass_through, timeout_ms, &ref_prefix).await
+  run_script_with_refs(&state, &session_id, &wrapped, &request.args, timeout_ms, &ref_prefix).await
 }
 
 #[cfg(test)]
@@ -200,5 +181,29 @@ mod tests {
 
     assert!(js.starts_with(SCRIPT_RESULT_REFS_JS));
     assert!(js.ends_with("var __wdio_refs = __wdioScriptResultRefs('5f0c', '__wdio_elem_');"));
+  }
+
+  #[test]
+  fn collects_the_variables_args_refer_to_at_any_depth() {
+    let mut elements = ElementStore::new();
+    let el = elements.insert("__wdio_elem_0".into());
+    let root = elements.insert("__wdio_elem_1".into());
+    let args = [
+      json!({ ELEMENT_KEY: el }),
+      json!([{ "nested": [{ SHADOW_KEY: root }, { ELEMENT_KEY: "unknown" }] }]),
+      json!("plain"),
+    ];
+
+    let vars = referenced_vars(&args, &elements).unwrap();
+
+    let expected = [(el, "__wdio_elem_0".to_string()), (root, "__wdio_elem_1".to_string())];
+    assert_eq!(vars, HashMap::from(expected));
+  }
+
+  #[test]
+  fn rejects_a_reference_whose_id_is_not_a_string() {
+    let error = referenced_vars(&[json!([{ ELEMENT_KEY: 7 }])], &ElementStore::new()).unwrap_err();
+
+    assert_eq!(error.error, "invalid argument");
   }
 }
