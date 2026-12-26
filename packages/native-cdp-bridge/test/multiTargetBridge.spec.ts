@@ -284,18 +284,16 @@ describe('MultiTargetCdpBridge multi-target routing', () => {
     expect(h.closed).toBe(2);
   });
 
-  it('should connect the auto-advanced target when the active window closes', async () => {
+  it('should send to an open window once the caller switches to it after the active one closed', async () => {
     h.targets = [target('A', 'views://mainview/index.html')];
     const bridge = makeBridge();
     await bridge.connect();
 
-    h.targets = [target('A', 'views://mainview/index.html'), target('B', 'views://secondview/index.html')];
-    await bridge.refresh();
-
     h.targets = [target('B', 'views://secondview/index.html')];
     await bridge.refresh();
 
-    expect(bridge.activeLabel).toBe('window-1');
+    expect(() => bridge.send('Runtime.enable')).toThrow(/active window has closed/);
+    await bridge.switchTarget('window-1');
     await expect(bridge.send('Runtime.enable')).resolves.toBeDefined();
   });
 
@@ -343,7 +341,7 @@ describe('MultiTargetCdpBridge multi-target routing', () => {
     await expect(bridge.connect()).rejects.toThrow();
   });
 
-  it('should auto-advance the active target when the active window is pruned on refresh', async () => {
+  it('should have no active target after a refresh finds the active window closed', async () => {
     h.targets = [target('A', 'views://mainview/index.html'), target('B', 'views://secondview/index.html')];
     const bridge = makeBridge();
     await bridge.connect();
@@ -352,7 +350,7 @@ describe('MultiTargetCdpBridge multi-target routing', () => {
     h.targets = [target('B', 'views://secondview/index.html')];
     await bridge.refresh();
 
-    expect(bridge.activeLabel).toBe('window-1');
+    expect(bridge.activeLabel).toBeUndefined();
   });
 
   it('should clear the active target when all targets disappear on refresh', async () => {
@@ -550,19 +548,14 @@ describe('MultiTargetCdpBridge CDP listener registry (reconnect survival + off)'
 
     const wsB = 'ws://localhost:9222/devtools/page/B';
 
-    // Force the auto-advanced target's connection to fail, leaving activeLabel set
-    // (window-1) but no entry in #connections.
-    h.failEnable = true;
     h.targets = [target('B', 'views://secondview/index.html')];
     await bridge.refresh();
-    expect(bridge.activeLabel).toBe('window-1');
 
     // on() must throw (no live connection) WITHOUT silently storing the listener.
     const fn = vi.fn();
     expect(() => bridge.on('Runtime.consoleAPICalled', fn)).toThrow();
 
-    // Recover the connection; the listener must NOT replay — it was never stored.
-    h.failEnable = false;
+    // The listener must NOT replay — it was never stored.
     await bridge.switchTarget('window-1');
     expect(h.cdpMethodListeners.get(wsB)?.get('Runtime.consoleAPICalled')?.has(fn)).toBeFalsy();
   });

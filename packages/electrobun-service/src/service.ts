@@ -398,12 +398,13 @@ function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: 
     execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
       execute<R, A>(bridge, resolveStashedNodes, script, ...args),
     switchWindow: async (label: string) => {
+      await bridge.refresh();
       await bridge.switchTarget(label);
       // Move the WebDriver session window too — $/click must follow the switch, not
       // just execute/mock (which use the bridge's active target).
       await syncWebDriverWindow(browser, bridge);
     },
-    listWindows: async () => bridge.listWindows(),
+    listWindows: async () => (await bridge.refresh()).map((target) => target.label),
     mock: (target: string) => mock(target, bridge, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],

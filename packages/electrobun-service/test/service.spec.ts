@@ -15,11 +15,11 @@ vi.mock('@wdio/native-utils', async (importOriginal) => {
 const connectMock = vi.fn().mockResolvedValue(undefined);
 const sendMock = vi.fn();
 const switchTargetMock = vi.fn().mockResolvedValue(undefined);
-const listWindowsMock = vi.fn().mockReturnValue(['main', 'second']);
 const targetsMock = vi.fn().mockReturnValue([
   { id: 't-main', label: 'main', url: 'views://mainview/index.html', webSocketDebuggerUrl: 'ws://x/main' },
   { id: 't-2', label: 'window-1', url: 'views://secondview/index.html', webSocketDebuggerUrl: 'ws://x/2' },
 ]);
+const refreshMock = vi.fn(async () => targetsMock());
 const closeMock = vi.fn().mockResolvedValue(undefined);
 const cdpBridgeCtor = vi.fn();
 
@@ -31,8 +31,8 @@ vi.mock('@wdio/native-cdp-bridge', () => ({
     connect = connectMock;
     send = sendMock;
     switchTarget = switchTargetMock;
-    listWindows = listWindowsMock;
     listTargets = targetsMock;
+    refresh = refreshMock;
     activeLabel = 'main';
     close = closeMock;
   },
@@ -85,7 +85,6 @@ describe('ElectrobunWorkerService', () => {
     vi.clearAllMocks();
     connectMock.mockResolvedValue(undefined);
     sendMock.mockResolvedValue({ result: { value: undefined } });
-    listWindowsMock.mockReturnValue(['main', 'second']);
     targetsMock.mockReturnValue([
       { id: 't-main', label: 'main', url: 'views://mainview/index.html', webSocketDebuggerUrl: 'ws://x/main' },
       { id: 't-2', label: 'window-1', url: 'views://secondview/index.html', webSocketDebuggerUrl: 'ws://x/2' },
@@ -369,14 +368,29 @@ describe('ElectrobunWorkerService', () => {
       expect(browser.switchToWindow).toHaveBeenCalled();
     });
 
-    it('should delegate listWindows to bridge.listWindows', async () => {
+    it('should look for new windows before it switches', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({}, {});
       await service.before(nativeCap(), [], browser);
 
+      await (browser as unknown as Installed).electrobun.switchWindow('window-1');
+
+      expect(refreshMock).toHaveBeenCalledBefore(switchTargetMock);
+    });
+
+    it('should list a window that opened after the session started', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(nativeCap(), [], browser);
+
+      targetsMock.mockReturnValue([
+        ...targetsMock(),
+        { id: 't-3', label: 'window-2', url: 'views://third/index.html', webSocketDebuggerUrl: 'ws://x/3' },
+      ]);
+
       const windows = await (browser as unknown as Installed).electrobun.listWindows();
 
-      expect(windows).toEqual(['main', 'second']);
+      expect(windows).toEqual(['main', 'window-1', 'window-2']);
     });
   });
 
