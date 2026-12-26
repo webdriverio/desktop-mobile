@@ -123,6 +123,18 @@ describe('Dioxus execute — element references (embedded)', () => {
       expect(id).toBe('counter');
     });
 
+    it('should pass nested elements to an async script before its callback', async () => {
+      const { elementId } = await browser.$('#counter').getElement();
+
+      const result = await browser.executeAsyncScript(
+        'var arg = arguments[0], label = arguments[1], done = arguments[2];' +
+          'setTimeout(function () { done({ id: arg.el.id, label: label }); }, 50);',
+        [{ el: { [ELEMENT_KEY]: elementId } }, 'last'],
+      );
+
+      expect(result).toEqual({ id: 'counter', label: 'last' });
+    });
+
     it('should fail as stale for an element that has left the page', async () => {
       const ref = await browser.execute(() => document.body.appendChild(document.createElement('hr')));
       await browser.execute(() => document.querySelector('hr')?.remove());
