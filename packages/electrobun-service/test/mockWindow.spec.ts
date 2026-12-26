@@ -110,6 +110,25 @@ describe('w3cMockWindow', () => {
   });
 });
 
+describe('w3cMockWindow during a call in another window', () => {
+  it('should get the window the test switched to, not the one the call moved to', async () => {
+    const { browser, activeWindow, ran, current } = makeW3C();
+    const first = await activeWindow();
+    await browser.switchToWindow('window-1');
+
+    const call = first.bridge.send(EVALUATE, script);
+    for (let tick = 0; tick < 20 && current() !== 'main'; tick++) {
+      await Promise.resolve();
+    }
+    expect(current()).toBe('main');
+    const second = await activeWindow();
+    await call;
+    await second.bridge.send(EVALUATE, script);
+
+    expect(ran).toEqual(['main', 'window-1']);
+  });
+});
+
 describe('a mock whose window has closed', () => {
   it.each([
     ['CDP', makeCdp],

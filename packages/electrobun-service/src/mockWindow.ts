@@ -28,9 +28,14 @@ export function cdpMockWindow(bridge: CdpBridge): ActiveMockWindow {
 export function w3cMockWindow(browser: WebdriverIO.Browser, bridge: EvaluateBridge): ActiveMockWindow {
   // WebDriver runs scripts only in the session's window, so calls that move it take turns
   let queue: Promise<unknown> = Promise.resolve();
+  const takeTurn = <T>(run: () => Promise<T>): Promise<T> => {
+    const turn = queue.then(run);
+    queue = turn.catch(() => {});
+    return turn;
+  };
 
   return async () => {
-    const handle = await browser.getWindowHandle();
+    const handle = await takeTurn(() => browser.getWindowHandle());
     const sendInWindow: EvaluateBridge['send'] = async (method, params) => {
       const current = await browser.getWindowHandle().catch(() => undefined);
       if (current === handle) {
@@ -46,13 +51,7 @@ export function w3cMockWindow(browser: WebdriverIO.Browser, bridge: EvaluateBrid
       }
     };
     return {
-      bridge: {
-        send: (method, params) => {
-          const sent = queue.then(() => sendInWindow(method, params));
-          queue = sent.catch(() => {});
-          return sent;
-        },
-      },
+      bridge: { send: (method, params) => takeTurn(() => sendInWindow(method, params)) },
       isOpen: async () => (await browser.getWindowHandles()).includes(handle),
     };
   };
