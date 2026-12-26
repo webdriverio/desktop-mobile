@@ -298,6 +298,28 @@ describe('onWorkerStart — embedded health check guard', () => {
       expect(startEmbeddedDriver).toHaveBeenCalledWith(APP_BINARY, [], 4446, {}, 'browserB');
     });
 
+    it("should hold a worker that starts during another worker's check until the app has restarted", async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockImplementation(async (port) => port === 4445);
+      let finishRestart = (_info: typeof stubDriverInfo) => {};
+      vi.mocked(startEmbeddedDriver).mockReturnValue(
+        new Promise((resolve) => {
+          finishRestart = resolve;
+        }),
+      );
+      const launcher = createMultiremoteLauncher();
+      const first = launcher.onWorkerStart('0-0', multiremoteCaps());
+      const secondStarted = vi.fn();
+      const second = launcher.onWorkerStart('0-1', multiremoteCaps()).then(secondStarted);
+
+      await vi.waitFor(() => expect(startEmbeddedDriver).toHaveBeenCalled());
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(secondStarted).not.toHaveBeenCalled();
+
+      finishRestart(stubDriverInfo);
+      await Promise.all([first, second]);
+      expect(startEmbeddedDriver).toHaveBeenCalledTimes(1);
+    });
+
     it('should leave the apps alone while another worker is using them', async () => {
       vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
       const launcher = createMultiremoteLauncher();

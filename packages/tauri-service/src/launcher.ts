@@ -146,6 +146,7 @@ export default class TauriLaunchService {
   // A worker that fails to start ends the run while WebdriverIO's other workers may still be starting theirs
   #workerStarts = new Set<Promise<void>>();
   #activeWorkers = new Set<string>();
+  #embeddedHealthCheck: Promise<void> | undefined;
   private embeddedProcesses: Map<string, EmbeddedDriverInfo> = new Map();
   private embeddedConfigs: Map<string, EmbeddedLaunchConfig> = new Map();
   private isEmbeddedMode: boolean = false;
@@ -843,9 +844,13 @@ export default class TauriLaunchService {
     // For embedded mode (non-per-worker), check if the app is still alive and restart if needed.
     // On Windows the embedded Tauri process can crash after a WebDriver session is deleted,
     // causing ECONNREFUSED for all subsequent spec files.
-    // Parallel multiremote workers share the apps, and a busy app can miss the check's deadline.
-    if (this.isEmbeddedMode && !this.perWorkerMode && !sharesApps) {
-      await this.ensureEmbeddedServersHealthy();
+    // Parallel multiremote workers share the apps, and a busy app can miss the check's deadline, so a
+    // worker that starts while others run waits for the check they made instead of making its own.
+    if (this.isEmbeddedMode && !this.perWorkerMode) {
+      if (!sharesApps) {
+        this.#embeddedHealthCheck = this.ensureEmbeddedServersHealthy();
+      }
+      await this.#embeddedHealthCheck;
     }
 
     if (!this.isEmbeddedMode) {
