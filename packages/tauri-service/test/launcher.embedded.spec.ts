@@ -271,6 +271,70 @@ describe('onWorkerStart — embedded health check guard', () => {
 
     expect(checkEmbeddedServerAlive).not.toHaveBeenCalled();
   });
+
+  describe('multiremote', () => {
+    beforeEach(() => mockPlatform('linux'));
+    afterEach(restorePlatform);
+
+    const multiremoteCaps = () => ({
+      browserA: { capabilities: { 'tauri:options': { application: APP_BINARY } } },
+      browserB: { capabilities: { 'tauri:options': { application: APP_BINARY } } },
+    });
+
+    function createMultiremoteLauncher(): TauriLaunchService {
+      const launcher = createEmbeddedLauncher();
+      (launcher as any).embeddedConfigs.set('browserA', { ...stubConfig, port: 4445 });
+      (launcher as any).embeddedConfigs.set('browserB', { ...stubConfig, port: 4446 });
+      return launcher;
+    }
+
+    it("should restart only the instance whose app died before the worker's session starts", async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockImplementation(async (port) => port === 4445);
+      vi.mocked(startEmbeddedDriver).mockResolvedValue(stubDriverInfo);
+
+      await createMultiremoteLauncher().onWorkerStart('0-0', multiremoteCaps());
+
+      expect(startEmbeddedDriver).toHaveBeenCalledTimes(1);
+      expect(startEmbeddedDriver).toHaveBeenCalledWith(APP_BINARY, [], 4446, {}, 'browserB');
+    });
+
+    it("should hold a worker that starts during another worker's check until the app has restarted", async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockImplementation(async (port) => port === 4445);
+      let finishRestart = (_info: typeof stubDriverInfo) => {};
+      vi.mocked(startEmbeddedDriver).mockReturnValue(
+        new Promise((resolve) => {
+          finishRestart = resolve;
+        }),
+      );
+      const launcher = createMultiremoteLauncher();
+      const first = launcher.onWorkerStart('0-0', multiremoteCaps());
+      const secondStarted = vi.fn();
+      const second = launcher.onWorkerStart('0-1', multiremoteCaps()).then(secondStarted);
+
+      await vi.waitFor(() => expect(startEmbeddedDriver).toHaveBeenCalled());
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(secondStarted).not.toHaveBeenCalled();
+
+      finishRestart(stubDriverInfo);
+      await Promise.all([first, second]);
+      expect(startEmbeddedDriver).toHaveBeenCalledTimes(1);
+    });
+
+    it('should leave the apps alone while another worker is using them', async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
+      const launcher = createMultiremoteLauncher();
+      await launcher.onWorkerStart('0-0', multiremoteCaps());
+      vi.mocked(checkEmbeddedServerAlive).mockClear();
+
+      await launcher.onWorkerStart('0-1', multiremoteCaps());
+      expect(checkEmbeddedServerAlive).not.toHaveBeenCalled();
+
+      await launcher.onWorkerEnd('0-0');
+      await launcher.onWorkerEnd('0-1');
+      await launcher.onWorkerStart('0-2', multiremoteCaps());
+      expect(checkEmbeddedServerAlive).toHaveBeenCalled();
+    });
+  });
 });
 
 describe('embedded launcher lifecycle', () => {

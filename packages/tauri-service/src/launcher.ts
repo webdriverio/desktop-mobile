@@ -145,6 +145,8 @@ export default class TauriLaunchService {
   #stopDevServer?: () => Promise<void>;
   // A worker that fails to start ends the run while WebdriverIO's other workers may still be starting theirs
   #workerStarts = new Set<Promise<void>>();
+  #activeWorkers = new Set<string>();
+  #embeddedHealthCheck: Promise<void> | undefined;
   private embeddedProcesses: Map<string, EmbeddedDriverInfo> = new Map();
   private embeddedConfigs: Map<string, EmbeddedLaunchConfig> = new Map();
   private isEmbeddedMode: boolean = false;
@@ -716,7 +718,9 @@ export default class TauriLaunchService {
     cid: string,
     caps: TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities?: TauriCapabilities }> | undefined,
   ): Promise<void> {
-    const start = this.startWorker(cid, caps);
+    const sharesApps = this.#activeWorkers.size > 0;
+    this.#activeWorkers.add(cid);
+    const start = this.startWorker(cid, caps, sharesApps);
     this.#workerStarts.add(start);
     try {
       await start;
@@ -730,6 +734,7 @@ export default class TauriLaunchService {
   private async startWorker(
     cid: string,
     caps: TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities?: TauriCapabilities }> | undefined,
+    sharesApps: boolean,
   ): Promise<void> {
     log.debug(`Starting Tauri worker session: ${cid}`);
 
@@ -743,44 +748,12 @@ export default class TauriLaunchService {
       return;
     }
 
-    const capsList: TauriCapabilities[] = [];
-    let firstCap: TauriCapabilities | undefined;
-    let instanceId: string | undefined;
-
-    if (Array.isArray(caps)) {
-      for (const cap of caps) {
-        if (cap && typeof cap === 'object') {
-          capsList.push(cap);
-        }
-      }
-
-      firstCap = caps[0];
-    } else {
-      const maybeMultiRemote = caps as Record<string, { capabilities?: TauriCapabilities }>;
-      const entries = Object.entries(maybeMultiRemote);
-      const isMultiRemote = entries.every(([, value]) => value && typeof value === 'object' && 'capabilities' in value);
-
-      if (isMultiRemote) {
-        for (const [, value] of entries) {
-          const cap = value?.capabilities;
-          if (cap && typeof cap === 'object') {
-            capsList.push(cap);
-          }
-        }
-
-        const [firstKey, firstValue] = entries[0] ?? [];
-        if (firstValue?.capabilities) {
-          firstCap = firstValue.capabilities;
-          // Use the multiremote key as the instance ID
-          instanceId = String(firstKey);
-          log.debug(`Multiremote instance detected: ${String(firstKey)} (ID: ${instanceId})`);
-        }
-      } else if (caps && typeof caps === 'object') {
-        const singleCap = caps as TauriCapabilities;
-        capsList.push(singleCap);
-        firstCap = singleCap;
-      }
-    }
+    const instances = normaliseInstanceCaps(
+      caps as TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities: TauriCapabilities }>,
+    ).filter(({ caps: cap }) => cap && typeof cap === 'object');
+    const capsList = instances.map(({ caps: cap }) => cap);
+    const firstCap = capsList[0];
+    const isMultiremote = instances.some(({ name }) => name !== undefined);
 
     if (capsList.length === 0) {
       log.warn('onWorkerStart: No capability objects found to modify');
@@ -795,11 +768,6 @@ export default class TauriLaunchService {
 
     if (process.platform === 'linux') {
       log.debug(`Worker ${cid} display: ${describeDisplay() ?? 'not set'}`);
-    }
-
-    if (!firstCap) {
-      log.warn('onWorkerStart: Unable to determine primary capabilities, skipping further setup');
-      return;
     }
 
     // App binary path is already resolved in onPrepare
@@ -818,15 +786,9 @@ export default class TauriLaunchService {
       log.warn(`Tauri binary not found on this machine, leaving it to the driver: ${appBinaryPath}`);
     }
 
-    // For multiremote instances, ensure data directory isolation is set up
-    // The single tauri-driver process will handle multiple sessions
-    if (instanceId) {
-      log.debug(`Multiremote instance ${instanceId} - data directory isolation already configured`);
-    }
-
     // Per-worker mode: spawn dedicated driver for this worker
     // Skip for embedded provider - driver is already spawned in onPrepare
-    if (this.perWorkerMode && !instanceId && !this.isEmbeddedMode) {
+    if (this.perWorkerMode && !isMultiremote && !this.isEmbeddedMode) {
       log.debug(`Per-worker mode: spawning tauri-driver for worker ${cid}`);
 
       // Allocate ports for this worker
@@ -882,8 +844,13 @@ export default class TauriLaunchService {
     // For embedded mode (non-per-worker), check if the app is still alive and restart if needed.
     // On Windows the embedded Tauri process can crash after a WebDriver session is deleted,
     // causing ECONNREFUSED for all subsequent spec files.
+    // Parallel multiremote workers share the apps, and a busy app can miss the check's deadline, so a
+    // worker that starts while others run waits for the check they made instead of making its own.
     if (this.isEmbeddedMode && !this.perWorkerMode) {
-      await this.ensureEmbeddedServersHealthy();
+      if (!sharesApps) {
+        this.#embeddedHealthCheck = this.ensureEmbeddedServersHealthy();
+      }
+      await this.#embeddedHealthCheck;
     }
 
     if (!this.isEmbeddedMode) {
@@ -1012,6 +979,7 @@ export default class TauriLaunchService {
    */
   async onWorkerEnd(cid: string): Promise<void> {
     log.debug(`Ending Tauri worker session: ${cid}`);
+    this.#activeWorkers.delete(cid);
 
     if (this.browserMode) {
       return;
