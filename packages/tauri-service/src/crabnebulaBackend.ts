@@ -21,6 +21,10 @@ export interface StartBackendOptions {
   instanceId?: string;
 }
 
+// The npm shim, or the script a pnpm shim runs, with the arguments startTestRunnerBackend gives it
+const ORPHANED_BACKEND =
+  /^1\s.*\/(?:\.bin\/test-runner-backend|@crabnebula\/test-runner-backend\/(?:cli\.js|bin\/test-runner-backend)) --port \d+$/;
+
 /** Kill a backend that an earlier, forcibly ended run left listening on the port, and nothing else. */
 function killOrphanedBackend(port: number): void {
   try {
@@ -33,7 +37,7 @@ function killOrphanedBackend(port: number): void {
       const parentAndCommand = execFileSync('ps', ['-ww', '-o', 'ppid=,command=', '-p', String(pid)])
         .toString()
         .trim();
-      if (/^1\s.*test-runner-backend/.test(parentAndCommand)) {
+      if (ORPHANED_BACKEND.test(parentAndCommand)) {
         process.kill(pid, 'SIGKILL');
         log.info(`Killed orphaned test-runner-backend on port ${port}: ${pid}`);
       } else {
