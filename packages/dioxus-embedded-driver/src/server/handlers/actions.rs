@@ -458,20 +458,12 @@ pub async fn perform(
   Path(session_id): Path<String>,
   Json(request): Json<ActionsRequest>,
 ) -> WebDriverResult {
-  let held_before = {
-    let mut sessions = state.sessions.write().await;
-    let action_state = &mut sessions.get_mut(&session_id)?.action_state;
-    action_state.forget_failed_perform();
-    action_state.presses()
-  };
-  let result = perform_actions(&state, &session_id, &request).await;
-  if result.is_err() {
-    let mut sessions = state.sessions.write().await;
-    if let Ok(session) = sessions.get_mut(&session_id) {
-      session.action_state.mark_left_by_failure(&held_before);
-    }
-  }
-  result
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
+  state.sessions.write().await.get_mut(&session_id)?.action_state.forget_failed_perform();
+  let response = perform_actions(&state, &session_id, &request).await?;
+  state.sessions.write().await.get_mut(&session_id)?.action_state.keep_new_presses();
+  Ok(response)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -747,6 +739,8 @@ pub async fn release(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
   let (timeout_ms, scripts) = {
     let mut sessions = state.sessions.write().await;
     let session = sessions.get_mut(&session_id)?;
@@ -805,6 +799,24 @@ mod tests {
 
   fn parse(json: &str) -> ActionsRequest {
     serde_json::from_str(json).expect("valid actions request")
+  }
+
+  #[tokio::test]
+  async fn a_sessions_actions_commands_run_one_at_a_time() {
+    let state = Arc::new(AppState::new());
+    let session_id = state.sessions.write().await.create("main".into()).id.clone();
+    let pause = || {
+      let request = parse(
+        r#"{"actions":[{"type":"key","id":"keyboard","actions":[{"type":"pause","duration":100}]}]}"#,
+      );
+      perform(State(state.clone()), Path(session_id.clone()), Json(request))
+    };
+    let started = std::time::Instant::now();
+
+    let (first, second) = tokio::join!(pause(), pause());
+
+    assert!(first.is_ok() && second.is_ok());
+    assert!(started.elapsed() >= std::time::Duration::from_millis(200));
   }
 
   #[test]

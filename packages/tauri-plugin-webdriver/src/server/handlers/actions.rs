@@ -164,20 +164,17 @@ pub async fn perform<R: Runtime + 'static>(
   Path(session_id): Path<String>,
   Json(request): Json<ActionsRequest>,
 ) -> WebDriverResult {
-  let held_before = {
-    let mut sessions = state.sessions.write().await;
-    let action_state = &mut sessions.get_mut(&session_id)?.action_state;
-    action_state.forget_failed_perform();
-    action_state.presses()
-  };
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
+  state.sessions.write().await.get_mut(&session_id)?.action_state.forget_failed_perform();
   let result = perform_actions(&state, session_id.clone(), &request).await;
-  if result.is_err() {
-    let mut sessions = state.sessions.write().await;
-    if let Ok(session) = sessions.get_mut(&session_id) {
+  if let Ok(session) = state.sessions.write().await.get_mut(&session_id) {
+    if result.is_ok() {
+      session.action_state.keep_new_presses();
+    } else {
       // WDIO skips releaseActions after a failed perform, and a button left held
       // makes later presses of it no-ops.
       session.action_state.forget_pointer_input();
-      session.action_state.mark_left_by_failure(&held_before);
     }
   }
   result
@@ -389,6 +386,8 @@ pub async fn release<R: Runtime + 'static>(
   State(state): State<Arc<AppState<R>>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
   // Get session state and clear tracked actions
   let (current_window, timeouts, frame_context, mut taken) = {
     let mut sessions = state.sessions.write().await;

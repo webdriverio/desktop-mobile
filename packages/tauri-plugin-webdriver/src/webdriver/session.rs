@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Serialize;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::element::ElementStore;
@@ -30,8 +32,8 @@ impl Press {
 pub struct ActionState {
   /// Held keys (`WebDriver` key codes) and pointer buttons, in the order they were pressed
   presses: Vec<Press>,
-  /// What a failed perform pressed and never released
-  left_by_failure: Vec<Press>,
+  /// Which of `presses` the current perform made, or the last one if it failed
+  new_presses: Vec<Press>,
   /// Currently pressed pointer buttons by source ID
   pub pressed_buttons: HashMap<String, HashSet<u32>>,
   /// Pointer sources whose `pointerdown` was canceled; their compatibility mouse
@@ -46,12 +48,22 @@ pub struct ActionState {
 impl ActionState {
   /// A key pressed again while held moves to the end, as W3C releases its latest press first.
   pub fn press_key(&mut self, key: &str) {
+    let press = Press::Key(key.to_string());
+    let is_new = !self.presses.contains(&press) || self.new_presses.contains(&press);
     self.release_key(key);
-    self.presses.push(Press::Key(key.to_string()));
+    self.presses.push(press.clone());
+    if is_new {
+      self.new_presses.push(press);
+    }
   }
 
   pub fn release_key(&mut self, key: &str) {
-    self.presses.retain(|press| !matches!(press, Press::Key(held) if held == key));
+    self.forget_presses(|press| matches!(press, Press::Key(held) if held == key));
+  }
+
+  fn forget_presses(&mut self, forget: impl Fn(&Press) -> bool) {
+    self.presses.retain(|press| !forget(press));
+    self.new_presses.retain(|press| !forget(press));
   }
 
   /// The held keys, in the order they were pressed.
@@ -62,27 +74,21 @@ impl ActionState {
   /// Takes the held keys and buttons, latest press first, which is W3C's release order. Keys are
   /// forgotten here; buttons stay in `pressed_buttons` until the caller releases them.
   pub fn take_presses_to_release(&mut self) -> Vec<Press> {
-    self.left_by_failure.clear();
+    self.new_presses.clear();
     let mut presses = std::mem::take(&mut self.presses);
     presses.reverse();
     presses
   }
 
-  pub fn presses(&self) -> Vec<Press> {
-    self.presses.clone()
-  }
-
-  /// Notes what a failed perform pressed and never released, given what was held before it. Release
-  /// Actions can still release it, and otherwise the next perform forgets it.
-  pub fn mark_left_by_failure(&mut self, held_before: &[Press]) {
-    self.left_by_failure =
-      self.presses.iter().filter(|press| !held_before.contains(press)).cloned().collect();
+  /// Keeps what a perform that succeeded pressed. Without this call, the next perform forgets it.
+  pub fn keep_new_presses(&mut self) {
+    self.new_presses.clear();
   }
 
   /// WDIO skips Release Actions after a failed perform, so without this the next one would start
   /// with the failed one's keys held.
   pub fn forget_failed_perform(&mut self) {
-    for press in std::mem::take(&mut self.left_by_failure) {
+    for press in std::mem::take(&mut self.new_presses) {
       match press {
         Press::Key(key) => self.release_key(&key),
         Press::Button { source_id, button } => {
@@ -96,8 +102,8 @@ impl ActionState {
   }
 
   fn forget_button_press(&mut self, source_id: &str, button: u32) {
-    self.presses.retain(|press| {
-      !matches!(press, Press::Button { source_id: held, button: held_button }
+    self.forget_presses(|press| {
+      matches!(press, Press::Button { source_id: held, button: held_button }
         if held == source_id && *held_button == button)
     });
   }
@@ -114,7 +120,9 @@ impl ActionState {
     }
     let chorded = !held.is_empty();
     held.insert(button);
-    self.presses.push(Press::Button { source_id: source_id.to_string(), button });
+    let press = Press::Button { source_id: source_id.to_string(), button };
+    self.presses.push(press.clone());
+    self.new_presses.push(press);
     if button == 0 {
       self.click_anchors.insert(source_id.to_string(), self.pointer_position);
     }
@@ -163,7 +171,7 @@ impl ActionState {
   }
 
   pub fn forget_pointer_input(&mut self) {
-    self.presses.retain(|press| press.key().is_some());
+    self.forget_presses(|press| press.key().is_none());
     self.pressed_buttons.clear();
     self.canceled_pointer_downs.clear();
     self.click_anchors.clear();
@@ -218,6 +226,8 @@ pub struct Session {
   pub browsing_context_generation: u64,
   /// Action state tracking for pressed keys/buttons
   pub action_state: ActionState,
+  /// Held while an actions command runs, as W3C runs a session's actions commands one at a time
+  pub actions_queue: Arc<Mutex<()>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -235,6 +245,7 @@ impl Session {
       frame_context: Vec::new(),
       browsing_context_generation: 0,
       action_state: ActionState::default(),
+      actions_queue: Arc::default(),
     }
   }
 
