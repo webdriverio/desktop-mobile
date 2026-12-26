@@ -335,16 +335,16 @@ Make such calls from a user action that your test triggers after creating the mo
 
 ## Limitations
 
-| Feature                                      | Browser Mode                             |
-| -------------------------------------------- | ---------------------------------------- |
-| `browser.tauri.execute()`                    | Throws: there's no app or plugin         |
-| `browser.tauri.triggerDeeplink()`            | Throws: there's no app to receive it     |
-| `browser.tauri.switchWindow()`               | Throws: there's only the page's window   |
-| `browser.tauri.listWindows()`                | Throws, as `switchWindow()` does         |
-| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process    |
-| Frontend log capture (`captureFrontendLogs`) | Not available: it reads the app's output |
-| Automatic window focus management            | Off: switch windows yourself             |
-| `mock.withImplementation()`                  | Runs in the page; see below              |
+| Feature                                      | Browser Mode                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `browser.tauri.execute()`                    | Throws: there's no app or plugin                                                     |
+| `browser.tauri.triggerDeeplink()`            | Throws: there's no app to receive it                                                 |
+| `browser.tauri.switchWindow()`               | Throws: there's only the page's window                                               |
+| `browser.tauri.listWindows()`                | Throws, as `switchWindow()` does                                                     |
+| Backend log capture (`captureBackendLogs`)   | Not available: there's no app process                                                |
+| Frontend log capture (`captureFrontendLogs`) | Not available: these logs are read from the app's output, and there's no app process |
+| Automatic window focus management            | Off: switch windows yourself                                                         |
+| `mock.withImplementation()`                  | Runs in the page; see below                                                          |
 
 ### `withImplementation` in browser mode
 
