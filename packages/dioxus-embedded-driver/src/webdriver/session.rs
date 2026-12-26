@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Serialize;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::server::response::WebDriverErrorResponse;
@@ -50,6 +52,8 @@ pub struct ActionState {
   pub pointer_position: (i32, i32),
   /// Held keys and pointer buttons, in the order they were pressed.
   presses: Vec<Press>,
+  /// Which of `presses` the current perform made, or the last one if it failed.
+  new_presses: Vec<Press>,
   /// Pressed pointer buttons keyed by the action source's `id`.
   pub pressed_buttons: HashMap<String, HashSet<u32>>,
 }
@@ -57,12 +61,22 @@ pub struct ActionState {
 impl ActionState {
   /// A key pressed again while held moves to the end, as W3C releases its latest press first.
   pub fn press_key(&mut self, key: &str) {
+    let press = Press::Key(key.to_string());
+    let is_new = !self.presses.contains(&press) || self.new_presses.contains(&press);
     self.release_key(key);
-    self.presses.push(Press::Key(key.to_string()));
+    self.presses.push(press.clone());
+    if is_new {
+      self.new_presses.push(press);
+    }
   }
 
   pub fn release_key(&mut self, key: &str) {
-    self.presses.retain(|press| !matches!(press, Press::Key(held) if held == key));
+    self.forget_presses(|press| matches!(press, Press::Key(held) if held == key));
+  }
+
+  fn forget_presses(&mut self, forget: impl Fn(&Press) -> bool) {
+    self.presses.retain(|press| !forget(press));
+    self.new_presses.retain(|press| !forget(press));
   }
 
   /// The held keys, in the order they were pressed.
@@ -73,21 +87,45 @@ impl ActionState {
   /// Takes the held keys and buttons, latest press first, which is W3C's release order. Keys are
   /// forgotten here; buttons stay in `pressed_buttons` until the caller releases them.
   pub fn take_presses_to_release(&mut self) -> Vec<Press> {
+    self.new_presses.clear();
     let mut presses = std::mem::take(&mut self.presses);
     presses.reverse();
     presses
   }
 
+  /// Keeps what a perform that succeeded pressed. Without this call, the next perform forgets it.
+  pub fn keep_new_presses(&mut self) {
+    self.new_presses.clear();
+  }
+
+  /// WDIO skips Release Actions after a failed perform, so without this the next one would start
+  /// with the failed one's keys held.
+  pub fn forget_failed_perform(&mut self) {
+    for press in std::mem::take(&mut self.new_presses) {
+      match press {
+        Press::Key(key) => self.release_key(&key),
+        Press::Button { source_id, button } => {
+          if let Some(held) = self.pressed_buttons.get_mut(&source_id) {
+            held.remove(&button);
+          }
+          self.forget_button_press(&source_id, button);
+        }
+      }
+    }
+  }
+
   fn forget_button_press(&mut self, source_id: &str, button: u32) {
-    self.presses.retain(|press| {
-      !matches!(press, Press::Button { source_id: held, button: held_button }
+    self.forget_presses(|press| {
+      matches!(press, Press::Button { source_id: held, button: held_button }
         if held == source_id && *held_button == button)
     });
   }
 
   pub fn press_button(&mut self, source_id: &str, button: u32) {
     if self.pressed_buttons.entry(source_id.to_string()).or_default().insert(button) {
-      self.presses.push(Press::Button { source_id: source_id.to_string(), button });
+      let press = Press::Button { source_id: source_id.to_string(), button };
+      self.presses.push(press.clone());
+      self.new_presses.push(press);
     }
   }
 
@@ -100,9 +138,9 @@ impl ActionState {
 
   /// Forgets every button `source_id` holds, returning them.
   pub fn cancel_buttons(&mut self, source_id: &str) -> HashSet<u32> {
-    self
-      .presses
-      .retain(|press| !matches!(press, Press::Button { source_id: held, .. } if held == source_id));
+    self.forget_presses(
+      |press| matches!(press, Press::Button { source_id: held, .. } if held == source_id),
+    );
     self.pressed_buttons.remove(source_id).unwrap_or_default()
   }
 }
@@ -116,6 +154,8 @@ pub struct Session {
   /// Label of the currently-active Dioxus window.
   pub current_window: String,
   pub action_state: ActionState,
+  /// Held while an actions command runs, as W3C runs a session's actions commands one at a time
+  pub actions_queue: Arc<Mutex<()>>,
 }
 
 impl Session {
@@ -126,6 +166,7 @@ impl Session {
       elements: ElementStore::new(),
       current_window: initial_window,
       action_state: ActionState::default(),
+      actions_queue: Arc::default(),
     }
   }
 }
@@ -199,6 +240,37 @@ mod tests {
     let release = state.take_presses_to_release();
 
     assert_eq!(release, [button("pen", 0), key("\u{E009}"), button("mouse", 0), key("\u{E008}")]);
+  }
+
+  #[test]
+  fn the_next_perform_forgets_only_what_a_failed_one_pressed() {
+    let mut state = ActionState::default();
+    state.press_key("\u{E009}");
+    state.press_key("\u{E00A}");
+    state.keep_new_presses();
+    state.press_key("\u{E008}");
+    state.press_button("mouse", 0);
+    state.press_key("\u{E009}");
+    state.release_key("\u{E00A}");
+    state.press_key("\u{E00A}");
+
+    state.forget_failed_perform();
+
+    assert!(state.pressed_buttons["mouse"].is_empty());
+    assert_eq!(state.take_presses_to_release(), [key("\u{E009}")]);
+  }
+
+  #[test]
+  fn release_actions_still_releases_what_a_failed_perform_pressed() {
+    let mut state = ActionState::default();
+    state.press_key("\u{E008}");
+
+    assert_eq!(state.take_presses_to_release(), [key("\u{E008}")]);
+
+    state.press_key("\u{E008}");
+    state.keep_new_presses();
+    state.forget_failed_perform();
+    assert!(state.pressed_keys().eq(["\u{E008}"]));
   }
 
   #[test]

@@ -453,15 +453,28 @@ fn activation_events(button: u32) -> &'static [&'static str] {
 }
 
 /// POST `/session/{session_id}/actions` — perform actions.
-#[allow(clippy::too_many_lines)]
 pub async fn perform(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
   Json(request): Json<ActionsRequest>,
 ) -> WebDriverResult {
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
+  state.sessions.write().await.get_mut(&session_id)?.action_state.forget_failed_perform();
+  let response = perform_actions(&state, &session_id, &request).await?;
+  state.sessions.write().await.get_mut(&session_id)?.action_state.keep_new_presses();
+  Ok(response)
+}
+
+#[allow(clippy::too_many_lines)]
+async fn perform_actions(
+  state: &Arc<AppState>,
+  session_id: &str,
+  request: &ActionsRequest,
+) -> WebDriverResult {
   let (timeout_ms, start_pos, initial_mask, initial_mods) = {
     let sessions = state.sessions.read().await;
-    let session = sessions.get(&session_id)?;
+    let session = sessions.get(session_id)?;
     let mask = session
       .action_state
       .pressed_buttons
@@ -508,7 +521,7 @@ pub async fn perform(
                 // flag, and Release Actions lets go of a key whose keydown timed out.
                 {
                   let mut sessions = state.sessions.write().await;
-                  if let Ok(session) = sessions.get_mut(&session_id) {
+                  if let Ok(session) = sessions.get_mut(session_id) {
                     session.action_state.press_key(value);
                     modifiers = Modifiers::from_keys(session.action_state.pressed_keys());
                   }
@@ -518,7 +531,7 @@ pub async fn perform(
               KeyAction::KeyUp { value } => {
                 {
                   let mut sessions = state.sessions.write().await;
-                  if let Ok(session) = sessions.get_mut(&session_id) {
+                  if let Ok(session) = sessions.get_mut(session_id) {
                     session.action_state.release_key(value);
                     modifiers = Modifiers::from_keys(session.action_state.pressed_keys());
                   }
@@ -534,6 +547,13 @@ pub async fn perform(
             match action {
               PointerAction::PointerDown { button } => {
                 held_mask |= button_to_mask(*button);
+                // Hold the button before dispatch, as for a key
+                {
+                  let mut sessions = state.sessions.write().await;
+                  if let Ok(session) = sessions.get_mut(session_id) {
+                    session.action_state.press_button(id, *button);
+                  }
+                }
                 eval(
                   pointer_event_js(
                     "mousedown",
@@ -547,12 +567,6 @@ pub async fn perform(
                 )
                 .await?;
                 down_pos.insert(*button, (pointer_state.x, pointer_state.y));
-                // Recorded after dispatch, unlike a key, as a failed perform keeps the buttons it
-                // recorded. Workaround for #926; move it before dispatch once that lands.
-                let mut sessions = state.sessions.write().await;
-                if let Ok(session) = sessions.get_mut(&session_id) {
-                  session.action_state.press_button(id, *button);
-                }
               }
               PointerAction::PointerUp { button } => {
                 held_mask &= !button_to_mask(*button);
@@ -560,7 +574,7 @@ pub async fn perform(
                 // the button held.
                 {
                   let mut sessions = state.sessions.write().await;
-                  if let Ok(session) = sessions.get_mut(&session_id) {
+                  if let Ok(session) = sessions.get_mut(session_id) {
                     session.action_state.release_button(id, *button);
                   }
                 }
@@ -607,7 +621,7 @@ pub async fn perform(
               }
               PointerAction::PointerMove { x, y, origin, .. } => {
                 let (target_x, target_y) =
-                  resolve_origin(&state, &session_id, origin, *x, *y, &pointer_state, timeout_ms)
+                  resolve_origin(state, session_id, origin, *x, *y, &pointer_state, timeout_ms)
                     .await?;
                 pointer_state.x = target_x;
                 pointer_state.y = target_y;
@@ -632,7 +646,7 @@ pub async fn perform(
                 // A pointer cancel aborts the gesture: release this source's buttons without a click
                 // (there's no MouseEvent equivalent), so drop its tracked state and clear the held mask.
                 let mut sessions = state.sessions.write().await;
-                if let Ok(session) = sessions.get_mut(&session_id) {
+                if let Ok(session) = sessions.get_mut(session_id) {
                   for button in session.action_state.cancel_buttons(id) {
                     held_mask &= !button_to_mask(button);
                     down_pos.remove(&button);
@@ -673,7 +687,7 @@ pub async fn perform(
   // Persist the final pointer position for later `origin: "pointer"` resolution.
   {
     let mut sessions = state.sessions.write().await;
-    if let Ok(session) = sessions.get_mut(&session_id) {
+    if let Ok(session) = sessions.get_mut(session_id) {
       session.action_state.pointer_position = (pointer_state.x, pointer_state.y);
     }
   }
@@ -725,6 +739,8 @@ pub async fn release(
   State(state): State<Arc<AppState>>,
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
+  let queue = state.sessions.read().await.get(&session_id)?.actions_queue.clone();
+  let _turn = queue.lock().await;
   let (timeout_ms, scripts) = {
     let mut sessions = state.sessions.write().await;
     let session = sessions.get_mut(&session_id)?;
@@ -783,6 +799,24 @@ mod tests {
 
   fn parse(json: &str) -> ActionsRequest {
     serde_json::from_str(json).expect("valid actions request")
+  }
+
+  #[tokio::test]
+  async fn a_sessions_actions_commands_run_one_at_a_time() {
+    let state = Arc::new(AppState::new());
+    let session_id = state.sessions.write().await.create("main".into()).id.clone();
+    let pause = || {
+      let request = parse(
+        r#"{"actions":[{"type":"key","id":"keyboard","actions":[{"type":"pause","duration":100}]}]}"#,
+      );
+      perform(State(state.clone()), Path(session_id.clone()), Json(request))
+    };
+    let started = std::time::Instant::now();
+
+    let (first, second) = tokio::join!(pause(), pause());
+
+    assert!(first.is_ok() && second.is_ok());
+    assert!(started.elapsed() >= std::time::Duration::from_millis(200));
   }
 
   #[test]
