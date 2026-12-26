@@ -136,6 +136,15 @@ pub fn get_window_states() -> Vec<WindowState> {
     .collect()
 }
 
+/// Call `f` with the window labelled `label`. Returns `None` if there's no such window.
+pub fn with_window<T>(label: &str, f: impl FnOnce(&Window) -> T) -> Option<T> {
+  let window = {
+    let entries = registry().entries.lock().expect("window-state registry poisoned");
+    entries.iter().find(|e| e.label == label)?.window.upgrade()?
+  };
+  Some(f(&window))
+}
+
 /// Find the label for a given window id, regardless of liveness. Used by
 /// the bridge's invoke handlers to attribute incoming requests to a window.
 pub fn label_for_id(id: WindowId) -> Option<String> {
