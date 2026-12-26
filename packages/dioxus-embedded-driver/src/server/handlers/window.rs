@@ -122,14 +122,14 @@ pub async fn set_rect(
       },
     )
     .await?;
-  if !target.has_size_of(current) {
+  if target.size() != current.size() {
     let inner = LogicalSize::new(
       i64::from(target.width) - i64::from(frame.width),
       i64::from(target.height) - i64::from(frame.height),
     );
     let resized = window.resize(inner).await?;
     // tao can report the wrong inner size on macOS, which makes the frame size wrong too
-    if !resized.has_size_of(target) && !resized.has_size_of(current) {
+    if !resized.has_size_of(target) {
       let inner = LogicalSize::new(
         inner.width + i64::from(target.width) - i64::from(resized.width),
         inner.height + i64::from(target.height) - i64::from(resized.height),
@@ -205,6 +205,10 @@ impl Rect {
     let position = position.to_logical::<i32>(scale_factor);
     let size = size.to_logical::<u32>(scale_factor);
     Self { x: position.x, y: position.y, width: size.width, height: size.height }
+  }
+
+  fn size(self) -> (u32, u32) {
+    (self.width, self.height)
   }
 
   fn has_size_of(self, other: Self) -> bool {
@@ -303,7 +307,7 @@ impl CurrentWindow {
         move |w| {
           w.set_inner_size(LogicalSize::new(inner.width.max(1) as f64, inner.height.max(1) as f64))
         },
-        move |w| !window_rect(w).has_size_of(before),
+        move |w| window_rect(w).size() != before.size(),
       )
       .await?;
     self.settled_rect().await

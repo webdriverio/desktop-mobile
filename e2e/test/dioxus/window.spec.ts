@@ -52,6 +52,12 @@ describe('Embedded driver window commands', () => {
     expectClose(rect.height, 540);
   });
 
+  it('should resize the window by a single pixel', async () => {
+    const rect = await browser.setWindowRect(null, null, original.width + 1, original.height);
+
+    expect(rect.width).toBe(original.width + 1);
+  });
+
   it('should resize the page with the window', async () => {
     const before = await getViewport();
     const rect = await browser.setWindowRect(null, null, 720, 540);
