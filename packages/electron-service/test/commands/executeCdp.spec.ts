@@ -87,6 +87,12 @@ describe('execute Command', () => {
     expect(callDeclaration(0, 1, 2, 3)).toBe(6);
   });
 
+  it('should return NaN as it is', async () => {
+    vi.mocked(client.send).mockResolvedValueOnce({ result: { type: 'number', unserializableValue: 'NaN' } });
+
+    await expect(execute(globalThis.browser, client, () => Number.NaN)).resolves.toBeNaN();
+  });
+
   it('should strip a first parameter named electron', async () => {
     await execute(globalThis.browser, client, (electron) => electron.app.getName());
     expect(lastDeclaration()).toBe('() => electron.app.getName()');
