@@ -69,7 +69,7 @@ export default class ElectrobunLaunchService extends BaseLauncher {
   // Teardown for a service-managed dev server (browser mode). Called from onComplete AND on an
   // onPrepare failure; WDIO does not call onComplete after onPrepare throws. Idempotent.
   #stopDevServer?: () => Promise<void>;
-  /** Resolved app bundles keyed by merged `appBinaryPath`, populated in onPrepare for onWorkerStart. */
+  /** Resolved app bundles by `appBinaryPath`, set in onPrepare for onWorkerStart. */
   private resolvedAppsByPath = new Map<string | undefined, ResolvedElectrobunApp>();
   /**
    * Spawned apps keyed by worker cid. Torn down per-spec in onWorkerEnd so apps
@@ -256,11 +256,10 @@ export default class ElectrobunLaunchService extends BaseLauncher {
     const app = resolveElectrobunApp(appBinaryPath);
     const transport = resolveTransport(app);
     if (!transport) {
-      // e.g. a CEF-built bundle on Windows; CEF serves no /json there.
+      // For example, a CEF build on Windows, where CEF serves no /json
       throw nativeRendererUnsupportedPlatform(process.platform, app.renderer);
     }
-    // CEF needs the framework/renderer check; WebView2 (Chromium) always serves /json
-    // once the launcher injects --remote-debugging-port, so there's nothing to verify.
+    // WebView2 always serves /json once the launcher passes --remote-debugging-port, so only CEF needs checking.
     if (transport === 'cef') {
       verifyCefRenderer(app);
     }

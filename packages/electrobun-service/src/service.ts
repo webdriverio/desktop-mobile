@@ -358,10 +358,6 @@ const BROWSER_MODE_MESSAGES: Record<keyof ElectrobunServiceAPI, string> = {
   triggerDeeplink: 'browser.electrobun.triggerDeeplink() is not supported in browser mode.',
 };
 
-/**
- * Install a browser-mode `browser.electrobun.*` surface whose methods throw guided
- * errors instead of leaving `browser.electrobun` undefined. Matches Electron/Tauri.
- */
 function installBrowserModeApi(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser): void {
   const rejectWith = (method: keyof ElectrobunServiceAPI) => async (): Promise<never> => {
     throw new Error(BROWSER_MODE_MESSAGES[method]);

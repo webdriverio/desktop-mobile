@@ -181,8 +181,6 @@ Most of the gaps come from Electrobun or CEF, not the service. On macOS, CEF can
 | `emitEvent`                       | ❌ Not implemented: Bun's event bus can't be reached from the test                                                                                                                  | ❌                                                                                                                                     | ❌                                                                                                                                                                             |
 | Browser mode, standalone sessions | ✅                                                                                                                                                                                  | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
 
-With a capabilities array whose entries set different `appBinaryPath`s, every worker starts the first capability's app ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)). Multiremote isn't affected.
-
 ## License
 
 MIT
