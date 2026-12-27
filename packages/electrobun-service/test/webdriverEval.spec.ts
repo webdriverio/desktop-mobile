@@ -1,3 +1,4 @@
+import { remoteObjectValue } from '@wdio/native-cdp-bridge';
 import { describe, expect, it, vi } from 'vitest';
 
 const logSpies = vi.hoisted(() => ({
@@ -27,22 +28,22 @@ describe('WebDriverEvalBridge', () => {
   });
 
   it.each([
-    ['NaN', 'NaN'],
-    ['1 / 0', 'Infinity'],
-    ['-0', '-0'],
-    ['10n', '10n'],
-    ['0', undefined],
-    ["'NaN'", undefined],
-  ])('should send %s as the unserializableValue %s', async (expression, unserializableValue) => {
-    // WebDriver sends the outcome back as JSON
-    const runInPage = (script: string) =>
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['-Infinity', Number.NEGATIVE_INFINITY],
+    ['-0', -0],
+    ['10n', 10n],
+    ['0', 0],
+    ["'NaN'", 'NaN'],
+  ])('should return %s as it is', async (expression, expected) => {
+    const postAsJson = (script: string) =>
       new Promise<{ value: unknown }>((resolve) =>
         new Function(script)((outcome: unknown) => resolve(JSON.parse(JSON.stringify({ value: outcome })))),
       );
 
-    const { result } = await bridge(runInPage).send('Runtime.evaluate', { expression });
+    const { result } = await bridge(postAsJson).send('Runtime.evaluate', { expression });
 
-    expect(result?.unserializableValue).toBe(unserializableValue);
+    expect(remoteObjectValue(result ?? {})).toBe(expected);
   });
 
   it('should map a caught page error to exceptionDetails carrying the message', async () => {

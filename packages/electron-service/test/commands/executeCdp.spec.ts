@@ -87,7 +87,7 @@ describe('execute Command', () => {
     expect(callDeclaration(0, 1, 2, 3)).toBe(6);
   });
 
-  it('should return a value CDP cannot send as JSON', async () => {
+  it('should return NaN as it is', async () => {
     vi.mocked(client.send).mockResolvedValueOnce({ result: { type: 'number', unserializableValue: 'NaN' } });
 
     await expect(execute(globalThis.browser, client, () => Number.NaN)).resolves.toBeNaN();

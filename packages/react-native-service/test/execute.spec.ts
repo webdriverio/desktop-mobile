@@ -39,7 +39,7 @@ describe('evaluateInRealm', () => {
     expect(send.mock.calls[0][1]).toMatchObject({ returnByValue: true, awaitPromise: true });
   });
 
-  it('should return a value CDP cannot send as JSON', async () => {
+  it('should return -Infinity as it is', async () => {
     const { bridge } = fakeBridge({ result: { type: 'number', unserializableValue: '-Infinity' } });
     await expect(evaluateInRealm(bridge, '-1 / 0')).resolves.toBe(Number.NEGATIVE_INFINITY);
   });

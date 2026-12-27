@@ -1,7 +1,4 @@
-/**
- * The JavaScript value of a CDP result sent by value. CDP can't put `NaN`, `Infinity`, `-0` or a BigInt in JSON,
- * so it sends their source text in `unserializableValue` instead.
- */
+/** CDP sends `NaN`, infinities, `-0` and BigInts as text in `unserializableValue`, because JSON can't hold them. */
 export function remoteObjectValue(object: { value?: unknown; unserializableValue?: string }): unknown {
   const { value, unserializableValue } = object;
   if (unserializableValue === undefined) {

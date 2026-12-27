@@ -33,22 +33,24 @@ interface RuntimeEvaluateResponse {
   exceptionDetails?: { text?: string; exception?: { description?: string } };
 }
 
-/**
- * Wrap an expression so it ALWAYS calls `done` with an outcome — never lets an exception reach the
- * automation context (WebKit reports any throw as a command error). `undef` flags a genuine
- * `undefined` (WebDriver would otherwise serialise it as `null`), and `unserializable` holds the other
- * values JSON can't, in the form CDP sends them.
- */
+// Runs in the page. Matches the text CDP sends in `unserializableValue`.
+const UNSERIALIZABLE_TEXT_JS = `function __wdioUnserializableText(value) {
+  if (typeof value === 'bigint') return value + 'n';
+  if (Object.is(value, -0)) return '-0';
+  if (typeof value === 'number' && !isFinite(value)) return String(value);
+  return undefined;
+}`;
+
+/** `undef` and `unserializable` carry the results that JSON would lose or change. */
 function buildScript(expression: string): string {
   return (
     'var done = arguments[arguments.length - 1];' +
     '(async function () {' +
-    `  try { var v = await (${expression});` +
-    "    var u = typeof v === 'bigint' ? v + 'n' : Object.is(v, -0) ? '-0'" +
-    "      : typeof v === 'number' && !isFinite(v) ? String(v) : undefined;" +
+    `  try { var v = await (${expression}); var u = __wdioUnserializableText(v);` +
     '    done({ ok: true, value: u ? null : v, undef: v === undefined, unserializable: u }); }' +
     '  catch (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); }' +
-    '})().catch(function (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); });'
+    '})().catch(function (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); });' +
+    UNSERIALIZABLE_TEXT_JS
   );
 }
 
