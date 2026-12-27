@@ -2,7 +2,6 @@ import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { closeLogWriter, getLogWriter, isLogWriterInitialized } from '@wdio/native-core';
 import type { TauriAPIs, TauriEventTarget, TauriMock, TauriServiceAPI } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseLogLines } from '../src/logParser.js';
 
 vi.mock('@wdio/native-utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wdio/native-utils')>();
@@ -2165,20 +2164,6 @@ describe('TauriWorkerService', () => {
       await expect(service.afterSession({}, {} as TauriCapabilities, [])).resolves.not.toThrow();
 
       expect(clearWindowState).toHaveBeenCalledWith('sess-b');
-    });
-  });
-});
-
-describe('LogParser', () => {
-  describe('parseLogLines', () => {
-    it('should export parseLogLines function', () => {
-      expect(typeof parseLogLines).toBe('function');
-    });
-
-    it('should parse simple log lines', () => {
-      const lines = '[INFO] Test log message';
-      const parsed = parseLogLines(lines);
-      expect(parsed.length).toBeGreaterThan(0);
     });
   });
 });

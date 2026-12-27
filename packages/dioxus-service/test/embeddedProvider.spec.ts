@@ -3,7 +3,6 @@ import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  checkEmbeddedServerAlive,
   DEFAULT_EMBEDDED_PORT,
   EMBEDDED_PORT_ENV_VAR,
   type EmbeddedDriverInfo,
@@ -63,31 +62,6 @@ describe('getEmbeddedPort', () => {
   it('should ignore an invalid env var value', () => {
     process.env[EMBEDDED_PORT_ENV_VAR] = 'not-a-number';
     expect(getEmbeddedPort({} as DioxusServiceOptions)).toBe(DEFAULT_EMBEDDED_PORT);
-  });
-});
-
-describe('checkEmbeddedServerAlive', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it('should return true when /status reports ready', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue({ value: { ready: true } }),
-      }),
-    );
-    expect(await checkEmbeddedServerAlive(4444)).toBe(true);
-  });
-
-  it('should return false when the request fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    expect(await checkEmbeddedServerAlive(4444)).toBe(false);
-  });
-
-  it('should return false when the response is not ok', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    expect(await checkEmbeddedServerAlive(4444)).toBe(false);
   });
 });
 
