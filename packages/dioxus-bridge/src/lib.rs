@@ -9,8 +9,9 @@
 //! callback and injects the guest-js bundle via [`Config::with_custom_head`].
 //! Dioxus keeps only one of each, so a later call replaces the bridge's;
 //! an app that needs its own callback or custom head must call
-//! `wdio_dioxus::on_window` or append `wdio_dioxus::custom_head` (see
-//! [`custom_head`] and [`custom_head_with_embedded_port`]).
+//! `wdio_dioxus::on_window` from it or start it with
+//! `wdio_dioxus::custom_head` (see [`custom_head`] and
+//! [`custom_head_with_embedded_port`]).
 //!
 //! [`@wdio/dioxus-service`]: https://www.npmjs.com/package/@wdio/dioxus-service
 //! [`wdio-dioxus`]: https://docs.rs/wdio-dioxus
@@ -44,7 +45,7 @@ const GUEST_JS_BUNDLE: &str = include_str!(concat!(env!("OUT_DIR"), "/guest_js_b
 
 /// Returns the `<head>` `<script>` snippet that [`install`] injects into the
 /// webview so apps that call [`Config::with_custom_head`] after [`install`]
-/// can append it to their own head HTML.
+/// can put it before their own head HTML.
 #[must_use]
 pub fn custom_head() -> String {
   head(bridge_url(), None)

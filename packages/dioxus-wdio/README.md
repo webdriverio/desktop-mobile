@@ -38,15 +38,16 @@ config = config.with_on_window(|window, dom| {
 });
 ```
 
-`install()` also injects the bridge `<script>` into the page `<head>` with `with_custom_head`. Prefer loading stylesheets and links from components with `document::Stylesheet` or `document::Link`, which don't use `with_custom_head`. If your app must call `with_custom_head`, call it after `install()` and append `wdio_dioxus::custom_head()` (which returns an empty string outside WDIO test runs):
+`install()` also injects the bridge `<script>` into the page `<head>` with `with_custom_head`. Prefer loading stylesheets and links from components with `document::Stylesheet` or `document::Link`, which don't use `with_custom_head`. If your app must call `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, which is empty outside WDIO test runs. Put it before your own HTML, so the driver's focus listeners run before any that your scripts add:
 
 ```rust,ignore
-let mut head = format!(
-    r#"<link rel="stylesheet" href="{}">"#,
-    dioxus::prelude::asset!("/assets/main.css"),
-);
+let mut head = String::new();
 #[cfg(debug_assertions)]
 head.push_str(&wdio_dioxus::custom_head());
+head.push_str(&format!(
+    r#"<link rel="stylesheet" href="{}">"#,
+    dioxus::prelude::asset!("/assets/main.css"),
+));
 config = config.with_custom_head(head);
 ```
 

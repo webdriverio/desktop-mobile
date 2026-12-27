@@ -144,7 +144,7 @@ Without it, the service never sees the app's windows, and startup fails with "th
 
 `install()` injects the bridge `<script>` via `with_custom_head`, and Dioxus keeps only one custom head string. Where possible, load stylesheets and head elements from a component with `document::Stylesheet { href: asset!("/assets/main.css") }` or `document::Link`, which don't use `with_custom_head`.
 
-If your app needs `with_custom_head`, set it after `install()` and append `wdio_dioxus::custom_head()` (which returns an empty string when the app is not launched by `@wdio/dioxus-service`):
+If your app needs `with_custom_head`, set it after `install()` and start it with `wdio_dioxus::custom_head()`, which is empty unless `@wdio/dioxus-service` launched the app. Put it before your own HTML, so the driver's focus listeners run before any that your scripts add:
 
 ```rust
 #[cfg(debug_assertions)]
@@ -152,12 +152,13 @@ If your app needs `with_custom_head`, set it after `install()` and append `wdio_
     config = wdio_dioxus::install(config);
 }
 
-let mut head = format!(
-    r#"<link rel="stylesheet" href="{}">"#,
-    dioxus::prelude::asset!("/assets/main.css"),
-);
+let mut head = String::new();
 #[cfg(debug_assertions)]
 head.push_str(&wdio_dioxus::custom_head());
+head.push_str(&format!(
+    r#"<link rel="stylesheet" href="{}">"#,
+    dioxus::prelude::asset!("/assets/main.css"),
+));
 
 config = config.with_custom_head(head);
 ```

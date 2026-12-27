@@ -80,15 +80,17 @@ pub fn on_window(window: &Arc<Window>, dom: &mut VirtualDom) {
 /// `@wdio/dioxus-service` launched the app, or an empty string otherwise.
 ///
 /// For apps that set their own [`Config::with_custom_head`]: call it after
-/// [`install`], which it replaces, and append this snippet to your head HTML:
+/// [`install`], whose head it replaces, and put this snippet before your own
+/// HTML, so the driver's focus listeners run before any that your scripts add:
 ///
 /// ```ignore
-/// let mut head = format!(
-///     r#"<link rel="stylesheet" href="{}">"#,
-///     dioxus::prelude::asset!("/assets/main.css"),
-/// );
+/// let mut head = String::new();
 /// #[cfg(debug_assertions)]
 /// head.push_str(&wdio_dioxus::custom_head());
+/// head.push_str(&format!(
+///     r#"<link rel="stylesheet" href="{}">"#,
+///     dioxus::prelude::asset!("/assets/main.css"),
+/// ));
 /// config = config.with_custom_head(head);
 /// ```
 #[must_use]
