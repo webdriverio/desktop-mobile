@@ -324,10 +324,10 @@ Timeout in milliseconds for each `/status` request to the embedded WebDriver ser
 **Example:**
 
 ```typescript
-statusPollTimeout: 5000;
+statusPollTimeout: 10000;
 ```
 
-**Default:** `2000` for the worker health check, `5000` for the startup poll
+**Default:** `5000`
 
 **Note:** Only applies when `driverProvider: 'embedded'`.
 

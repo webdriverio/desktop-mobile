@@ -358,11 +358,9 @@ export interface TauriServiceOptions extends BaseServiceOptions, DriverProviderC
    */
   logDir?: string;
   /**
-   * Timeout in milliseconds for each /status request to the embedded WebDriver server
-   * (startup polling defaults to 5000ms; per-worker health checks default to 2000ms).
-   * In slow CI environments (containerised Windows runners), a healthy-but-busy WebDriver server
-   * may miss the default 2000ms health check deadline, causing false-positive restarts.
-   * @default 2000 (health check), 5000 (startup poll)
+   * Timeout in milliseconds for each /status request to the embedded WebDriver server, both while it
+   * starts and in the health check before each worker, which restarts a server that misses it.
+   * @default 5000
    */
   statusPollTimeout?: number;
 }

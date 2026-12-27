@@ -10,7 +10,13 @@ import type { TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'launcher');
 
-async function pollWebDriverStatus(port: number, signal: AbortSignal, requestTimeoutMs: number = 5000): Promise<void> {
+const DEFAULT_STATUS_POLL_TIMEOUT_MS = 5_000;
+
+async function pollWebDriverStatus(
+  port: number,
+  signal: AbortSignal,
+  requestTimeoutMs = DEFAULT_STATUS_POLL_TIMEOUT_MS,
+): Promise<void> {
   const statusUrl = `http://127.0.0.1:${port}/status`;
   log.debug(`Polling WebDriver status at ${statusUrl}...`);
 
@@ -227,7 +233,10 @@ export async function stopEmbeddedDriver(info: EmbeddedDriverInfo): Promise<void
 /**
  * Check if the embedded WebDriver server is reachable on the given port
  */
-export async function checkEmbeddedServerAlive(port: number, timeoutMs: number = 2000): Promise<boolean> {
+export async function checkEmbeddedServerAlive(
+  port: number,
+  timeoutMs = DEFAULT_STATUS_POLL_TIMEOUT_MS,
+): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/status`, {
       signal: AbortSignal.timeout(timeoutMs),
