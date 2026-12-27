@@ -40,7 +40,9 @@ async function pollWebDriverStatus(
 
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(statusUrl, { signal: AbortSignal.timeout(requestTimeoutMs) });
+      const response = await fetch(statusUrl, {
+        signal: AbortSignal.timeout(Math.min(requestTimeoutMs, deadline - Date.now())),
+      });
       serverAnswered = true;
       if (response.ok) {
         const data = (await response.json()) as { value?: { ready?: boolean } };

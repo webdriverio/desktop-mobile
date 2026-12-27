@@ -191,6 +191,20 @@ describe('startEmbeddedDriver', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('should stop waiting for a stalled status request when startTimeout runs out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      ),
+    );
+
+    await expect(
+      startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 200, statusPollTimeout: 60_000 }),
+    ).rejects.toThrow(/did not become ready on port 4444/);
+  });
+
   it('should pass the port to the app in WDIO_EMBEDDED_PORT', async () => {
     vi.stubGlobal(
       'fetch',
