@@ -256,7 +256,7 @@ describe('createMock call data', () => {
     await mock.update();
 
     expect(mock.mock.calls.slice(0, 2)).toStrictEqual([[{ a: 1 }], [{ a: 1 }]]);
-    // Reading every path would double the size per level
+    // Without a limit, each level would double the size
     expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(1_000_000);
   });
 

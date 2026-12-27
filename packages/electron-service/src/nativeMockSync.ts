@@ -118,7 +118,7 @@ export async function readNativeMocks(
     [Array<{ id: string; path: string[]; since?: number; existingCount?: number; lastCallOrder?: number }>, ExecuteOpts]
   >(
     async (electron, items) => {
-      // JSON has no undefined or Error, so mark them for parseCallData to restore.
+      // Does the same as native-spy's CALL_DATA_SNAPSHOT, which explains the limits; keep the two in step.
       const replacer = () => {
         const seen = new WeakSet<object>();
         const ancestors: unknown[] = [];
@@ -140,11 +140,9 @@ export async function readNativeMocks(
           if (ancestors.includes(v)) {
             return '[Circular]';
           }
-          // Returning a deeply nested value over CDP can crash the app.
           if (ancestors.length >= 100) {
             return '[Too deep]';
           }
-          // Catches repeats that aren't the same object, as when toJSON returns a new one each time.
           if (++objects > 1_000_000) {
             return '[Too many values]';
           }
@@ -161,7 +159,6 @@ export async function readNativeMocks(
           return copied;
         };
       };
-      // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
       const copy = (v: unknown) => {
         try {
           const json = JSON.stringify(v, replacer());

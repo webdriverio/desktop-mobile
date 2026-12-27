@@ -26,13 +26,13 @@ export function buildRegistrationCheckScript(mockName: string): string {
   return `() => typeof ${mockLookupExpr(mockName)} === 'function'`;
 }
 
-// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore. JSON copies a
-// repeated object once per occurrence, so the cap on repeats keeps a graph of them from exhausting the app.
-// Returning a deeply nested value over CDP can crash the app.
+// JSON writes a repeated object out each time, so a graph of them can grow until the app runs out of memory.
 const CALL_DATA_MAX_REPEATS = 100_000;
-// Catches repeats that aren't the same object, as when toJSON returns a new one each time.
+// Covers what the repeat limit can't see, such as a toJSON that returns a new object each time.
 const CALL_DATA_MAX_OBJECTS = 1_000_000;
+// Returning a deeply nested value over CDP can crash the app.
 const CALL_DATA_MAX_DEPTH = 100;
+// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore.
 const CALL_DATA_REPLACER = `function() {
     var seen = new WeakSet();
     var ancestors = [];
@@ -77,7 +77,7 @@ const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
     return value === undefined ? { type: r.type } : { type: r.type, value };
   });`;
 
-// Expects the recorder snapshot in m, inside the page-side reader.
+// The end of a page-side read: returns a copy of `m`, the inner mock's `.mock`.
 export const CALL_DATA_SNAPSHOT = `${CALL_DATA_COPY_HELPERS}
   return {
     calls: copyCalls(m.calls || []),
