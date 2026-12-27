@@ -19,7 +19,7 @@ describe('Dioxus window management', () => {
 
 describe('Embedded driver window commands', () => {
   const getViewport = () => browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  // Windows moves a minimized window far off screen, and focus emulation keeps its page visible
+  // On Windows, focus emulation keeps a minimized page visible, but the window moves far off screen
   const isMinimized = async () =>
     process.platform === 'win32'
       ? (await browser.getWindowRect()).x < -10_000
@@ -104,7 +104,7 @@ describe('Embedded driver window commands', () => {
 
   describe('with a window manager', () => {
     before(function () {
-      // CI runs Linux on Xvfb, where nothing acts on these requests
+      // Linux CI has no window manager
       if (process.platform === 'linux') {
         this.skip();
       }

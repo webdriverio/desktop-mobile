@@ -153,7 +153,6 @@ fn register_window_commands(registry: &CommandRegistry) {
 }
 
 fn register_embedded_commands(registry: &CommandRegistry) {
-  // Non-blocking: returns the next pending eval request, or null.
   registry.register("__embedded_poll", |_args| {
     embedded::run_main_thread_tasks();
     match embedded::poll_next() {

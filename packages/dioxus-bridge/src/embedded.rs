@@ -98,9 +98,8 @@ pub fn resolve(id: &str, result: Result<Value, String>) {
   }
 }
 
-/// Run `task` on the app's main thread, where macOS needs most window calls, the next time the page
-/// polls. A task whose receiver is dropped first doesn't run. Panics if the channel has not been
-/// initialised.
+/// Run `task` on the app's main thread, where macOS needs most window calls, when the page next
+/// polls. Dropping the receiver before then cancels it.
 pub fn run_on_main_thread<T: Send + 'static>(
   task: impl FnOnce() -> T + Send + 'static,
 ) -> oneshot::Receiver<T> {
@@ -115,12 +114,11 @@ pub fn run_on_main_thread<T: Send + 'static>(
   rx
 }
 
-/// Run the queued main-thread tasks. The `__embedded_poll` handler calls it, as the webview calls
-/// protocol handlers on the main thread.
+/// Call this from a protocol handler, which the webview runs on the main thread.
 pub(crate) fn run_main_thread_tasks() {
   let Some(ch) = CHANNEL.get() else { return };
   loop {
-    // Its own statement, so the lock is free while the task runs
+    // Inside the `match`, this would hold the lock while the task runs
     let task = ch.main_thread_tasks.lock().expect("embedded tasks poisoned").pop_front();
     match task {
       Some(task) => task(),

@@ -99,7 +99,7 @@ pub async fn set_rect(
   Json(req): Json<SetRectRequest>,
 ) -> WebDriverResult {
   let window = current_window(&state, &session_id).await?;
-  // A window manager can ignore a new size or position until the window is back to normal
+  // A window manager can ignore a move or resize in any of these states
   window.leave_fullscreen().await?;
   window.leave_minimized().await?;
   window.leave_maximized().await?;
@@ -169,7 +169,7 @@ pub async fn minimize(
   let was_fullscreen = window.leave_fullscreen().await?;
   window.minimize().await?;
   if was_fullscreen && cfg!(target_os = "macos") {
-    // macOS brings back a window that was minimized before it finished leaving fullscreen
+    // macOS restores a window that was minimized while still leaving fullscreen, so minimize it again
     window.change(|_| true, |_| {}, |w| !w.is_minimized()).await?;
     window.minimize().await?;
   }
@@ -195,14 +195,14 @@ pub async fn fullscreen(
   Ok(WebDriverResponse::success(window.settled_rect().await?))
 }
 
-/// How long a window call waits for the page to poll, which is what runs it on the main thread.
+/// How long to wait for the page to poll, which runs the window call.
 const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a command waits for the window to change. A window manager can ignore a request.
+/// How long to wait for a change to take effect, as a window manager can ignore it.
 const CHANGE_TIMEOUT: Duration = Duration::from_secs(2);
 const CHANGE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const ROUNDING_TOLERANCE: u32 = 1;
 
-/// A window's position and outer size in logical pixels, which are CSS pixels at 100% zoom.
+/// Position and outer size in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 struct Rect {
   x: i32,
@@ -270,7 +270,6 @@ async fn current_window(
 }
 
 impl CurrentWindow {
-  /// Run `f` with the window on the app's main thread.
   async fn run<T: Send + 'static>(
     &self,
     f: impl FnOnce(&Window) -> T + Send + 'static,
@@ -286,7 +285,6 @@ impl CurrentWindow {
     }
   }
 
-  /// If the window `needs_change`, apply `change` and wait until `is_applied`.
   async fn change(
     &self,
     needs_change: impl FnOnce(&Window) -> bool + Send + 'static,
@@ -313,7 +311,6 @@ impl CurrentWindow {
     Ok(())
   }
 
-  /// Set the size inside the window's frame, and return the rect that gives.
   async fn resize(&self, inner: LogicalSize<i64>) -> Result<Rect, WebDriverErrorResponse> {
     let before = self.run(window_rect).await?;
     self
@@ -371,7 +368,7 @@ impl CurrentWindow {
     self.settled_rect().await.map(|_| ())
   }
 
-  /// The window's rect once it stops changing, as macOS animates some changes.
+  /// Waits for the rect to stop changing, as macOS animates some changes.
   async fn settled_rect(&self) -> Result<Rect, WebDriverErrorResponse> {
     let deadline = Instant::now() + CHANGE_TIMEOUT;
     let mut rect = self.run(window_rect).await?;

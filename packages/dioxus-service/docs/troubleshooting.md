@@ -88,11 +88,9 @@ await button.waitForDisplayed({ timeout: 10000 });
 await button.click();
 ```
 
----
+### The Window Opens at an Earlier Run's Size or Position
 
-### The Window Opens at a Size or Position From an Earlier Run
-
-In debug builds, Dioxus can save the window's size and position when the app exits, and restores them at the next launch. A test that moves, resizes or maximizes the window can therefore change where it opens in later sessions. To avoid that, set both in your app, with `with_inner_size` and `with_position` on its `WindowBuilder`.
+In debug builds, Dioxus can save the window's size and position on exit and restore them at the next launch, so a test that moves or resizes the window can affect later runs. To avoid that, set `with_inner_size` and `with_position` on your app's `WindowBuilder`.
 
 ---
 

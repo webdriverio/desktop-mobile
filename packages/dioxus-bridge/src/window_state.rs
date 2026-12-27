@@ -136,7 +136,6 @@ pub fn get_window_states() -> Vec<WindowState> {
     .collect()
 }
 
-/// Call `f` with the window labelled `label`. Returns `None` if there's no such window.
 pub fn with_window<T>(label: &str, f: impl FnOnce(&Window) -> T) -> Option<T> {
   let window = {
     let entries = registry().entries.lock().expect("window-state registry poisoned");
