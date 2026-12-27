@@ -30,11 +30,14 @@ export function buildRegistrationCheckScript(mockName: string): string {
 // repeated object once per occurrence, so the cap on repeats keeps a graph of them from exhausting the app.
 // Returning a deeply nested value over CDP can crash the app.
 const CALL_DATA_MAX_REPEATS = 100_000;
+// Catches repeats that aren't the same object, as when toJSON returns a new one each time.
+const CALL_DATA_MAX_OBJECTS = 1_000_000;
 const CALL_DATA_MAX_DEPTH = 100;
 const CALL_DATA_REPLACER = `function() {
     var seen = new WeakSet();
     var ancestors = [];
     var repeats = 0;
+    var objects = 0;
     return function(_k, v) {
       // JSON.stringify calls this with the object that holds v as \`this\`
       while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) { ancestors.pop(); }
@@ -43,6 +46,7 @@ const CALL_DATA_REPLACER = `function() {
       if (v === null || typeof v !== 'object') { return v; }
       if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
       if (ancestors.length >= ${CALL_DATA_MAX_DEPTH}) { return '[Too deep]'; }
+      if (++objects > ${CALL_DATA_MAX_OBJECTS}) { return '[Too many values]'; }
       if (seen.has(v)) {
         repeats += 1 + Object.keys(v).length;
         if (repeats > ${CALL_DATA_MAX_REPEATS}) { return '[Repeated]'; }

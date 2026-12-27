@@ -123,6 +123,7 @@ export async function readNativeMocks(
         const seen = new WeakSet<object>();
         const ancestors: unknown[] = [];
         let repeats = 0;
+        let objects = 0;
         return function (this: unknown, _k: string, v: unknown) {
           while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
             ancestors.pop();
@@ -142,6 +143,10 @@ export async function readNativeMocks(
           // Returning a deeply nested value over CDP can crash the app.
           if (ancestors.length >= 100) {
             return '[Too deep]';
+          }
+          // Catches repeats that aren't the same object, as when toJSON returns a new one each time.
+          if (++objects > 1_000_000) {
+            return '[Too many values]';
           }
           if (seen.has(v)) {
             repeats += 1 + Object.keys(v).length;
