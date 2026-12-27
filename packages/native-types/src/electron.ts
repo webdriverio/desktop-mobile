@@ -160,11 +160,7 @@ export interface ElectronServiceAPI<Target extends ServiceApiTarget = 'instance'
  * Captured here so the Omit list stays in sync with the documented surface.
  */
 type ElectronUnsupportedBaseOptions =
-  | 'startTimeout'
-  | 'captureBackendLogs'
-  | 'captureFrontendLogs'
-  | 'backendLogLevel'
-  | 'frontendLogLevel';
+  'startTimeout' | 'captureBackendLogs' | 'captureFrontendLogs' | 'backendLogLevel' | 'frontendLogLevel';
 
 /**
  * The options for the Electron Service.
@@ -356,11 +352,7 @@ export type PathGenerationErrorType =
   | 'UNSUPPORTED_PLATFORM';
 
 export type PathValidationErrorType =
-  | 'FILE_NOT_FOUND'
-  | 'NOT_EXECUTABLE'
-  | 'PERMISSION_DENIED'
-  | 'IS_DIRECTORY'
-  | 'ACCESS_ERROR';
+  'FILE_NOT_FOUND' | 'NOT_EXECUTABLE' | 'PERMISSION_DENIED' | 'IS_DIRECTORY' | 'ACCESS_ERROR';
 
 export interface PathGenerationError {
   type: PathGenerationErrorType;
