@@ -205,7 +205,7 @@ describe('createMock (Electrobun mocking)', () => {
       expect(mock).toHaveBeenCalledWith({ a: 1 }, undefined);
     });
 
-    it('should read an object in each call that passes it, and each object once per call', async () => {
+    it('should read an object in each call that passes it, and limit the copies in a linked graph', async () => {
       const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
       const mock = await createMock('api.fetchData', bridge, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
@@ -218,8 +218,8 @@ describe('createMock (Electrobun mocking)', () => {
       await mock.update();
 
       expect(mock.mock.calls.slice(0, 2)).toStrictEqual([[{ a: 1 }], [{ a: 1 }]]);
-      // Reading every path rather than every object would double the size per level
-      expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(5_000);
+      // Reading every path would double the size per level
+      expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(1_000_000);
     });
 
     it('should replace outer state wholesale when the inner history shrinks', async () => {

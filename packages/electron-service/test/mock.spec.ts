@@ -370,6 +370,22 @@ describe('Mock API', () => {
         expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ id: 1, self: '[Circular]' }, rows]]);
       });
 
+      it('should stop copying a value that nests too deep', async () => {
+        const mock = await createMock('app', 'getName');
+        let node: Record<string, unknown> = {};
+        for (let i = 0; i < 1_000; i++) {
+          node = { node };
+        }
+        const getName = { mock: { calls: [[node]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        const copied = JSON.stringify((mock as unknown as Mock).mock.calls[0][0]);
+        expect(copied.split('{')).toHaveLength(101);
+        expect(copied).toContain('"[Too deep]"');
+      });
+
       it("should not run the mock's implementation in the test process when syncing its calls", async () => {
         const mock = await createMock('dialog', 'showMessageBox');
         await mock.mockImplementation(() => {

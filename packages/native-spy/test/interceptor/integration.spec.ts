@@ -396,15 +396,32 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(read(win).calls).toStrictEqual([[rows]]);
   });
 
-  it('should give up on a value whose repeated objects multiply', () => {
+  it('should stop copying repeated objects once they multiply', () => {
     const { win, mock } = setup();
     let node: Record<string, unknown> = {};
     for (let i = 0; i < 40; i++) {
       node = { a: node, b: node };
     }
-    mock(node, 'next');
+    mock({ id: 1, node }, 'next');
 
-    expect(read(win).calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'next']]);
+    const [[value, next]] = read(win).calls;
+    expect(value).toMatchObject({ id: 1 });
+    expect(JSON.stringify(value)).toContain('"[Repeated]"');
+    expect(next).toBe('next');
+  });
+
+  it('should stop copying a value that nests too deep', () => {
+    const { win, mock } = setup();
+    let node: Record<string, unknown> = {};
+    for (let i = 0; i < 1_000; i++) {
+      node = { node };
+    }
+    mock({ id: 1, node });
+
+    const [[value]] = read(win).calls;
+    expect(value).toMatchObject({ id: 1 });
+    expect(JSON.stringify(value).split('{')).toHaveLength(101);
+    expect(JSON.stringify(value)).toContain('"[Too deep]"');
   });
 
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {

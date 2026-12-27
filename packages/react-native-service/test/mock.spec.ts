@@ -243,7 +243,7 @@ describe('createMock call data', () => {
     expect(mock).toHaveBeenCalledWith({ a: 1 }, undefined);
   });
 
-  it('should read an object in each call that passes it, and each object once per call', async () => {
+  it('should read an object in each call that passes it, and limit the copies in a linked graph', async () => {
     const { bridge, ctx } = realmBridge({ greet: () => 'orig' });
     const mock = await createMock('greet', bridge, new ReactNativeMockStore());
     const greet = ctx.greet as (...a: unknown[]) => unknown;
@@ -256,8 +256,8 @@ describe('createMock call data', () => {
     await mock.update();
 
     expect(mock.mock.calls.slice(0, 2)).toStrictEqual([[{ a: 1 }], [{ a: 1 }]]);
-    // Reading every path rather than every object would double the size per level
-    expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(5_000);
+    // Reading every path would double the size per level
+    expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(1_000_000);
   });
 
   it('should reset the existing mock when re-mocking the same target', async () => {

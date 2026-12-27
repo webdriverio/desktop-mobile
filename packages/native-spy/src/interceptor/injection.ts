@@ -28,7 +28,9 @@ export function buildRegistrationCheckScript(mockName: string): string {
 
 // JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore. JSON copies a
 // repeated object once per occurrence, so the cap on repeats keeps a graph of them from exhausting the app.
+// Returning a deeply nested value over CDP can crash the app.
 const CALL_DATA_MAX_REPEATS = 100_000;
+const CALL_DATA_MAX_DEPTH = 100;
 const CALL_DATA_REPLACER = `function() {
     var seen = new WeakSet();
     var ancestors = [];
@@ -40,9 +42,10 @@ const CALL_DATA_REPLACER = `function() {
       if (v === undefined) { return { __wdioUndefined: true }; }
       if (v === null || typeof v !== 'object') { return v; }
       if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
+      if (ancestors.length >= ${CALL_DATA_MAX_DEPTH}) { return '[Too deep]'; }
       if (seen.has(v)) {
         repeats += 1 + Object.keys(v).length;
-        if (repeats > ${CALL_DATA_MAX_REPEATS}) { throw new Error('too many repeated values to copy'); }
+        if (repeats > ${CALL_DATA_MAX_REPEATS}) { return '[Repeated]'; }
       }
       seen.add(v);
       var copied = v instanceof Error

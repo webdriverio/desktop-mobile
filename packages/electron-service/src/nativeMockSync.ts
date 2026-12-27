@@ -139,10 +139,14 @@ export async function readNativeMocks(
           if (ancestors.includes(v)) {
             return '[Circular]';
           }
+          // Returning a deeply nested value over CDP can crash the app.
+          if (ancestors.length >= 100) {
+            return '[Too deep]';
+          }
           if (seen.has(v)) {
             repeats += 1 + Object.keys(v).length;
             if (repeats > 100_000) {
-              throw new Error('too many repeated values to copy');
+              return '[Repeated]';
             }
           }
           seen.add(v);
