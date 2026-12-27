@@ -459,8 +459,8 @@ export default class TauriLaunchService {
             const basePort = mergedOptions.crabnebulaBackendPort ?? 3000;
             for (let i = 0; i < instances.length; i++) {
               if (apps[i].options.crabnebulaManageBackend ?? true) {
-                const port = basePort + i * 2;
-                await this.backendPortManager.allocatePortPair(port, port + 1);
+                const preferredPort = basePort + i * 2;
+                const { port } = await this.backendPortManager.allocatePortPair(preferredPort, preferredPort + 1);
                 backendPorts[i] = port;
               }
             }

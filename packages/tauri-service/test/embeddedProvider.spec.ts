@@ -367,7 +367,7 @@ describe('embedded lifecycle races', () => {
     return requests;
   }
 
-  it('enforces startTimeout even while the HTTP request is stalled', async () => {
+  it('should enforce startTimeout even while the HTTP request is stalled', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     const requests = stallFetch();
     const result = startEmbeddedDriver('/app', [], 4445, { startTimeout: 20 }).catch((error: unknown) => error);
@@ -382,7 +382,7 @@ describe('embedded lifecycle races', () => {
     { statusPollTimeout: 8000, expectedMs: 8000 },
     { statusPollTimeout: undefined, expectedMs: 5000 },
   ])(
-    'aborts a stalled startup /status request after $expectedMs ms when statusPollTimeout is $statusPollTimeout',
+    'should abort a stalled startup /status request after $expectedMs ms when statusPollTimeout is $statusPollTimeout',
     async ({ statusPollTimeout, expectedMs }) => {
       const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
       let firstSignal: AbortSignal | undefined;
@@ -407,7 +407,7 @@ describe('embedded lifecycle races', () => {
     },
   );
 
-  it('stops polling immediately when the child exits during startup', async () => {
+  it('should stop polling immediately when the child exits during startup', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     const requests = stallFetch();
     const result = startEmbeddedDriver('/app', [], 4445, {});
@@ -419,7 +419,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('preserves both a startup failure and a cleanup failure', async () => {
+  it('should preserve both a startup failure and a cleanup failure', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     stallFetch();
     const cleanup = new Error('permission denied');
@@ -436,7 +436,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('removes startup listeners and timers when ready', async () => {
+  it('should remove startup listeners and timers when ready', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ value: { ready: true } }) });
     await startEmbeddedDriver('/app', [], 4445, {});
@@ -446,7 +446,7 @@ describe('embedded lifecycle races', () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  it('rejects if a child still has not exited after SIGKILL and removes its waiters', async () => {
+  it('should reject if a child still has not exited after SIGKILL and remove its waiters', async () => {
     const { stopEmbeddedDriver } = await import('../src/embeddedProvider.js');
     vi.mocked(child.kill).mockReturnValue(false);
     const stopped = stopEmbeddedDriver({ proc: child, logHandlers: [] }).catch((error: unknown) => error);
@@ -459,7 +459,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('waits for exit after SIGKILL instead of returning when the signal is sent', async () => {
+  it('should wait for exit after SIGKILL instead of returning when the signal is sent', async () => {
     const { stopEmbeddedDriver } = await import('../src/embeddedProvider.js');
     vi.mocked(child.kill).mockReturnValue(true);
     let stopped = false;
