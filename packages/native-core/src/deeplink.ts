@@ -70,7 +70,9 @@ export function getPlatformCommand(url: string, platform: string): { command: st
     case 'darwin':
       return {
         command: 'open',
-        args: [url],
+        // If any character isn't allowed in a URL, `open` encodes the whole URL again, `%` included.
+        // Encoding those characters here, and keeping existing escapes, stops that.
+        args: [encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1')],
       };
 
     case 'linux':

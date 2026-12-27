@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 
 import { executeDeeplinkCommand, getPlatformCommand, validateDeeplinkUrl } from '../src/deeplink.js';
@@ -53,6 +55,18 @@ describe('deeplink', () => {
       });
     });
 
+    it.each([
+      [
+        'myapp://a?next=https%3A%2F%2Fb.com%2F%3Fc%3D1%26d%3D2%23e',
+        'myapp://a?next=https%3A%2F%2Fb.com%2F%3Fc%3D1%26d%3D2%23e',
+      ],
+      ['myapp://a?name=J%20D&tags[]=1', 'myapp://a?name=J%20D&tags%5B%5D=1'],
+      ['myapp://a?name=J D|é#top', 'myapp://a?name=J%20D%7C%C3%A9#top'],
+      ['myapp://a?b=%2520&c=100%', 'myapp://a?b=%2520&c=100%25'],
+    ])('should encode only what a URL does not allow on macOS: %s', (url, expected) => {
+      expect(getPlatformCommand(url, 'darwin').args).toEqual([expected]);
+    });
+
     it('should return gio open on Linux', () => {
       expect(getPlatformCommand('myapp://test', 'linux')).toEqual({
         command: 'gio',
@@ -77,6 +91,28 @@ describe('deeplink', () => {
       const env = { CUSTOM: 'value' };
       await executeDeeplinkCommand('open', ['myapp://test'], env);
       expect(spawn).toHaveBeenCalledWith('open', ['myapp://test'], expect.objectContaining({ env }));
+    });
+
+    it('should reject when the command fails to start', async () => {
+      const { spawn } = await import('node:child_process');
+      const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+      vi.mocked(spawn).mockImplementationOnce(() => {
+        process.nextTick(() => child.emit('error', new Error('ENOENT')));
+        return child as unknown as ChildProcess;
+      });
+      await expect(executeDeeplinkCommand('missing', ['myapp://test'])).rejects.toThrow(
+        'Failed to trigger deeplink: ENOENT',
+      );
+    });
+
+    it('should reject when spawn throws', async () => {
+      const { spawn } = await import('node:child_process');
+      vi.mocked(spawn).mockImplementationOnce(() => {
+        throw new Error('Spawn failed');
+      });
+      await expect(executeDeeplinkCommand('open', ['myapp://test'])).rejects.toThrow(
+        'Failed to trigger deeplink: Spawn failed',
+      );
     });
   });
 });

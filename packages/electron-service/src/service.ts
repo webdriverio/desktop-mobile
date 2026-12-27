@@ -1,5 +1,5 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
-import { forEachInstance, runOnEachInstance } from '@wdio/native-core';
+import { forEachInstance, runOnEachInstance, validateDeeplinkUrl } from '@wdio/native-core';
 import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type {
   AbstractFn,
@@ -31,7 +31,7 @@ import { mock, multiremoteRootError } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
 import { resetAllMocks } from './commands/resetAllMocks.js';
 import { restoreAllMocks } from './commands/restoreAllMocks.js';
-import { triggerDeeplink, validateDeeplinkUrl } from './commands/triggerDeeplink.js';
+import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
