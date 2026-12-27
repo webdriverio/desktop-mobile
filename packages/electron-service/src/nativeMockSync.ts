@@ -19,6 +19,14 @@ type CallRecord = {
   __error?: string;
 };
 
+type InnerMock = {
+  mock?: {
+    calls?: unknown[][];
+    results?: Array<{ type: 'return' | 'throw'; value: unknown }>;
+    invocationCallOrder?: number[];
+  };
+};
+
 export interface NativeMockReadTarget {
   id: string;
   accessor: MockAccessor;
@@ -149,15 +157,7 @@ export async function readNativeMocks(
           const target = item.path.reduce<unknown>(
             (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
             electron,
-          ) as
-            | {
-                mock?: {
-                  calls?: unknown[][];
-                  results?: Array<{ type: 'return' | 'throw'; value: unknown }>;
-                  invocationCallOrder?: number[];
-                };
-              }
-            | undefined;
+          ) as InnerMock | undefined;
           // The app may have replaced the spy, so keep the calls already synced.
           if (!target?.mock) {
             out[id] = { calls: [], results: [], unchanged: true };
