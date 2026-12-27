@@ -126,7 +126,7 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 ## Browser Mode
 
-With `mode: 'browser'`, the frontend runs in Chrome against your dev server. The service adds no `browser.electrobun` in browser mode, so there's no `execute` or `mock`, and calling `browser.electrobun.execute()` fails with a `TypeError` rather than an error that explains why ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).
+With `mode: 'browser'`, the frontend runs in Chrome against your dev server. There's no app to run `browser.electrobun` calls in, so its methods all throw. Use `browser.execute()` to run code in the page.
 
 `captureBackendLogs` and `captureFrontendLogs` do nothing in browser mode: there's no app process.
 
