@@ -101,8 +101,8 @@ pub async fn set_rect(
   let window = current_window(&state, &session_id).await?;
   // A window manager can ignore a new size or position until the window is back to normal
   window.leave_fullscreen().await?;
-  window.change(|w| w.is_minimized(), |w| w.set_minimized(false), |w| !w.is_minimized()).await?;
-  window.change(|w| w.is_maximized(), |w| w.set_maximized(false), |w| !w.is_maximized()).await?;
+  window.leave_minimized().await?;
+  window.leave_maximized().await?;
 
   let (current, frame) = window.run(|w| (window_rect(w), window_frame_size(w))).await?;
   let target = Rect {
@@ -147,6 +147,7 @@ pub async fn maximize(
 ) -> WebDriverResult {
   let window = current_window(&state, &session_id).await?;
   window.leave_fullscreen().await?;
+  window.leave_minimized().await?;
   window.change(|w| !w.is_maximized(), |w| w.set_maximized(true), |w| w.is_maximized()).await?;
   Ok(WebDriverResponse::success(window.settled_rect().await?))
 }
@@ -157,8 +158,13 @@ pub async fn minimize(
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
   let window = current_window(&state, &session_id).await?;
-  window.leave_fullscreen().await?;
-  window.change(|w| !w.is_minimized(), |w| w.set_minimized(true), |w| w.is_minimized()).await?;
+  let was_fullscreen = window.leave_fullscreen().await?;
+  window.minimize().await?;
+  if was_fullscreen && cfg!(target_os = "macos") {
+    // macOS brings back a window that was minimized before it finished leaving fullscreen
+    window.change(|_| true, |_| {}, |w| !w.is_minimized()).await?;
+    window.minimize().await?;
+  }
   Ok(WebDriverResponse::success(window.run(window_rect).await?))
 }
 
@@ -168,6 +174,7 @@ pub async fn fullscreen(
   Path(session_id): Path<String>,
 ) -> WebDriverResult {
   let window = current_window(&state, &session_id).await?;
+  window.leave_minimized().await?;
   let before = window.run(window_rect).await?;
   window
     .change(
@@ -313,9 +320,14 @@ impl CurrentWindow {
     self.settled_rect().await
   }
 
-  async fn leave_fullscreen(&self) -> Result<(), WebDriverErrorResponse> {
+  async fn minimize(&self) -> Result<(), WebDriverErrorResponse> {
+    self.change(|w| !w.is_minimized(), |w| w.set_minimized(true), |w| w.is_minimized()).await
+  }
+
+  /// Returns whether the window was fullscreen.
+  async fn leave_fullscreen(&self) -> Result<bool, WebDriverErrorResponse> {
     if self.run(|w| w.fullscreen().is_none()).await? {
-      return Ok(());
+      return Ok(false);
     }
     let before = self.run(window_rect).await?;
     self
@@ -323,6 +335,30 @@ impl CurrentWindow {
         |_| true,
         |w| w.set_fullscreen(None),
         move |w| w.fullscreen().is_none() && window_rect(w) != before,
+      )
+      .await?;
+    self.settled_rect().await.map(|_| true)
+  }
+
+  async fn leave_minimized(&self) -> Result<(), WebDriverErrorResponse> {
+    if !self.run(|w| w.is_minimized()).await? {
+      return Ok(());
+    }
+    self.change(|_| true, |w| w.set_minimized(false), |w| !w.is_minimized()).await?;
+    self.settled_rect().await.map(|_| ())
+  }
+
+  async fn leave_maximized(&self) -> Result<(), WebDriverErrorResponse> {
+    if !self.run(|w| w.is_maximized()).await? {
+      return Ok(());
+    }
+    let before = self.run(window_rect).await?;
+    self
+      .change(
+        |_| true,
+        |w| w.set_maximized(false),
+        // On Linux the new rect arrives in a later event than the new state
+        move |w| !w.is_maximized() && window_rect(w) != before,
       )
       .await?;
     self.settled_rect().await.map(|_| ())

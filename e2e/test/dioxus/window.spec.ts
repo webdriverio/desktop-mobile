@@ -19,6 +19,11 @@ describe('Dioxus window management', () => {
 
 describe('Embedded driver window commands', () => {
   const getViewport = () => browser.execute(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  // Windows moves a minimized window far off screen, and focus emulation keeps its page visible
+  const isMinimized = async () =>
+    process.platform === 'win32'
+      ? (await browser.getWindowRect()).x < -10_000
+      : browser.execute(() => document.visibilityState === 'hidden');
   const expectClose = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
   let original: Awaited<ReturnType<typeof browser.getWindowRect>>;
 
@@ -76,6 +81,7 @@ describe('Embedded driver window commands', () => {
     if (process.platform !== 'win32') {
       this.skip();
     }
+    const before = await getViewport();
     await browser.minimizeWindow();
 
     const page = await browser.execute(() => {
@@ -93,6 +99,7 @@ describe('Embedded driver window commands', () => {
       return { hasFocus: document.hasFocus(), visibility: document.visibilityState, blurred };
     });
     expect(page).toEqual({ hasFocus: true, visibility: 'visible', blurred: true });
+    expect(await getViewport()).toEqual(before);
   });
 
   describe('with a window manager', () => {
@@ -123,6 +130,29 @@ describe('Embedded driver window commands', () => {
       await browser.minimizeWindow();
       await expect(browser).toHaveTitle(/.+/);
       expect(await browser.execute(() => document.readyState)).toBe('complete');
+    });
+
+    it('should maximize a minimized window', async () => {
+      await browser.minimizeWindow();
+      const maximized = await browser.maximizeWindow();
+
+      expect(maximized.width).toBeGreaterThan(original.width);
+      await browser.waitUntil(async () => !(await isMinimized()));
+    });
+
+    it('should make a minimized window fullscreen', async () => {
+      await browser.minimizeWindow();
+      const rect = await browser.fullscreenWindow();
+
+      expect(rect.width).toBeGreaterThan(original.width);
+      await browser.waitUntil(async () => !(await isMinimized()));
+    });
+
+    it('should minimize a fullscreen window', async () => {
+      await browser.fullscreenWindow();
+      await browser.minimizeWindow();
+
+      await browser.waitUntil(isMinimized);
     });
   });
 });
