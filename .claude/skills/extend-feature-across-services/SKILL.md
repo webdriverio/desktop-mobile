@@ -62,7 +62,7 @@ Check that a linked issue is still open before you rely on it.
 
 ## 3. Design it once
 
-**Pick the API before anyone merges it.** Use the same method, option and type names, arguments and results in every service. Changing a released name is a breaking change that waits for a major, so a name that only suits one framework is worth raising while the PR is open. The first implementation isn't automatically the right one: if another service already does it better, converge on that.
+**Pick the API before anyone merges it.** Use the same method, option and type names, arguments and results in every service. Changing a released name is a breaking change, which waits for a major once a service is stable, so a name that only suits one framework is worth raising while the PR is open. The first implementation isn't automatically the right one: if another service already does it better, converge on that.
 
 **Then decide what to share,** in this order:
 
@@ -96,7 +96,7 @@ Everything else is a follow-up. Don't ask a contributor to change services they 
 - Use one PR when the change is small and the same everywhere, or when the services would otherwise behave differently between releases.
 - Otherwise, use one PR for the shared code, then one per service once it's merged. Base each on `main`: a stacked PR can merge into its base branch and never reach `main`.
 - Track what's left in one checklist issue, not one issue per service. Add to an issue that already covers it.
-- Keep breaking changes in their own PR. They wait for the next major.
+- Keep breaking changes in their own PR. For a stable package they wait for the next major; 0.x and `-next` packages can take them now (see [AGENTS.md](../../../AGENTS.md)).
 
 ## 5. Report
 
