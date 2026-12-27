@@ -335,10 +335,8 @@ describe('Mock API', () => {
 
       it("should replace a result that can't be copied, and keep the calls", async () => {
         const mock = await createMock('app', 'getName');
-        const circular: Record<string, unknown> = {};
-        circular.self = circular;
         const results = [
-          { type: 'return', value: circular },
+          { type: 'return', value: 1n },
           { type: 'return', value: 'fine' },
         ];
         mockExecute.mockImplementation(async (fn, ...args) =>
@@ -353,9 +351,23 @@ describe('Mock API', () => {
         expect(returnedMock.mock.calls).toStrictEqual([['a'], ['b']]);
         expect(returnedMock.mock.results[0]).toStrictEqual({
           type: 'return',
-          value: expect.stringContaining('[unserializable: Converting circular structure to JSON'),
+          value: expect.stringContaining('[unserializable: '),
         });
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
+      });
+
+      it('should replace only the reference that closes a cycle, and copy large values in full', async () => {
+        const mock = await createMock('app', 'getName');
+        const cyclic: Record<string, unknown> = { id: 1 };
+        cyclic.self = cyclic;
+        const owner = { name: 'x' };
+        const rows = Array.from({ length: 20_000 }, (_, id) => ({ id, owner }));
+        const getName = { mock: { calls: [[cyclic, rows]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ id: 1, self: '[Circular]' }, rows]]);
       });
 
       it("should not run the mock's implementation in the test process when syncing its calls", async () => {

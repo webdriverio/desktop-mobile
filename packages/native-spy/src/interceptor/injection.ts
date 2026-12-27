@@ -26,17 +26,30 @@ export function buildRegistrationCheckScript(mockName: string): string {
   return `() => typeof ${mockLookupExpr(mockName)} === 'function'`;
 }
 
-// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore. The cap keeps a graph of
-// repeated objects, which JSON copies once per occurrence, from exhausting the app.
-const CALL_DATA_MAX_NODES = 10_000;
+// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore. JSON copies a
+// repeated object once per occurrence, so the cap on repeats keeps a graph of them from exhausting the app.
+const CALL_DATA_MAX_REPEATS = 100_000;
 const CALL_DATA_REPLACER = `function() {
-    var nodes = 0;
+    var seen = new WeakSet();
+    var ancestors = [];
+    var repeats = 0;
     return function(_k, v) {
-      if (++nodes > ${CALL_DATA_MAX_NODES}) { throw new Error('too many values to copy'); }
+      // JSON.stringify calls this with the object that holds v as \`this\`
+      while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) { ancestors.pop(); }
       if (typeof v === 'function') { return '[Function]'; }
       if (v === undefined) { return { __wdioUndefined: true }; }
-      if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
-      return v;
+      if (v === null || typeof v !== 'object') { return v; }
+      if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
+      if (seen.has(v)) {
+        repeats += 1 + Object.keys(v).length;
+        if (repeats > ${CALL_DATA_MAX_REPEATS}) { throw new Error('too many repeated values to copy'); }
+      }
+      seen.add(v);
+      var copied = v instanceof Error
+        ? { __wdioError: true, name: v.name, message: v.message, stack: v.stack }
+        : v;
+      ancestors.push(copied);
+      return copied;
     };
   }`;
 

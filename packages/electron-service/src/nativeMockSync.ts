@@ -120,10 +120,12 @@ export async function readNativeMocks(
     async (electron, items) => {
       // JSON has no undefined or Error, so mark them for parseCallData to restore.
       const replacer = () => {
-        let nodes = 0;
-        return (_k: string, v: unknown) => {
-          if (++nodes > 10_000) {
-            throw new Error('too many values to copy');
+        const seen = new WeakSet<object>();
+        const ancestors: unknown[] = [];
+        let repeats = 0;
+        return function (this: unknown, _k: string, v: unknown) {
+          while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+            ancestors.pop();
           }
           if (typeof v === 'function') {
             return '[Function]';
@@ -131,10 +133,23 @@ export async function readNativeMocks(
           if (v === undefined) {
             return { __wdioUndefined: true };
           }
-          if (v instanceof Error) {
-            return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
+          if (v === null || typeof v !== 'object') {
+            return v;
           }
-          return v;
+          if (ancestors.includes(v)) {
+            return '[Circular]';
+          }
+          if (seen.has(v)) {
+            repeats += 1 + Object.keys(v).length;
+            if (repeats > 100_000) {
+              throw new Error('too many repeated values to copy');
+            }
+          }
+          seen.add(v);
+          const copied =
+            v instanceof Error ? { __wdioError: true, name: v.name, message: v.message, stack: v.stack } : v;
+          ancestors.push(copied);
+          return copied;
         };
       };
       // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
