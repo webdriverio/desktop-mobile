@@ -15,8 +15,8 @@ use crate::webdriver::element::{numbered_js_ref_prefix, ElementRef, ELEMENT_KEY}
 use crate::webdriver::locator::LocatorStrategy;
 use crate::webdriver::SessionManager;
 
-/// Allocates a candidate element or shadow root reference, runs `lookup` with its JS variable
-/// name, and registers the reference in the session's store only after `lookup` reports a match.
+/// Stores a reference only if `lookup` finds a match. `lookup` gets the JS variable name to keep the
+/// match under.
 pub(crate) async fn find_and_store_element<F, Fut, E>(
   sessions: &RwLock<SessionManager>,
   session_id: &str,

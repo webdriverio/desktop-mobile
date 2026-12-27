@@ -20,14 +20,11 @@ pub struct ElementRef {
 }
 
 impl ElementRef {
-  /// Creates a new element reference with a fresh ID and JS variable name without inserting it
-  /// into an [`ElementStore`].
   pub fn new() -> Self {
     Self::from_id(Uuid::new_v4().to_string())
   }
 
   fn from_id(id: String) -> Self {
-    // Remove hyphens from the ID for a valid JS variable name
     let js_ref = format!("{ELEMENT_VAR_PREFIX}{}", id.replace('-', ""));
     Self { id, js_ref }
   }
@@ -50,13 +47,11 @@ impl ElementStore {
     Self { elements: HashMap::new() }
   }
 
-  /// Store a new element and return its reference
   #[cfg(test)]
   pub fn store(&mut self) -> ElementRef {
     self.insert_ref(ElementRef::new())
   }
 
-  /// Stores a previously allocated element reference and returns it.
   pub fn insert_ref(&mut self, elem_ref: ElementRef) -> ElementRef {
     self.elements.insert(elem_ref.id.clone(), elem_ref.clone());
     elem_ref
@@ -101,13 +96,11 @@ impl ElementStore {
     self.elements.get(id)
   }
 
-  /// Returns the number of stored element references.
   #[cfg(test)]
   pub fn len(&self) -> usize {
     self.elements.len()
   }
 
-  /// Returns `true` if no element references are stored.
   #[cfg(test)]
   pub fn is_empty(&self) -> bool {
     self.elements.is_empty()
