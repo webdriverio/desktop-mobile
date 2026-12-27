@@ -214,10 +214,21 @@
       ],
       "cache": false
     },
+    "@wdio/bundler#test": {
+      "dependsOn": [
+        "^build",
+        "build",
+        "@wdio/electron-service#build"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
+    },
     "@wdio/bundler#test:integration": {
       "dependsOn": [
         "^build",
-        "build"
+        "build",
+        "@wdio/electron-service#build"
       ],
       "outputs": [
         "coverage/**"
