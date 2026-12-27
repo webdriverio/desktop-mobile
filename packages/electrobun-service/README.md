@@ -128,6 +128,8 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 With `mode: 'browser'`, the frontend runs in Chrome against your dev server. The service adds no `browser.electrobun` in browser mode, so there's no `execute` or `mock`, and calling `browser.electrobun.execute()` fails with a `TypeError` rather than an error that explains why ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).
 
+`captureBackendLogs` and `captureFrontendLogs` do nothing in browser mode: there's no app process.
+
 All capabilities in a run must use the same `mode`; mixing `'native'` and `'browser'` throws a `SevereServiceError`. Each capability opens its own `devServerUrl`, or the service-level one if it sets none.
 
 The `devServer` service option has the launcher start your dev server before the run, wait until `devServerUrl` answers, and stop it afterwards, or when startup fails. It takes a shell command (`'pnpm dev'`), an object (`{ command, cwd, env, timeoutMs, reuseExistingServer }`) or an `async () => ({ url, close })` function.
