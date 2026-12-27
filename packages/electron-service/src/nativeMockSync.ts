@@ -140,7 +140,7 @@ export async function readNativeMocks(
           if (ancestors.includes(v)) {
             return '[Circular]';
           }
-          if (++objects > 1_000_000) {
+          if (++objects > 1e6) {
             throw new Error('too many values to copy');
           }
           if (ancestors.length >= 100) {
@@ -148,7 +148,7 @@ export async function readNativeMocks(
           }
           if (seen.has(v)) {
             repeats += 1 + Object.keys(v).length;
-            if (repeats > 100_000) {
+            if (repeats > 1e5) {
               return '[Repeated]';
             }
           }
