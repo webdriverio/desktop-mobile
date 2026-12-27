@@ -235,6 +235,10 @@
         "^build",
         "build"
       ],
+      "env": [
+        "RUNNER_OS",
+        "RUNNER_ARCH"
+      ],
       "outputs": [
         "coverage/**"
       ]
