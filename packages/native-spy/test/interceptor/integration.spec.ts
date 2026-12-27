@@ -359,7 +359,7 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
   });
 
-  it('should mark functions in both arguments and results', () => {
+  it('should mark a function that is a whole argument or result', () => {
     const { win, mock } = setup();
     mock.mockReturnValueOnce(() => 1);
     mock(() => 1);
@@ -367,6 +367,13 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     const data = read(win);
     expect(data.calls).toStrictEqual([['[Function]']]);
     expect(data.results).toStrictEqual([{ type: 'return', value: '[Function]' }]);
+  });
+
+  it('should leave functions out of objects', () => {
+    const { win, mock } = setup();
+    mock({ id: 1, onDone: () => 1, nested: { id: 2, onDone: () => 1 } });
+
+    expect(read(win).calls).toStrictEqual([[{ id: 1, nested: { id: 2 } }]]);
   });
 
   it('should replace only the reference that closes a cycle', () => {

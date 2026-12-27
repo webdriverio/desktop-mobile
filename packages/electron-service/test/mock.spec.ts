@@ -370,6 +370,21 @@ describe('Mock API', () => {
         expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ id: 1, self: '[Circular]' }, rows]]);
       });
 
+      it('should mark a function that is a whole argument, and leave it out of objects', async () => {
+        const mock = await createMock('app', 'getName');
+        const onDone = () => 1;
+        const getName = {
+          mock: { calls: [[onDone, { id: 1, onDone }]], results: [{ type: 'return', value: onDone }] },
+        };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        const { calls, results } = (mock as unknown as Mock).mock;
+        expect(calls).toStrictEqual([['[Function]', { id: 1 }]]);
+        expect(results).toStrictEqual([{ type: 'return', value: '[Function]' }]);
+      });
+
       it('should stop copying a value that nests too deep', async () => {
         const mock = await createMock('app', 'getName');
         let node: Record<string, unknown> = {};

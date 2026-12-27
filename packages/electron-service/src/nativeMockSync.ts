@@ -129,7 +129,7 @@ export async function readNativeMocks(
             ancestors.pop();
           }
           if (typeof v === 'function') {
-            return '[Function]';
+            return ancestors.length === 0 ? '[Function]' : v;
           }
           if (v === undefined) {
             return { __wdioUndefined: true };

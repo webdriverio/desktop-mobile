@@ -42,7 +42,8 @@ const CALL_DATA_REPLACER = `function() {
     return function(_k, v) {
       // JSON.stringify calls this with the object that holds v as \`this\`
       while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) { ancestors.pop(); }
-      if (typeof v === 'function') { return '[Function]'; }
+      // Inside an object or array, leave a function to JSON
+      if (typeof v === 'function') { return ancestors.length === 0 ? '[Function]' : v; }
       if (v === undefined) { return { __wdioUndefined: true }; }
       if (v === null || typeof v !== 'object') { return v; }
       if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
