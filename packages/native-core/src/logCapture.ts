@@ -20,6 +20,8 @@ import type { Readable } from 'node:stream';
 
 import { createLogger } from '@wdio/native-utils';
 
+import { bindLogContext } from './logWriter.js';
+
 const log = createLogger('native-core', 'launcher');
 
 export interface StreamLogCaptureOptions {
@@ -75,6 +77,7 @@ export function createLogCapture(opts: StreamLogCaptureOptions): ReadlineInterfa
     crlfDelay: Infinity,
   });
 
+  const forwardLine = bindLogContext(onLine);
   rl.on('line', (line: string) => {
     if (onStartupDetected && startupMarkers?.some((m) => line.includes(m))) {
       onStartupDetected();
@@ -83,7 +86,7 @@ export function createLogCapture(opts: StreamLogCaptureOptions): ReadlineInterfa
       onErrorDetected(`Failed to bind: ${line}`);
     }
 
-    onLine(line, instanceId);
+    forwardLine(line, instanceId);
   });
 
   rl.on('error', (err) => {

@@ -90,7 +90,7 @@ sudo apt-get install webkitgtk-webdriver xvfb     # Ubuntu 26.04+, Debian 13+
 
 ### `browser.electrobun.execute(script, ...args)`
 
-Runs a function or a string of code in the app's webview and resolves with its result. A function, or a string holding a function's source, receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression; it doesn't get `args` ([#1185](https://github.com/webdriverio/desktop-mobile/issues/1185)). On the multiremote root, it runs in every instance and resolves with one result per instance.
+Runs a function or a string of code in the app's webview and resolves with its result. A function, or a string holding a function's source, receives an object with optional `log` helpers, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body with `args` bound to `arguments` and returns the value of a single expression. On the multiremote root, it runs in every instance and resolves with one result per instance.
 
 DOM nodes and lists in the result:
 
@@ -126,7 +126,9 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 ## Browser Mode
 
-With `mode: 'browser'`, the frontend runs in Chrome against your dev server. The service adds no `browser.electrobun` in browser mode, so there's no `execute` or `mock`, and calling `browser.electrobun.execute()` fails with a `TypeError` rather than an error that explains why ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).
+With `mode: 'browser'`, the frontend runs in Chrome against your dev server. There's no app to run `browser.electrobun` calls, so its methods all throw. Use `browser.execute()` to run code in the page.
+
+`captureBackendLogs` and `captureFrontendLogs` do nothing in browser mode: there's no app process.
 
 All capabilities in a run must use the same `mode`; mixing `'native'` and `'browser'` throws a `SevereServiceError`. Each capability opens its own `devServerUrl`, or the service-level one if it sets none.
 
@@ -178,8 +180,6 @@ Most of the gaps come from Electrobun or CEF, not the service. On macOS, CEF can
 | An app with one window            | ⚠️ A lone CEF window doesn't always appear in `/json`, so the service can fail to find it. Opening a second window after the first's `dom-ready` avoids it, as the E2E fixture does | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
 | `emitEvent`                       | ❌ Not implemented: Bun's event bus can't be reached from the test                                                                                                                  | ❌                                                                                                                                     | ❌                                                                                                                                                                             |
 | Browser mode, standalone sessions | ✅                                                                                                                                                                                  | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
-
-With a capabilities array whose entries set different `appBinaryPath`s, every worker starts the first capability's app ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)). Multiremote isn't affected.
 
 ## License
 

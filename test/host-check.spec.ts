@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI_COPY = 'packages/tauri-plugin-webdriver/src/server/host_check.rs';
 const DIOXUS_COPY = 'packages/dioxus-embedded-driver/src/server/host_check.rs';
 

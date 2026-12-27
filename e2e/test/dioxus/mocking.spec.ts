@@ -34,6 +34,15 @@ describe('Dioxus mocking', () => {
     expect(browser.dioxus.isMockFunction('no_such')).toBe(false);
   });
 
+  it('should report isMockFunction false once the mock is restored', async () => {
+    const mock = await browser.dioxus.mock('get_platform_info');
+    expect(browser.dioxus.isMockFunction('get_platform_info')).toBe(true);
+
+    await mock.mockRestore();
+
+    expect(browser.dioxus.isMockFunction('get_platform_info')).toBe(false);
+  });
+
   it('should clearAllMocks without restoring', async () => {
     const mock = await browser.dioxus.mock('get_platform_info');
     await mock.mockReturnValue({ os: 'x' });
@@ -83,5 +92,121 @@ describe('Dioxus mocking', () => {
         () => undefined,
       ),
     ).rejects.toThrow(/^get_platform_info is not mocked in this window$/);
+  });
+
+  describe('mock object functionality', () => {
+    const invokeInfo = () => browser.dioxus.execute(({ invoke }) => invoke('get_platform_info'));
+    // A rejection is caught in the page, so the test reads the value the app would see.
+    const invokeError = () =>
+      browser.dioxus.execute(async ({ invoke }) => {
+        try {
+          return { resolved: await invoke('get_platform_info') };
+        } catch (e) {
+          return { rejected: e instanceof Error ? `Error: ${e.message}` : e };
+        }
+      });
+
+    it('should use mockImplementation', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockImplementation(() => ({ os: 'implemented' }));
+
+      expect(await invokeInfo()).toEqual({ os: 'implemented' });
+      await mock.update();
+      expect(mock.mock.calls).toHaveLength(1);
+    });
+
+    it('should use mockImplementationOnce in order, then fall back to the default', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockImplementation(() => ({ os: 'default' }));
+      await mock.mockImplementationOnce(() => ({ os: 'first' }));
+      await mock.mockImplementationOnce(() => ({ os: 'second' }));
+
+      expect(await invokeInfo()).toEqual({ os: 'first' });
+      expect(await invokeInfo()).toEqual({ os: 'second' });
+      expect(await invokeInfo()).toEqual({ os: 'default' });
+    });
+
+    it('should use mockReturnValueOnce in order, then fall back to the default', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockReturnValue({ os: 'default' });
+      await mock.mockReturnValueOnce({ os: 'first' });
+      await mock.mockReturnValueOnce({ os: 'second' });
+
+      expect(await invokeInfo()).toEqual({ os: 'first' });
+      expect(await invokeInfo()).toEqual({ os: 'second' });
+      expect(await invokeInfo()).toEqual({ os: 'default' });
+    });
+
+    it('should use mockResolvedValue and mockResolvedValueOnce', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockResolvedValue({ os: 'default' });
+      await mock.mockResolvedValueOnce({ os: 'once' });
+
+      expect(await invokeInfo()).toEqual({ os: 'once' });
+      expect(await invokeInfo()).toEqual({ os: 'default' });
+    });
+
+    it('should reject with mockRejectedValue, keeping an Error message', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockRejectedValue('plain error');
+      expect(await invokeError()).toEqual({ rejected: 'plain error' });
+
+      await mock.mockRejectedValue(new Error('connection failed'));
+      expect(await invokeError()).toEqual({ rejected: 'Error: connection failed' });
+    });
+
+    it('should use mockRejectedValueOnce in order, then fall back to the default', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockRejectedValue(new Error('default error'));
+      await mock.mockRejectedValueOnce(new Error('first error'));
+      await mock.mockRejectedValueOnce('second error');
+
+      expect(await invokeError()).toEqual({ rejected: 'Error: first error' });
+      expect(await invokeError()).toEqual({ rejected: 'second error' });
+      expect(await invokeError()).toEqual({ rejected: 'Error: default error' });
+    });
+
+    it('should clear the history with mockClear and keep the implementation', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockReturnValue({ os: 'kept' });
+      await invokeInfo();
+      await invokeInfo();
+      await mock.update();
+      expect(mock.mock.calls).toHaveLength(2);
+
+      await mock.mockClear();
+      await mock.update();
+
+      expect(mock.mock.calls).toStrictEqual([]);
+      expect(await invokeInfo()).toEqual({ os: 'kept' });
+    });
+
+    it('should drop the implementation, the once-queue and the history with mockReset', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockReturnValue({ os: 'default' });
+      await mock.mockImplementationOnce(() => ({ os: 'once' }));
+      await invokeInfo();
+      await mock.mockImplementationOnce(() => ({ os: 'queued' }));
+      await mock.update();
+
+      await mock.mockReset();
+      await mock.update();
+
+      expect(mock.mock.calls).toStrictEqual([]);
+      // With no implementation the mock returns undefined, which the bridge may hand back as null.
+      expect([undefined, null]).toContain(await invokeInfo());
+    });
+
+    it('should call the real command again after mockRestore', async () => {
+      const mock = await browser.dioxus.mock('get_platform_info');
+      await mock.mockReturnValue({ os: 'mocked' });
+
+      await mock.mockRestore();
+
+      const result = (await invokeInfo()) as { os: string; arch: string };
+      expect(result.os).not.toBe('mocked');
+      expect(typeof result.arch).toBe('string');
+      expect(browser.dioxus.isMockFunction('get_platform_info')).toBe(false);
+    });
   });
 });

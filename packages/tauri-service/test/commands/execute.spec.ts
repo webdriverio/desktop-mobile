@@ -561,7 +561,7 @@ describe('execute — external and CrabNebula providers (WebDriver)', () => {
     });
 
     it("should throw the script's error", async () => {
-      browser = externalBrowser({ ok: false, error: 'Test error from execute' });
+      browser = externalBrowser({ ok: false, message: 'Test error from execute' });
 
       await expect(execute(browser, '() => { throw new Error("x") }')).rejects.toMatchObject({
         message: 'Test error from execute',

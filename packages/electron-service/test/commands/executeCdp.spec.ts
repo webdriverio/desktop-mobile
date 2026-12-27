@@ -87,6 +87,12 @@ describe('execute Command', () => {
     expect(callDeclaration(0, 1, 2, 3)).toBe(6);
   });
 
+  it('should return NaN as it is', async () => {
+    vi.mocked(client.send).mockResolvedValueOnce({ result: { type: 'number', unserializableValue: 'NaN' } });
+
+    await expect(execute(globalThis.browser, client, () => Number.NaN)).resolves.toBeNaN();
+  });
+
   it('should strip a first parameter named electron', async () => {
     await execute(globalThis.browser, client, (electron) => electron.app.getName());
     expect(lastDeclaration()).toBe('() => electron.app.getName()');
@@ -304,8 +310,22 @@ describe('execute Command', () => {
 
     vi.mocked(client.send).mockClear();
     await execute(globalThis.browser, client, '// helper\nfunction (electron, a) { return a + 1; }', 41);
-    const fnDecl = (vi.mocked(client.send).mock.calls[0][1] as { functionDeclaration: string }).functionDeclaration;
+    const fnDecl = lastDeclaration();
+    expect(fnDecl).toMatch(/^\(\/\/ helper\r?\nfunction\(a\)/);
     expect(new Function(`return (${fnDecl})`)()(41)).toBe(42);
+
+    vi.mocked(client.send).mockClear();
+    await execute(globalThis.browser, client, '/* helper */\nasync function (electron, a) { return a + 1; }', 41);
+    const asyncFnDecl = lastDeclaration();
+    expect(asyncFnDecl).toMatch(/^\(\/\* helper \*\/\r?\nasync function\(a\)/);
+    expect(await new Function(`return (${asyncFnDecl})`)()(41)).toBe(42);
+  });
+
+  it('should not wrap an arrow parameter starting with `function` (e.g. `function$ => 1`) in extra parens', async () => {
+    await execute(globalThis.browser, client, 'function$ => 1');
+    const decl = lastDeclaration();
+    expect(decl).toBe('function () { return (function$ => 1\n)(globalThis.electron, ...arguments); }\n');
+    expect(callDeclaration(0)).toBe(1);
   });
 
   it('should route anonymous function expression strings through recast and strip the electron param', async () => {

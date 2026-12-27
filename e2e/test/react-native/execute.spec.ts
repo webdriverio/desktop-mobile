@@ -24,6 +24,13 @@ describe('React Native execute', () => {
     expect(result).toEqual({ n: 1, s: 'x', b: true, arr: [1, 2, 3], obj: { k: 'v' } });
   });
 
+  it('should return NaN, infinities, -0 and a BigInt as they are', async () => {
+    expect(await browser.reactNative.execute(() => Number.NaN)).toBeNaN();
+    expect(await browser.reactNative.execute(() => Number.NEGATIVE_INFINITY)).toBe(Number.NEGATIVE_INFINITY);
+    expect(await browser.reactNative.execute(() => -0)).toBe(-0);
+    expect(await browser.reactNative.execute(() => BigInt(10))).toBe(10n);
+  });
+
   it('should surface a thrown error as a rejection', async () => {
     await expect(
       browser.reactNative.execute(() => {

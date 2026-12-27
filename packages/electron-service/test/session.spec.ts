@@ -1,5 +1,6 @@
+import { LogWriter } from '@wdio/native-core';
 import { DEFAULT_TEARDOWN_TIMEOUT_MS, PROCESS_TEARDOWN_TIMEOUT_MS } from '@wdio/native-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cleanup, createElectronCapabilities, init } from '../src/session.js';
 
@@ -50,17 +51,14 @@ vi.mock('webdriverio', () => ({
   remote: (...args: unknown[]) => remoteMock(...args),
 }));
 
-const mockInitialize = vi.fn();
-const mockGetLogDir = vi.fn().mockReturnValue('/mock/logs');
-const mockClose = vi.fn();
+const mockInitialize = vi.spyOn(LogWriter.prototype, 'initialize').mockImplementation(() => {});
+const closeSpy = vi.spyOn(LogWriter.prototype, 'close');
+const logOptions = { captureMainProcessLogs: true, logDir: '/logs' };
 
-vi.mock('@wdio/native-core', () => ({
-  getLogWriter: () => ({
-    initialize: mockInitialize,
-    getLogDir: mockGetLogDir,
-    close: mockClose,
-  }),
-}));
+afterAll(() => {
+  mockInitialize.mockRestore();
+  closeSpy.mockRestore();
+});
 
 const baseCaps = () => ({ 'wdio:electronServiceOptions': { appBinaryPath: '/path/to/binary' } });
 
@@ -72,7 +70,6 @@ describe('Session Management', () => {
     beforeMock.mockResolvedValue(undefined);
     afterMock.mockResolvedValue(undefined);
     afterSessionMock.mockResolvedValue(undefined);
-    mockClose.mockResolvedValue(undefined);
     browserMock.deleteSession.mockResolvedValue(undefined);
   });
 
@@ -175,19 +172,19 @@ describe('Session Management', () => {
       remoteMock.mockRejectedValueOnce(new Error('chromedriver missing'));
       const caps = baseCaps();
 
-      await expect(init(caps)).rejects.toThrow(/chromedriver missing/);
+      await expect(init(caps, logOptions)).rejects.toThrow(/chromedriver missing/);
       expect(onCompleteMock).toHaveBeenCalledTimes(1);
-      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should tear down the session and stop the launcher when service.before fails', async () => {
       beforeMock.mockRejectedValueOnce(new Error('bridge attach failed'));
       const caps = baseCaps();
 
-      await expect(init(caps)).rejects.toThrow(/bridge attach failed/);
+      await expect(init(caps, logOptions)).rejects.toThrow(/bridge attach failed/);
       expect(browserMock.deleteSession).toHaveBeenCalledTimes(1);
       expect(onCompleteMock).toHaveBeenCalledTimes(1);
-      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should surface both errors via AggregateError when onComplete also fails', async () => {
@@ -208,9 +205,9 @@ describe('Session Management', () => {
   describe('cleanup()', () => {
     it('should clean up a browser session that was initialized', async () => {
       const caps = baseCaps();
-      const browser = await init(caps);
+      const browser = await init(caps, logOptions);
       await expect(cleanup(browser)).resolves.toBeUndefined();
-      expect(mockClose).toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should stop the launcher (browser-mode dev server) during cleanup', async () => {
@@ -218,6 +215,7 @@ describe('Session Management', () => {
       const browser = await init(caps);
       await cleanup(browser);
       expect(onCompleteMock).toHaveBeenCalledTimes(1);
+      expect(closeSpy).not.toHaveBeenCalled();
     });
 
     it('should run after, afterSession, deleteSession, and onComplete in order during cleanup', async () => {
@@ -239,10 +237,10 @@ describe('Session Management', () => {
 
     it('should swallow a benign deleteSession error during cleanup', async () => {
       const caps = baseCaps();
-      const browser = await init(caps);
+      const browser = await init(caps, logOptions);
       browserMock.deleteSession.mockRejectedValueOnce(new Error('invalid session id'));
       await expect(cleanup(browser)).resolves.toBeUndefined();
-      expect(mockClose).toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should resolve when launcher.onComplete rejects (best-effort teardown)', async () => {
@@ -254,7 +252,7 @@ describe('Session Management', () => {
 
     it('should give a hung launcher.onComplete the process-teardown deadline, then move on', async () => {
       const caps = baseCaps();
-      const browser = await init(caps);
+      const browser = await init(caps, logOptions);
       onCompleteMock.mockReturnValueOnce(new Promise<void>(() => {})); // a devServer stop() that hangs
 
       vi.useFakeTimers();
@@ -271,12 +269,12 @@ describe('Session Management', () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(mockClose).toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should not hang cleanup when browser.deleteSession never settles', async () => {
       const caps = baseCaps();
-      const browser = await init(caps);
+      const browser = await init(caps, logOptions);
       browserMock.deleteSession.mockReturnValueOnce(new Promise<void>(() => {})); // a driver that never acks the DELETE
 
       vi.useFakeTimers();
@@ -288,13 +286,13 @@ describe('Session Management', () => {
         vi.useRealTimers();
       }
       expect(onCompleteMock).toHaveBeenCalledTimes(1);
-      expect(mockClose).toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should warn when cleaning up an unknown browser instance', async () => {
       await cleanup({ unknown: true } as unknown as WebdriverIO.Browser);
 
-      expect(mockClose).not.toHaveBeenCalled();
+      expect(closeSpy).not.toHaveBeenCalled();
       expect(onCompleteMock).not.toHaveBeenCalled();
     });
   });

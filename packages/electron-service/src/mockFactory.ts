@@ -1,4 +1,5 @@
 import type { Mock } from '@wdio/native-spy';
+import type { BatchCallDataSlice } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectronFunctionMock, ElectronType, ExecuteOpts } from '@wdio/native-types';
 import { createLogger } from '@wdio/native-utils';
 import mockStore from './mockStore.js';
@@ -31,12 +32,7 @@ export function innerMockPath(accessor: MockAccessor): string[] {
 // A browser-mode mock is read from the page by its channel, not from the Electron process
 export type MockReadAccessor = MockAccessor | { kind: 'browser'; channel: string };
 
-// Only browser-mode mocks use invocationCallOrder
-export interface MockApplyData {
-  calls: unknown[][];
-  results?: Array<{ type: string; value: unknown }>;
-  invocationCallOrder?: number[];
-}
+export type MockApplyData = BatchCallDataSlice;
 
 export interface MockSyncHooks {
   accessor: MockReadAccessor;

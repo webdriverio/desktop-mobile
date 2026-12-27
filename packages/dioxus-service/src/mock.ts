@@ -153,12 +153,23 @@ export async function createMock(command: string, browserContext?: WebdriverIO.B
     return mock;
   };
 
+  const storeKey = `dioxus.${command}`;
+  let ownsCommand = true;
+  const isReplaced = () =>
+    mockStore.getMocks(browserToUse).some(([key, stored]) => key === storeKey && stored !== mock);
   mock.mockRestore = async () => {
+    // Commands are registered by name, so only the mock that owns the command may unregister it.
+    if (!ownsCommand || isReplaced()) {
+      return mock;
+    }
     try {
       await runInterceptorScript<void>(browserToUse, interceptor.buildUnregistrationScript(command));
+      ownsCommand = false;
     } finally {
       outerMockClear();
-      mockStore.deleteMock(browserToUse, `dioxus.${command}`);
+      if (!isReplaced()) {
+        mockStore.deleteMock(browserToUse, storeKey);
+      }
     }
     return mock;
   };

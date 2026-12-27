@@ -114,4 +114,15 @@ describe('Electron browser-mode E2E', () => {
       timeoutMsg: 'expected the default implementation after withImplementation',
     });
   });
+
+  it('should report a mocked IPC channel via isMockFunction until it is restored', async () => {
+    const mock = await browser.electron.mock('app:get-version');
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(true);
+    expect(browser.electron.isMockFunction('app:not-mocked')).toBe(false);
+
+    await mock.mockRestore();
+
+    expect(browser.electron.isMockFunction('app:get-version')).toBe(false);
+  });
 });

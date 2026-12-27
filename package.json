@@ -79,7 +79,7 @@
     "update:dependencies": "pnpm catalog:update --default && pnpm catalog:update --next && pnpm up -iLr && node ./scripts/strip-fixture-catalogs.ts && pnpm update:tauri && pnpm update:cargo",
     "update:releasekit": "node ./scripts/update-releasekit.ts",
     "update:tauri": "node ./scripts/update-tauri-version.ts",
-    "test:scripts": "vitest run --config vitest.scripts.config.ts",
+    "test:repo": "vitest run --config vitest.repo.config.ts",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.scripts.dom.json"
   },
   "devDependencies": {

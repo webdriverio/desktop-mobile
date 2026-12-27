@@ -127,6 +127,44 @@ describe('createMock', () => {
     expect(mockStore.getMocks(browser)).toHaveLength(0);
   });
 
+  it('should retry a failed unregistration, then stop once it succeeds', async () => {
+    const browser = makeBrowser();
+    const m = await createMock('greet', browser);
+    vi.mocked(browser.execute)
+      .mockClear()
+      .mockRejectedValueOnce(new Error('page closed'))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(m.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+    await m.mockRestore();
+    await m.mockRestore();
+
+    expect(browser.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('should leave a newer mock of the command alone on repeat or post-failure retry', async () => {
+    const browser = makeBrowser();
+    const old = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockRejectedValueOnce(new Error('page closed'));
+    await expect(old.mockRestore()).rejects.toMatchObject({ message: 'page closed' });
+    const newer = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockClear();
+
+    await old.mockRestore();
+
+    expect(browser.execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', newer]]);
+
+    await newer.mockRestore();
+    const newest = await createMock('greet', browser);
+    vi.mocked(browser.execute).mockClear();
+
+    await newer.mockRestore();
+
+    expect(browser.execute).not.toHaveBeenCalled();
+    expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', newest]]);
+  });
+
   it('should keep the outer calls and the name when the reset call fails', async () => {
     const browser = makeBrowser();
     const m = await createMock('greet', browser);
@@ -422,5 +460,76 @@ describe('mock', () => {
     expect(second).toBe(first);
     expect(mockStore.getMocks(browser)).toEqual([['dioxus.greet', first]]);
     expect(typeof (win.__wdio_mocks__ as Record<string, unknown>).greet).toBe('function');
+  });
+
+  it('should share one re-registration and reset across concurrent mock() calls', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    delete (win.__wdio_mocks__ as Record<string, unknown>).greet;
+
+    const executeMock = vi.mocked(browser.execute);
+    const baseExecute = executeMock.getMockImplementation();
+    executeMock.mockClear();
+    let release!: () => void;
+    let held = false;
+    executeMock.mockImplementation(async (script: string, ...args: unknown[]) => {
+      if (!held) {
+        held = true;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return baseExecute?.(script, ...args);
+    });
+    const resetSpy = vi.spyOn(first, 'mockReset');
+
+    const pending = Promise.all([mock('greet', browser), mock('greet', browser)]);
+    release();
+    const [a, b] = await pending;
+
+    expect(a).toBe(first);
+    expect(b).toBe(first);
+    expect(executeMock).toHaveBeenCalledTimes(3);
+    expect(resetSpy).toHaveBeenCalledOnce();
+  });
+
+  it('should clear the in-flight entry after a failure so a later call can retry', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const first = await mock('greet', browser);
+    vi.mocked(browser.execute).mockRejectedValueOnce(new Error('page is loading'));
+
+    const results = await Promise.allSettled([mock('greet', browser), mock('greet', browser)]);
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+
+    const retried = await mock('greet', browser);
+    expect(retried).toBe(first);
+  });
+
+  it('should not serialise concurrent calls for different commands', async () => {
+    const win = makeWebview();
+    const browser = makeWebviewBrowser(win);
+    const mockA = await mock('cmd_a', browser);
+    const mockB = await mock('cmd_b', browser);
+
+    const executeMock = vi.mocked(browser.execute);
+    const baseExecute = executeMock.getMockImplementation();
+    let releaseA!: () => void;
+    let held = false;
+    executeMock.mockImplementation(async (script: string, ...args: unknown[]) => {
+      if (!held && script.includes('"cmd_a"')) {
+        held = true;
+        await new Promise<void>((resolve) => {
+          releaseA = resolve;
+        });
+      }
+      return baseExecute?.(script, ...args);
+    });
+
+    const pendingA = mock('cmd_a', browser);
+    expect(await mock('cmd_b', browser)).toBe(mockB);
+    releaseA();
+    expect(await pendingA).toBe(mockA);
   });
 });

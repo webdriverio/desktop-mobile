@@ -22,27 +22,35 @@ import { SERVICE_NAME } from './constants.js';
 
 const log = createLogger(SERVICE_NAME, 'bridge');
 
-type EvalOutcome = { ok: true; value: unknown; undef?: boolean } | { ok: false; error: string };
+type EvalOutcome =
+  | { ok: true; value: unknown; undef?: boolean; unserializable?: string }
+  | { ok: false; error: string };
 
 export type ExecuteAsyncPoster = (script: string) => Promise<{ value: unknown }>;
 
 interface RuntimeEvaluateResponse {
-  result?: { value?: unknown };
+  result?: { value?: unknown; unserializableValue?: string };
   exceptionDetails?: { text?: string; exception?: { description?: string } };
 }
 
-/**
- * Wrap an expression so it ALWAYS calls `done` with an outcome — never lets an exception reach the
- * automation context (WebKit reports any throw as a command error). `undef` flags a genuine
- * `undefined` (WebDriver would otherwise serialise it as `null`).
- */
+// Runs in the page. Matches the text CDP sends in `unserializableValue`.
+const UNSERIALIZABLE_TEXT_JS = `function __wdioUnserializableText(value) {
+  if (typeof value === 'bigint') return value + 'n';
+  if (Object.is(value, -0)) return '-0';
+  if (typeof value === 'number' && !isFinite(value)) return String(value);
+  return undefined;
+}`;
+
+/** `undef` and `unserializable` carry the results that JSON would lose or change. */
 function buildScript(expression: string): string {
   return (
     'var done = arguments[arguments.length - 1];' +
     '(async function () {' +
-    `  try { var v = await (${expression}); done({ ok: true, value: v, undef: v === undefined }); }` +
+    `  try { var v = await (${expression}); var u = __wdioUnserializableText(v);` +
+    '    done({ ok: true, value: u ? null : v, undef: v === undefined, unserializable: u }); }' +
     '  catch (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); }' +
-    '})().catch(function (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); });'
+    '})().catch(function (e) { done({ ok: false, error: e && e.message ? String(e.message) : String(e) }); });' +
+    UNSERIALIZABLE_TEXT_JS
   );
 }
 
@@ -86,6 +94,9 @@ export class WebDriverEvalBridge {
     if (value && typeof value === 'object' && 'ok' in value) {
       const outcome = value as EvalOutcome;
       if (outcome.ok) {
+        if (outcome.unserializable) {
+          return { result: { unserializableValue: outcome.unserializable } };
+        }
         return { result: { value: outcome.undef ? undefined : outcome.value } };
       }
       return { exceptionDetails: { text: outcome.error, exception: { description: outcome.error } } };

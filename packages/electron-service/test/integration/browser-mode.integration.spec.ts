@@ -550,6 +550,25 @@ describe('browser mode — multiremote mocks', () => {
     expect(fakeA.update).toHaveBeenCalledOnce();
     expect(fakeB.update).not.toHaveBeenCalled();
   });
+
+  it('should scope isMockFunction(channel) to each instance and aggregate on the root', async () => {
+    await setUp();
+    const mockA = await electronOf('browserA').mock('get-user');
+    await electronOf('browserB').mock('only-b');
+
+    expect(electronOf('browserA').isMockFunction('get-user')).toBe(true);
+    expect(electronOf('browserA').isMockFunction('only-b')).toBe(false);
+    expect(electronOf('browserB').isMockFunction('only-b')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('get-user')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('only-b')).toBe(true);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('unmocked')).toBe(false);
+    expect(electronOf('browserA').isMockFunction(mockA)).toBe(true);
+
+    await mockA.mockRestore();
+    expect(electronOf('browserA').isMockFunction('get-user')).toBe(false);
+    expect((root.electron as unknown as ElectronServiceAPI).isMockFunction('get-user')).toBe(false);
+    expect(electronOf('browserB').isMockFunction('only-b')).toBe(true);
+  });
 });
 
 describe('browser mode — set per multiremote instance', () => {

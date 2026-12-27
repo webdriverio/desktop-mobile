@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { getLogWriter } from '@wdio/native-core';
+import { getLogWriter, withStandaloneLogs } from '@wdio/native-core';
 import type { StandaloneSessionOptions } from '@wdio/native-types';
 import {
   boundedOnComplete,
@@ -78,7 +78,15 @@ function browserSessionCapabilities(capabilities: DioxusCapabilities): DioxusCap
   return copy as DioxusCapabilities;
 }
 
-export async function init(
+const session = withStandaloneLogs(initSession, cleanupSession);
+
+/** Start a standalone Dioxus session and return its WebdriverIO browser. */
+export const init = session.init;
+
+/** Clean up a standalone Dioxus session created by `init()`. */
+export const cleanup = session.cleanup;
+
+async function initSession(
   callerCapabilities: DioxusCapabilities,
   globalOptions?: DioxusServiceGlobalOptions & StandaloneSessionOptions,
 ): Promise<WebdriverIO.Browser> {
@@ -143,20 +151,12 @@ export async function init(
   return browser;
 }
 
-/**
- * Clean up a standalone Dioxus session created by `init()`.
- */
-export async function cleanup(browser: WebdriverIO.Browser): Promise<void> {
+async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
   log.debug('Cleaning up Dioxus standalone session…');
 
   const launcher = activeLaunchers.get(browser);
   if (launcher) {
     const service = activeServices.get(browser);
-    try {
-      await service?.after();
-    } catch (e: unknown) {
-      log.warn(`service.after() failed during cleanup: ${errorMessage(e)}`);
-    }
     try {
       await service?.afterSession();
     } catch (e: unknown) {

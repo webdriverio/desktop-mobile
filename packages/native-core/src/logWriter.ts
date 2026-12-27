@@ -14,12 +14,14 @@
 //     constructor arg, so each service tags its own lines.
 //
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, existsSync, mkdirSync, type WriteStream } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { createLogger } from '@wdio/native-utils';
 
 const log = createLogger('native-core');
+const openFiles = new Set<string>();
 
 /**
  * Context for log file naming.
@@ -65,9 +67,17 @@ export class LogWriter {
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const contextSuffix = context?.workerId ? `-${context.workerId}` : '';
-    this.logFile = join(this.logDir, `wdio${contextSuffix}-${timestamp}.log`);
-
-    this.logStream = createWriteStream(this.logFile, { flags: 'a' });
+    // Writers started in the same millisecond get the same name. Track open paths, because the file may not exist yet.
+    const stem = join(this.logDir, `wdio${contextSuffix}-${timestamp}`);
+    let file = `${stem}.log`;
+    for (let n = 2; openFiles.has(resolve(file)); n++) {
+      file = `${stem}-${n}.log`;
+    }
+    this.logFile = file;
+    this.logStream = createWriteStream(file, { flags: 'a' });
+    const path = resolve(file);
+    openFiles.add(path);
+    this.logStream.once('close', () => openFiles.delete(path));
   }
 
   /**
@@ -113,17 +123,75 @@ export class LogWriter {
   }
 }
 
-const singletons = new Map<string, LogWriter>();
+type Writers = Map<string, LogWriter>;
+const runnerWriters: Writers = new Map();
+const standalone = new AsyncLocalStorage<Writers>();
+
+function currentWriters(): Writers {
+  return standalone.getStore() ?? runnerWriters;
+}
+
+/** Run `forward` with the log writers that were current when it was bound. */
+export function bindLogContext<Args extends unknown[]>(forward: (...args: Args) => void): (...args: Args) => void {
+  const writers = currentWriters();
+  return (...args) => standalone.run(writers, forward, ...args);
+}
+
+/** Give each standalone session its own log writers, from `init` through the end of `cleanup`. */
+export function withStandaloneLogs<Args extends unknown[], Browser extends object>(
+  start: (...args: Args) => Promise<Browser>,
+  stop: (browser: Browser) => Promise<void>,
+) {
+  const sessions = new WeakMap<Browser, Writers>();
+
+  async function closeRemaining(writers: Writers) {
+    for (const name of writers.keys()) {
+      await closeLogWriter(name).catch((error: unknown) =>
+        log.warn(`Failed to close log writer for ${name}: ${error}`),
+      );
+    }
+  }
+
+  return {
+    init(...args: Args) {
+      const writers: Writers = new Map();
+      return standalone.run(writers, async () => {
+        try {
+          const browser = await start(...args);
+          sessions.set(browser, writers);
+          return browser;
+        } catch (error) {
+          await closeRemaining(writers);
+          throw error;
+        }
+      });
+    },
+    cleanup(browser: Browser) {
+      const writers = sessions.get(browser);
+      if (!writers) {
+        return stop(browser);
+      }
+      return standalone.run(writers, async () => {
+        try {
+          await stop(browser);
+        } finally {
+          sessions.delete(browser);
+          await closeRemaining(writers);
+        }
+      });
+    },
+  };
+}
 
 /**
- * Get or create the singleton LogWriter for a given service name.
- * Each service gets its own singleton so multi-service tests don't collide.
+ * Get or create a service's writer in the current standalone session or test runner.
  */
 export function getLogWriter(serviceName: string): LogWriter {
-  let instance = singletons.get(serviceName);
+  const writers = currentWriters();
+  let instance = writers.get(serviceName);
   if (!instance) {
     instance = new LogWriter(serviceName);
-    singletons.set(serviceName, instance);
+    writers.set(serviceName, instance);
   }
   return instance;
 }
@@ -133,17 +201,18 @@ export function getLogWriter(serviceName: string): LogWriter {
  * (i.e. `initialize()` has been called and a log file path is set).
  */
 export function isLogWriterInitialized(serviceName: string): boolean {
-  return !!singletons.get(serviceName)?.getLogFile();
+  return !!currentWriters().get(serviceName)?.getLogFile();
 }
 
 /**
- * Close the LogWriter for a given service name and release the singleton.
+ * Close and release the current writer for a given service name.
  */
 export async function closeLogWriter(serviceName: string): Promise<void> {
-  const instance = singletons.get(serviceName);
+  const writers = currentWriters();
+  const instance = writers.get(serviceName);
   if (instance) {
+    writers.delete(serviceName);
     await instance.close();
-    singletons.delete(serviceName);
     log.debug(`Log writer closed for ${serviceName}`);
   }
 }

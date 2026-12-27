@@ -63,7 +63,7 @@ describe('Dioxus multiremote focus (embedded)', () => {
       }
     });
 
-    // For WebKitGTK builds that skip `blur` here, test/scripts/element-events.spec.ts covers the `focusout`-only path.
+    // For WebKitGTK builds that skip `blur` here, test/element-events.spec.ts covers the `focusout`-only path.
     it('should fire change before blur once focus leaves an edited field', async () => {
       const all = instances();
       const focused = await Promise.all(all.map(hasFocus));

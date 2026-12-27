@@ -189,7 +189,7 @@ function runInPage(
   { script, args }: { script: string; args: unknown[] },
   window: Record<string, unknown>,
   globals: Record<string, unknown> = {},
-): Promise<{ ok: boolean; value?: unknown; undef?: boolean; error?: string }> {
+): Promise<{ ok: boolean; value?: unknown; undef?: boolean; message?: string }> {
   return new Promise((resolve) => {
     vm.runInNewContext(`(function () { ${script} }).apply(null, __args.concat([__done]))`, {
       window,
@@ -354,6 +354,15 @@ describe('wrapScriptForWebDriver', () => {
     expect(value.self).toBe(value);
   });
 
+  it("should report the script's error", async () => {
+    expect(
+      await runInPage(
+        wrapScriptForWebDriver('() => { throw new Error("boom"); }', []),
+        tauriWindow('main', async () => 'ipc'),
+      ),
+    ).toEqual({ ok: false, message: 'boom' });
+  });
+
   it('should name the plugin and withGlobalTauri when core.invoke never appears', async () => {
     const window = { ...tauriWindow('main', async () => 'ipc'), __wdio_original_core__: undefined };
     let now = 0;
@@ -367,7 +376,7 @@ describe('wrapScriptForWebDriver', () => {
 
     expect(outcome).toEqual({
       ok: false,
-      error:
+      message:
         'Tauri core.invoke not available after 5s timeout. Make sure the page loads @wdio/tauri-plugin and withGlobalTauri is enabled in tauri.conf.json',
     });
   });
@@ -425,21 +434,25 @@ describe('wrapScriptForPluginIpc', () => {
     expect(outcome).toEqual({ ok: true, value: null, undef: true });
   });
 
-  it("should report the plugin's error", async () => {
+  it.each([
+    ['Failed to execute script: Execute error: boom', 'boom'],
+    ['Failed to execute script: Window error: boom', 'Window error: boom'],
+    ['boom', 'boom'],
+  ])("should report the plugin's error without its prefix: %s", async (error, message) => {
     const outcome = await runInPage(
       wrapScriptForPluginIpc('() => 1', '[]', 'popup'),
       tauriWindow('main', async () => {
-        throw new Error('Failed to execute script: boom');
+        throw new Error(error);
       }),
     );
 
-    expect(outcome).toEqual({ ok: false, error: 'Failed to execute script: boom' });
+    expect(outcome).toEqual({ ok: false, message });
   });
 
   it('should fail at once in a page without the plugin', async () => {
     expect(await runInPage(wrapScriptForPluginIpc('() => 1', '[]'), {})).toEqual({
       ok: false,
-      error: 'window.wdioTauri is undefined',
+      message: 'window.wdioTauri is undefined',
     });
   });
 });

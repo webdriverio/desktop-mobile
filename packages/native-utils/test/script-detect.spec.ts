@@ -3,6 +3,7 @@ import {
   hasSemicolonOutsideQuotes,
   hasTopLevelArrow,
   isFunctionSource,
+  startsWithFunctionKeyword,
   wrapStringScriptBody,
 } from '../src/script-detect.js';
 
@@ -248,6 +249,37 @@ describe('isFunctionSource', () => {
 
   it("should keep an arrow function source this runtime can't compile, which the app's engine may", () => {
     expect(isFunctionSource('(a) => a b')).toBe(true);
+  });
+});
+
+describe('startsWithFunctionKeyword', () => {
+  it.each([
+    'function () {}',
+    'function named() {}',
+    'async function () {}',
+    'async   function named() {}',
+    '  \n\tfunction() {}',
+    '// note\nfunction (a) { return a; }',
+    '/* note */\nasync function (a) { return a; }',
+    '/* a */ // b\nfunction* () { yield 1; }',
+    'function/* note */() {}',
+  ])('should return true for %s', (script) => {
+    expect(startsWithFunctionKeyword(script)).toBe(true);
+  });
+
+  it.each([
+    '() => 1',
+    'electron => electron',
+    'function$ => 1',
+    'async function$ => 1',
+    'functioné => 1',
+    'function\\u004eame()',
+    '/* note */ function$ => 1',
+    'functionName()',
+    'async () => 1',
+    '',
+  ])('should return false for %s', (script) => {
+    expect(startsWithFunctionKeyword(script)).toBe(false);
   });
 });
 

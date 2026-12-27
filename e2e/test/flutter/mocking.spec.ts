@@ -25,4 +25,15 @@ describe('browser.flutter.mock', () => {
     await browser.flutter.byValueKey('increment').tap();
     expect(await browser.flutter.byValueKey('greeting').getText()).toBe('Hello, WDIO!');
   });
+
+  it('should report isMockFunction false for an unmocked or restored seam', async () => {
+    expect(browser.flutter.isMockFunction('GreetingService.unmocked')).toBe(false);
+
+    const greet = await browser.flutter.mock('GreetingService.greet');
+    expect(browser.flutter.isMockFunction('GreetingService.greet')).toBe(true);
+
+    await greet.mockRestore();
+
+    expect(browser.flutter.isMockFunction('GreetingService.greet')).toBe(false);
+  });
 });

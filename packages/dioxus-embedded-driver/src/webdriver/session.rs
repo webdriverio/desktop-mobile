@@ -21,7 +21,7 @@ impl Default for Timeouts {
   }
 }
 
-// The press tracking is the same in both embedded drivers; test/scripts/key-tables.spec.ts checks
+// The press tracking is the same in both embedded drivers; test/key-tables.spec.ts checks
 // the copies match.
 /// A held key or pointer button.
 #[derive(Debug, Clone, PartialEq, Eq)]

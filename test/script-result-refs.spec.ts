@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { STASH_NODES_JS } from '../../packages/electrobun-service/src/commands/stashNodes.js';
-import { RESULT_AS_JSON_JS } from '../../packages/tauri-service/src/scripts/result-as-json.js';
+import { STASH_NODES_JS } from '../packages/electrobun-service/src/commands/stashNodes.js';
+import { RESULT_AS_JSON_JS } from '../packages/tauri-service/src/scripts/result-as-json.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI_COPY = 'packages/tauri-plugin-webdriver/src/platform/script-result-refs.js';
 const DIOXUS_COPY = 'packages/dioxus-embedded-driver/src/server/handlers/script-result-refs.js';
 

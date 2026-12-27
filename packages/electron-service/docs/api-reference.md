@@ -503,7 +503,7 @@ expect(mockGetUser).toHaveBeenCalledTimes(1);
 
 See the [Browser Mode Guide](./browser-mode.md) for a full usage walkthrough.
 
-**Multiremote:** Each instance has its own mocks. `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only touch that instance's mocks. On the multiremote root, they cover every instance, but `mock()` and `mockAll()` throw: create mocks on each instance instead.
+**Multiremote:** Each instance has its own mocks. For example, `browser.getInstance('app1').electron.mock('app', 'getName')` and `browser.getInstance('app2').electron.mock('app', 'getName')` return different mocks, each created in its own app. `mockAll()` and class mocks work the same way. `clearAllMocks()`, `resetAllMocks()` and `restoreAllMocks()` on an instance only see that instance's mocks. On the multiremote root, they cover every instance, but `mock()` and `mockAll()` throw: create mocks on each instance instead.
 
 **See Also:**
 
@@ -679,32 +679,47 @@ expect(clipboardText).toBe('some real clipboard text');
 
 ### `isMockFunction()`
 
-Checks if a given parameter is an Electron mock function. If using TypeScript, narrows down the type.
+Checks if a target is mocked, or if a value is an Electron mock function. If using TypeScript, narrows down the value's type.
 
 **Signature:**
 
 ```ts
-browser.electron.isMockFunction(fn: any): fn is ElectronMock
+browser.electron.isMockFunction(target: string): boolean
+browser.electron.isMockFunction(fn: unknown): fn is ElectronMockInstance
 ```
 
 **Parameters:**
 
-| Parameter | Type  | Description        |
-| --------- | ----- | ------------------ |
-| `fn`      | `any` | The value to check |
+| Parameter | Type      | Description                                                                                                                   |
+| --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `target`  | `string`  | An Electron API function path (e.g., `'app.getName'`), a class name (e.g., `'Tray'`), or an IPC channel name in browser mode. |
+| `fn`      | `unknown` | Any value to check as an Electron mock function.                                                                              |
 
 **Returns:**
 
-`boolean` - `true` if the value is a mock function, `false` otherwise
+`boolean` - `true` if the target is mocked or the value is a mock function, `false` otherwise
 
 **Example:**
 
 ```ts
 const mockGetName = await browser.electron.mock('app', 'getName');
+const mockTray = await browser.electron.mock('Tray');
 
-expect(browser.electron.isMockFunction(mockGetName)).toBe(true);
+// Check by path string
+expect(browser.electron.isMockFunction('app.getName')).toBe(true);
+expect(browser.electron.isMockFunction('Tray')).toBe(true);
+expect(browser.electron.isMockFunction('app.getVersion')).toBe(false);
+
+// Check by value (narrows type in TypeScript)
+if (browser.electron.isMockFunction(mockGetName)) {
+  expect(mockGetName.mock.calls).toHaveLength(0);
+}
 expect(browser.electron.isMockFunction(() => {})).toBe(false);
 ```
+
+**Browser Mode:** Both forms work in browser mode. Pass the IPC channel name (e.g., `browser.electron.isMockFunction('get-user-data')`) or a mock object.
+
+**Multiremote:** Given a target, an instance checks only its own mocks, and the root checks every instance's. Given a value, it only checks that it's a mock function, whichever instance created it.
 
 ---
 

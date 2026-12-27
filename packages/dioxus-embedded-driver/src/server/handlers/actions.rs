@@ -262,7 +262,7 @@ impl Modifiers {
 }
 
 // The key tables are copies of tauri-plugin-wdio-webdriver's, since a published crate can only
-// include its own files. test/scripts/key-tables.spec.ts checks the copies match.
+// include its own files. test/key-tables.spec.ts checks the copies match.
 
 /// Maps every WebDriver special-key value (U+E000–U+E05D) to `(key, code, keyCode)` per the W3C
 /// tables and a US keyboard. A newline, a tab and a backspace character also press the Enter, Tab

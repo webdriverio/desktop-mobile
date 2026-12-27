@@ -52,4 +52,18 @@ describe('Tauri browser-mode E2E', () => {
       timeoutMsg: 'expected the default implementation after withImplementation',
     });
   });
+
+  it('should reject withImplementation with the callback error', async () => {
+    const mock = await browser.tauri.mock('greet');
+    await mock.mockResolvedValue('Hello, default');
+
+    await expect(
+      mock.withImplementation(
+        () => 'Hello, temporary',
+        () => {
+          throw new Error('callback error');
+        },
+      ),
+    ).rejects.toMatchObject({ message: 'callback error' });
+  });
 });

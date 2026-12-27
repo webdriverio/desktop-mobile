@@ -1,7 +1,7 @@
 // biome-ignore-all lint/correctness/noUnusedVariables: the Rust drivers put this file in each script that returns a result
 // Turns the DOM elements and shadow roots in a script result into W3C references, as chromedriver
 // does. A published crate can only include its own files, so tauri-plugin-wdio-webdriver and
-// wdio-dioxus-embedded-driver each keep an identical copy. test/scripts/script-result-refs.spec.ts
+// wdio-dioxus-embedded-driver each keep an identical copy. test/script-result-refs.spec.ts
 // tests it and checks the copies match.
 
 // Each node is kept on `window` under `varPrefix` and its ID without hyphens, where the driver's

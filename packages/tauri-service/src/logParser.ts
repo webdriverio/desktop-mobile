@@ -1,8 +1,5 @@
 import type { LogLevel } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
 import { FRONTEND_MARKER, PREFIXES } from './constants/logging.js';
-
-const log = createLogger('tauri-service', 'service');
 
 export interface ParsedLog {
   level: LogLevel;
@@ -198,38 +195,4 @@ export function parseLogLine(line: string): ParsedLog | undefined {
     source,
     prefixedMessage,
   };
-}
-
-/**
- * Parse multiple log lines (handles multi-line logs)
- */
-let parseCallCount = 0;
-
-export function parseLogLines(lines: string): ParsedLog[] {
-  parseCallCount++;
-
-  const parsed: ParsedLog[] = [];
-  const logLines = lines.split('\n');
-
-  for (const line of logLines) {
-    const parsedLog = parseLogLine(line);
-    if (parsedLog) {
-      parsed.push(parsedLog);
-    }
-  }
-
-  // Only log debug output every 10th call to reduce overhead
-  if (parsed.length > 0 && parseCallCount % 10 === 0) {
-    log.debug(
-      `[LOG-PARSER] Parsed ${parsed.length} log entries from ${logLines.length} lines (sample #${parseCallCount})`,
-    );
-    log.debug(
-      `[LOG-PARSER] Sample: ${parsed
-        .slice(0, 3)
-        .map((p) => `${p.source}:${p.level}:${p.message.substring(0, 30)}`)
-        .join(', ')}`,
-    );
-  }
-
-  return parsed;
 }

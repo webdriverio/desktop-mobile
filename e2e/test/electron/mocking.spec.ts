@@ -322,6 +322,28 @@ describe('Electron Mocking', () => {
           const spy = await import('@vitest/spy');
           expect(browser.electron.isMockFunction(spy.fn())).toBe(false);
         });
+
+        it('should return true for a mocked API function until it is restored', async () => {
+          const mockGetName = await browser.electron.mock('app', 'getName');
+
+          expect(browser.electron.isMockFunction('app.getName')).toBe(true);
+          expect(browser.electron.isMockFunction('app.getVersion')).toBe(false);
+
+          await mockGetName.mockRestore();
+
+          expect(browser.electron.isMockFunction('app.getName')).toBe(false);
+        });
+
+        it('should return true for a mocked class until it is restored', async () => {
+          const mockTray = await browser.electron.mock('Tray');
+
+          expect(browser.electron.isMockFunction('Tray')).toBe(true);
+          expect(browser.electron.isMockFunction('Tray.setTitle')).toBe(true);
+
+          await mockTray.mockRestore();
+
+          expect(browser.electron.isMockFunction('Tray')).toBe(false);
+        });
       });
     });
 

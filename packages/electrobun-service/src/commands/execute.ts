@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
+import { type MultiTargetCdpBridge as CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ElectrobunAPIs, Result } from '@wdio/native-types';
 import { errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
@@ -42,6 +42,7 @@ export function stashedNodeResolver(browser: WebdriverIO.Browser): StashedNodeRe
 interface RemoteObject {
   type?: string;
   value?: unknown;
+  unserializableValue?: string;
   description?: string;
 }
 
@@ -98,8 +99,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.electrobun.execute argument', index)).join(', ');
 }
 
-function wrapStringScript(script: string): string {
-  return `(async function () { ${wrapStringScriptBody(script)}})()`;
+function wrapStringScript(script: string, args: unknown[]): string {
+  return `(async function () { ${wrapStringScriptBody(script)}})(${inlineArgs(args)})`;
 }
 
 /**
@@ -129,7 +130,7 @@ function evaluatedValue<ReturnValue>(response: EvaluateResponse, context: string
       response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Unknown evaluation error';
     throw new Error(`${context} failed: ${detail}`);
   }
-  return response.result?.value as ReturnValue;
+  return remoteObjectValue(response.result ?? {}) as ReturnValue;
 }
 
 function isStashEnvelope(value: unknown, mark: string): value is Record<string, unknown> & { value: unknown } {
@@ -185,8 +186,8 @@ async function withElementReferences(
  *
  * A function, or a string holding a function's source, is called with
  * `window.__WDIO_ELECTROBUN__` (or `{}`) and the inlined args. Any other string
- * runs through `wrapStringScript`, so an expression or a statement body returns
- * its value.
+ * runs through `wrapStringScript` with the inlined args bound to `arguments`, so
+ * an expression or a statement body returns its value.
  */
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(
   bridge: CdpBridge,
@@ -209,7 +210,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
           const eb = window.__WDIO_ELECTROBUN__ || {};
           return await userFn(eb, ${inlineArgs(args)});
         })()`
-      : wrapStringScript(script as string);
+      : wrapStringScript(script as string, args);
   // The helper goes after the user's code, so line numbers in the user's errors still match their script
   const expression = `(async () => { return __wdioStashNodes(await ${run}, ${sourceLiteral(stash)}, ${sourceLiteral(mark)});
 ${STASH_NODES_JS}
