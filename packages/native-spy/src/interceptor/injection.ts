@@ -28,7 +28,8 @@ export function buildRegistrationCheckScript(mockName: string): string {
 
 // JSON writes a repeated object out each time, so a graph of them can grow until the app runs out of memory.
 const CALL_DATA_MAX_REPEATS = 100_000;
-// Covers what the repeat limit can't see, such as a toJSON that returns a new object each time.
+// Covers what the repeat limit can't see, such as a toJSON that returns a new object each time. Going over it
+// throws, as JSON.stringify would keep calling toJSON after a marker.
 const CALL_DATA_MAX_OBJECTS = 1_000_000;
 // Returning a deeply nested value over CDP can crash the app.
 const CALL_DATA_MAX_DEPTH = 100;
@@ -45,8 +46,8 @@ const CALL_DATA_REPLACER = `function() {
       if (v === undefined) { return { __wdioUndefined: true }; }
       if (v === null || typeof v !== 'object') { return v; }
       if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
+      if (++objects > ${CALL_DATA_MAX_OBJECTS}) { throw new Error('too many values to copy'); }
       if (ancestors.length >= ${CALL_DATA_MAX_DEPTH}) { return '[Too deep]'; }
-      if (++objects > ${CALL_DATA_MAX_OBJECTS}) { return '[Too many values]'; }
       if (seen.has(v)) {
         repeats += 1 + Object.keys(v).length;
         if (repeats > ${CALL_DATA_MAX_REPEATS}) { return '[Repeated]'; }

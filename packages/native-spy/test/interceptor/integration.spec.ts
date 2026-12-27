@@ -410,18 +410,11 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(next).toBe('next');
   });
 
-  it('should stop copying a cycle that toJSON hides', () => {
+  it('should give up on a value with too many objects', () => {
     const { win, mock } = setup();
-    const link = (): object => ({ toJSON: () => ({ a: link(), b: link() }) });
-    mock({ id: 1, link: link() }, 'next');
+    mock(new Array(1_000_001).fill({}), 'next');
 
-    const [[value, next]] = evalScript<{ calls: unknown[][] }>(
-      interceptor.buildCallDataReadScript('my_cmd'),
-      win,
-    ).calls;
-    expect(value).toMatchObject({ id: 1 });
-    expect(JSON.stringify(value).includes('"[Too many values]"')).toBe(true);
-    expect(next).toBe('next');
+    expect(read(win).calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'next']]);
   });
 
   it('should stop copying a value that nests too deep', () => {
