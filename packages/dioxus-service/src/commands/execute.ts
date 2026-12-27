@@ -36,6 +36,16 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     )) as Awaited<ReturnValue>;
   }
 
+  args.forEach((arg, index) => {
+    // JSON.stringify drops these without throwing, so the script would get undefined or null.
+    if (typeof arg === 'function' || typeof arg === 'symbol') {
+      throw new Error(
+        `[wdio-dioxus-service] browser.dioxus.execute argument at index ${index} is not JSON-serialisable ` +
+          `(a ${typeof arg} can't be passed to a script).`,
+      );
+    }
+  });
+
   let fnSource: string | undefined;
   if (typeof script === 'function') {
     fnSource = script.toString();
@@ -63,7 +73,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
           throw new Error(
             `[wdio-dioxus-service] browser.dioxus.execute argument at index ${i} is not JSON-serialisable ` +
               `(args are inlined into the script source via JSON.stringify). ` +
-              `This typically means the value contains a circular reference, a BigInt, or a function. ` +
+              `This typically means the value contains a circular reference or a BigInt. ` +
               `Underlying error: ${(err as Error).message}`,
           );
         }

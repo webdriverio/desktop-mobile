@@ -133,6 +133,18 @@ describe('execute command', () => {
     );
     expect(browser.execute).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['function', () => 1],
+    ['symbol', Symbol('s')],
+  ])('should reject a %s argument for function and string scripts', async (type, arg) => {
+    const browser = browserStub();
+    const message = `argument at index 1 is not JSON-serialisable (a ${type}`;
+
+    await expect(execute(browser, (_dx, _a: unknown, _b: unknown) => null, 'ok', arg)).rejects.toThrow(message);
+    await expect(execute(browser, 'return arguments[1]', 'ok', arg)).rejects.toThrow(message);
+    expect(browser.execute).not.toHaveBeenCalled();
+  });
 });
 
 describe('execute on the multiremote root', () => {
