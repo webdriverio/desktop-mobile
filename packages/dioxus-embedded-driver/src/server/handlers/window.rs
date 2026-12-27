@@ -148,7 +148,15 @@ pub async fn maximize(
   let window = current_window(&state, &session_id).await?;
   window.leave_fullscreen().await?;
   window.leave_minimized().await?;
-  window.change(|w| !w.is_maximized(), |w| w.set_maximized(true), |w| w.is_maximized()).await?;
+  let before = window.run(window_rect).await?;
+  window
+    .change(
+      |w| !w.is_maximized(),
+      |w| w.set_maximized(true),
+      // On Linux the new rect arrives in a later event than the new state
+      move |w| w.is_maximized() && window_rect(w) != before,
+    )
+    .await?;
   Ok(WebDriverResponse::success(window.settled_rect().await?))
 }
 
@@ -357,7 +365,6 @@ impl CurrentWindow {
       .change(
         |_| true,
         |w| w.set_maximized(false),
-        // On Linux the new rect arrives in a later event than the new state
         move |w| !w.is_maximized() && window_rect(w) != before,
       )
       .await?;
