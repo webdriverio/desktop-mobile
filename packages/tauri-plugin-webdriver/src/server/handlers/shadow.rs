@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::Json;
-use serde_json::json;
 use tauri::Runtime;
 
 use crate::server::handlers::element::{
-  new_found_elements_prefix, store_found_elements, FindElementRequest,
+  find_and_store_element, new_found_elements_prefix, store_found_elements, FindElementRequest,
 };
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
 use crate::server::AppState;
+use crate::webdriver::element::{ELEMENT_KEY, SHADOW_KEY};
 use crate::webdriver::locator::LocatorStrategy;
 
 /// GET `/session/{session_id}/element/{element_id}/shadow` - Get shadow root
@@ -17,32 +17,27 @@ pub async fn get_shadow_root<R: Runtime + 'static>(
   State(state): State<Arc<AppState<R>>>,
   Path((session_id, element_id)): Path<(String, String)>,
 ) -> WebDriverResult {
-  let mut sessions = state.sessions.write().await;
-  let session = sessions.get_mut(&session_id)?;
+  let sessions = state.sessions.read().await;
+  let session = sessions.get(&session_id)?;
 
   let element =
     session.elements.get(&element_id).ok_or_else(WebDriverErrorResponse::no_such_element)?;
   let element_js_var = element.js_ref.clone();
-
-  // Create a new element ref for the shadow root
-  let shadow_ref = session.elements.store();
-  let shadow_js_var = shadow_ref.js_ref.clone();
-  let shadow_id = shadow_ref.id.clone();
   let current_window = session.current_window.clone();
   let timeouts = session.timeouts.clone();
   let frame_context = session.frame_context.clone();
   drop(sessions);
 
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.get_element_shadow_root(&element_js_var, &shadow_js_var).await?;
-
-  if !found {
-    return Err(WebDriverErrorResponse::no_such_shadow_root());
-  }
-
-  Ok(WebDriverResponse::success(json!({
-      "shadow-6066-11e4-a52e-4f735466cecf": shadow_id
-  })))
+  let shadow = find_and_store_element(
+    &state.sessions,
+    &session_id,
+    SHADOW_KEY,
+    WebDriverErrorResponse::no_such_shadow_root,
+    |js_var| async move { executor.get_element_shadow_root(&element_js_var, &js_var).await },
+  )
+  .await?;
+  Ok(WebDriverResponse::success(shadow))
 }
 
 /// POST `/session/{session_id}/shadow/{shadow_id}/element` - Find element in shadow root
@@ -51,8 +46,8 @@ pub async fn find_element_in_shadow<R: Runtime + 'static>(
   Path((session_id, shadow_id)): Path<(String, String)>,
   Json(request): Json<FindElementRequest>,
 ) -> WebDriverResult {
-  let mut sessions = state.sessions.write().await;
-  let session = sessions.get_mut(&session_id)?;
+  let sessions = state.sessions.read().await;
+  let session = sessions.get(&session_id)?;
 
   // Shadow roots are stored in the same element store
   let shadow_element =
@@ -66,9 +61,6 @@ pub async fn find_element_in_shadow<R: Runtime + 'static>(
     ))
   })?;
 
-  let element_ref = session.elements.store();
-  let js_var = element_ref.js_ref.clone();
-  let element_id = element_ref.id.clone();
   let current_window = session.current_window.clone();
   let timeouts = session.timeouts.clone();
   let frame_context = session.frame_context.clone();
@@ -78,15 +70,17 @@ pub async fn find_element_in_shadow<R: Runtime + 'static>(
   let strategy_js = strategy.to_selector_js_single_from_shadow(&request.value);
 
   let executor = state.get_executor_for_window(&current_window, timeouts, frame_context)?;
-  let found = executor.find_element_from_shadow(&shadow_js_var, &strategy_js, &js_var).await?;
-
-  if !found {
-    return Err(WebDriverErrorResponse::no_such_element());
-  }
-
-  Ok(WebDriverResponse::success(json!({
-      "element-6066-11e4-a52e-4f735466cecf": element_id
-  })))
+  let element = find_and_store_element(
+    &state.sessions,
+    &session_id,
+    ELEMENT_KEY,
+    WebDriverErrorResponse::no_such_element,
+    |js_var| async move {
+      executor.find_element_from_shadow(&shadow_js_var, &strategy_js, &js_var).await
+    },
+  )
+  .await?;
+  Ok(WebDriverResponse::success(element))
 }
 
 /// POST `/session/{session_id}/shadow/{shadow_id}/elements` - Find elements in shadow root

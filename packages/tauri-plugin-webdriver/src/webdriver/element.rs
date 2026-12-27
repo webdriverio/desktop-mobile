@@ -19,6 +19,26 @@ pub struct ElementRef {
   pub js_ref: String,
 }
 
+impl ElementRef {
+  /// Creates a new element reference with a fresh ID and JS variable name without inserting it
+  /// into an [`ElementStore`].
+  pub fn new() -> Self {
+    Self::from_id(Uuid::new_v4().to_string())
+  }
+
+  fn from_id(id: String) -> Self {
+    // Remove hyphens from the ID for a valid JS variable name
+    let js_ref = format!("{ELEMENT_VAR_PREFIX}{}", id.replace('-', ""));
+    Self { id, js_ref }
+  }
+}
+
+impl Default for ElementRef {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 /// Storage for element references within a session
 #[derive(Debug, Default)]
 pub struct ElementStore {
@@ -31,8 +51,15 @@ impl ElementStore {
   }
 
   /// Store a new element and return its reference
+  #[cfg(test)]
   pub fn store(&mut self) -> ElementRef {
-    self.insert(Uuid::new_v4().to_string())
+    self.insert_ref(ElementRef::new())
+  }
+
+  /// Stores a previously allocated element reference and returns it.
+  pub fn insert_ref(&mut self, elem_ref: ElementRef) -> ElementRef {
+    self.elements.insert(elem_ref.id.clone(), elem_ref.clone());
+    elem_ref
   }
 
   /// Registers the `count` nodes a script stored under [`numbered_js_ref_prefix`], as
@@ -66,16 +93,24 @@ impl ElementStore {
   }
 
   fn insert(&mut self, id: String) -> ElementRef {
-    // Remove hyphens from the ID for a valid JS variable name
-    let js_ref = format!("{ELEMENT_VAR_PREFIX}{}", id.replace('-', ""));
-    let elem_ref = ElementRef { id: id.clone(), js_ref };
-    self.elements.insert(id, elem_ref.clone());
-    elem_ref
+    self.insert_ref(ElementRef::from_id(id))
   }
 
   /// Get element by `WebDriver` ID
   pub fn get(&self, id: &str) -> Option<&ElementRef> {
     self.elements.get(id)
+  }
+
+  /// Returns the number of stored element references.
+  #[cfg(test)]
+  pub fn len(&self) -> usize {
+    self.elements.len()
+  }
+
+  /// Returns `true` if no element references are stored.
+  #[cfg(test)]
+  pub fn is_empty(&self) -> bool {
+    self.elements.is_empty()
   }
 }
 
@@ -180,5 +215,23 @@ mod tests {
     for id in ["other-0", "p-x", "p-", "p0", "p-2"] {
       assert!(store.get(id).is_none(), "{id} should not be registered");
     }
+  }
+
+  #[test]
+  fn new_element_ref_is_not_stored_until_inserted() {
+    let mut store = ElementStore::new();
+    let candidate = ElementRef::new();
+
+    assert!(store.is_empty());
+    assert!(store.get(&candidate.id).is_none());
+    assert_eq!(candidate.js_ref, format!("{ELEMENT_VAR_PREFIX}{}", candidate.id.replace('-', "")));
+
+    let stored = store.insert_ref(candidate.clone());
+    assert_eq!(store.len(), 1);
+    assert_eq!(stored.id, candidate.id);
+    assert_eq!(
+      store.get(&candidate.id).map(|el| el.js_ref.as_str()),
+      Some(candidate.js_ref.as_str())
+    );
   }
 }
