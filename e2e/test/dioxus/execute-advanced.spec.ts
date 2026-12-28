@@ -39,6 +39,8 @@ describe('Dioxus execute — advanced', () => {
 
   it('should handle null / undefined return', async () => {
     expect(await browser.dioxus.execute('return null')).toBeNull();
+    expect(await browser.dioxus.execute('return undefined')).toBeUndefined();
+    expect(await browser.dioxus.execute(() => undefined)).toBeUndefined();
   });
 
   it('should throw for bridge errors surfaced in functions', async () => {

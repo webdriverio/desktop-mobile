@@ -105,6 +105,20 @@ describe('execute command', () => {
     await expect(execute(browser, (_dx) => null)).resolves.toBeNull();
   });
 
+  it('should tell undefined from null in string scripts on the embedded driver', async () => {
+    const browser = embeddedBrowserStub();
+    vi.mocked(browser.execute).mockImplementation(async (source, ...forwarded) => {
+      const result = await new Function(source as string)(...forwarded);
+      return JSON.parse(JSON.stringify(result ?? null));
+    });
+
+    await expect(execute(browser, 'return undefined')).resolves.toBeUndefined();
+    await expect(execute(browser, 'const n = 1;')).resolves.toBeUndefined();
+    await expect(execute(browser, 'return null')).resolves.toBeNull();
+    await expect(execute(browser, '({ a: arguments[0] })', 1)).resolves.toEqual({ a: 1 });
+    await expect(execute(browser, 'throw new Error("boom")')).rejects.toThrow('boom');
+  });
+
   it('should inline multiple positional args as JSON into the wrapper', async () => {
     const browser = browserStub();
     await execute(browser, (_dx, _a: number, _b: string, _c: boolean) => null, 1, 'two', true);
