@@ -18,7 +18,7 @@
 
 import { type CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ReactNativeAPIs, ReactNativeExecuteOptions } from '@wdio/native-types';
-import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { assertSerialisable, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 /** True for the per-call options object (the `__wdioOptions__` sentinel set by withExecuteOptions). */
 export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions {
@@ -49,14 +49,7 @@ interface EvaluateResponse {
  */
 export function jsonLiteral(value: unknown, context: string, index?: number): string {
   const at = index === undefined ? '' : ` at index ${index}`;
-  // JSON.stringify(fn)/JSON.stringify(symbol) returns `undefined` rather than
-  // throwing — that would silently drop the value, so reject it up front.
-  if (typeof value === 'function' || typeof value === 'symbol') {
-    throw new Error(
-      `${context}${at} is not JSON-serialisable ` +
-        `(a ${typeof value} cannot be inlined into the evaluated source; JSON.stringify would silently drop it).`,
-    );
-  }
+  assertSerialisable(value, `${context}${at}`);
   try {
     // Escape JS line terminators (legal raw in JSON since ES2019) and `<` before
     // inlining the JSON.stringify output into evaluated source — a regex guard

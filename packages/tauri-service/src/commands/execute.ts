@@ -1,5 +1,5 @@
 import type { TauriAPIs, TauriExecuteOptions } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { assertSerialisableArgs, createLogger } from '@wdio/native-utils';
 import { DirectEvalClient } from '../directEvalClient.js';
 import { hasReference, toElementReferences } from '../elementReferences.js';
 import { isPluginAvailabilityCached, setPluginAvailabilityCached } from '../pluginCache.js';
@@ -67,6 +67,7 @@ export async function executeWithElementRefs<ReturnValue, InnerArguments extends
   script: Script<ReturnValue, InnerArguments>,
   ...args: InnerArguments
 ): Promise<Awaited<ReturnValue>> {
+  assertSerialisableArgs(isExecuteOptions(args[0]) ? args.slice(1) : args, 'browser.tauri.execute');
   return runScript(browser, script, args, true);
 }
 

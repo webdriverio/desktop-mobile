@@ -15,7 +15,7 @@
 
 import { runOnEachInstance } from '@wdio/native-core';
 import type { DioxusAPIs } from '@wdio/native-types';
-import { isFunctionSource, isMultiremote, wrapStringScriptBody } from '@wdio/native-utils';
+import { assertSerialisableArgs, isFunctionSource, isMultiremote, wrapStringScriptBody } from '@wdio/native-utils';
 
 // Sessions on the embedded driver, where function-form execute() results come back in the envelope.
 const embeddedBrowsers = new WeakSet<WebdriverIO.Browser>();
@@ -36,15 +36,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     )) as Awaited<ReturnValue>;
   }
 
-  args.forEach((arg, index) => {
-    // JSON.stringify drops these without throwing, so the script would get undefined or null.
-    if (typeof arg === 'function' || typeof arg === 'symbol') {
-      throw new Error(
-        `[wdio-dioxus-service] browser.dioxus.execute argument at index ${index} is not JSON-serialisable ` +
-          `(a ${typeof arg} can't be passed to a script).`,
-      );
-    }
-  });
+  assertSerialisableArgs(args, '[wdio-dioxus-service] browser.dioxus.execute');
 
   let fnSource: string | undefined;
   if (typeof script === 'function') {

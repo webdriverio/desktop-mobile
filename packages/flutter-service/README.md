@@ -155,7 +155,7 @@ Each of these applies only what you haven't set yourself.
 
 ### `browser.flutter.execute(name, ...args)`
 
-Calls a Dart handler the app registered with `wdio_flutter`, by name, with the arguments you pass, and resolves with its result. Unlike the JavaScript services' `execute`, it doesn't run code you pass in, so register a handler for each thing you want a test to do:
+Calls a Dart handler the app registered with `wdio_flutter`, by name, with the arguments you pass, and resolves with its result. Passing a function or symbol as an argument throws, as neither can be sent to the app. Unlike the JavaScript services' `execute`, it doesn't run code you pass in, so register a handler for each thing you want a test to do:
 
 ```dart
 // in the app, next to enableWdioMocking()
