@@ -1,36 +1,30 @@
-//! Optional reference helper for registering an in-app deeplink handler.
+//! Handling deeplinks in a Dioxus desktop app.
 //!
-//! `@wdio/dioxus-service`'s `browser.dioxus.triggerDeeplink(url)` works at
-//! the OS level — it spawns `rundll32` / `open` / `gio open` so the OS
-//! routes the URL to whichever app has registered as the protocol handler.
-//! That's the most realistic test of the production code path.
+//! `browser.dioxus.triggerDeeplink(url)` opens the URL through the OS, which
+//! passes it to the app registered for the scheme. How it arrives depends on
+//! the platform:
 //!
-//! Apps still need to actually *handle* the deeplink when it arrives. This
-//! module is a thin convenience for that side: [`register_handler`] wraps
-//! [`dioxus_desktop::Config::with_custom_protocol`] to capture the URL and
-//! dispatch it into the running app via the user-supplied callback.
-//!
-//! Apps that already register a custom protocol handler — common, since
-//! deeplink wiring is application logic — can ignore this module entirely;
-//! it's published purely as documentation-by-example.
+//! - **macOS:** the running app gets tao's `Event::Opened`. The scheme has to
+//!   be declared in the `Info.plist` of the app's bundle.
+//! - **Windows and Linux:** the OS runs the command registered for the scheme,
+//!   which starts another copy of the app with the URL as an argument. Read it
+//!   from [`std::env::args`], and pass it to the running copy if there is one.
 //!
 //! # Example
 //!
-//! ```ignore
-//! use wdio_dioxus_bridge::deeplink;
+//! Receiving the URL on macOS. Dioxus keeps only one custom event handler, so
+//! add this to yours if the app already has one:
 //!
-//! fn main() {
-//!     let mut config = dioxus_desktop::Config::new();
-//!     config = deeplink::register_handler(config, "myapp", |url| {
-//!         tracing::info!("deeplink received: {url}");
-//!         // forward into the app's state, dispatch a signal, etc.
-//!     });
-//!     #[cfg(debug_assertions)]
-//!     {
-//!         config = wdio_dioxus_bridge::install(config);
+//! ```no_run
+//! use dioxus_desktop::{tao::event::Event, Config};
+//!
+//! let config = Config::new().with_custom_event_handler(|event, _| {
+//!     if let Event::Opened { urls } = event {
+//!         for url in urls {
+//!             println!("deeplink received: {url}");
+//!         }
 //!     }
-//!     dioxus::LaunchBuilder::desktop().with_cfg(config).launch(App);
-//! }
+//! });
 //! ```
 
 use std::borrow::Cow;
@@ -39,13 +33,12 @@ use std::sync::Arc;
 use dioxus_desktop::wry::http::{HeaderValue, Response, StatusCode};
 use dioxus_desktop::Config;
 
-/// Register a deeplink handler for the given URI scheme. The supplied
-/// callback fires every time the OS dispatches a `<scheme>://...` URL to
-/// the app. Returns the [`Config`] for chainability.
-///
-/// The HTTP response sent back is a 200 with an empty body — Wry expects
-/// the custom-protocol handler to return *something*; we return the
-/// minimum so the OS doesn't see a navigation error.
+/// Calls `on_url` when a page in the app's webview requests a `<scheme>://...`
+/// URL, and answers with an empty 200 response. It doesn't receive deeplinks
+/// that the OS opens; see the [module docs](self) for how to handle those.
+#[deprecated(
+  note = "it only sees requests made inside the webview, never deeplinks opened by the OS; see the `deeplink` module docs"
+)]
 pub fn register_handler<F>(config: Config, scheme: impl Into<String>, on_url: F) -> Config
 where
   F: Fn(&str) + Send + Sync + 'static,
