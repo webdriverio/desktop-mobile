@@ -2,7 +2,20 @@ import { browser, expect } from '@wdio/globals';
 
 describe('Dioxus execute — advanced', () => {
   it('should execute expression string', async () => {
-    expect(await browser.dioxus.execute('return 1 + 2 + 3')).toBe(6);
+    expect(await browser.dioxus.execute('1 + 2 + 3')).toBe(6);
+  });
+
+  it('should pass positional args to a string script as `arguments`', async () => {
+    expect(await browser.dioxus.execute('return arguments[0] + arguments[1]', 2, 3)).toBe(5);
+  });
+
+  it('should await in a string script that ends in a comment', async () => {
+    expect(await browser.dioxus.execute('return await Promise.resolve(42); // note')).toBe(42);
+  });
+
+  it('should pass an element to a string script as its node', async () => {
+    const body = await browser.$('body');
+    expect(await browser.dioxus.execute('arguments[0].tagName', body)).toBe('BODY');
   });
 
   it('should execute multi-statement string', async () => {
