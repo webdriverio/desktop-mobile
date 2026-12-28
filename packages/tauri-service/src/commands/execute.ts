@@ -47,8 +47,7 @@ function getOrCreateDirectEvalClient(browser: WebdriverIO.Browser, port: number)
 }
 
 type Script<ReturnValue, InnerArguments extends unknown[]> =
-  | string
-  | ((tauri: TauriAPIs, ...innerArgs: InnerArguments) => ReturnValue);
+  string | ((tauri: TauriAPIs, ...innerArgs: InnerArguments) => ReturnValue);
 
 // For the service's own scripts, which never need element references
 export async function execute<ReturnValue, InnerArguments extends unknown[] = unknown[]>(

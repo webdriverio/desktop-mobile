@@ -4,28 +4,9 @@ Worker services inject a framework-specific API onto the browser object in the `
 
 ## Namespace
 
-Attach to `browser.<frameworkName>`:
+Attach to `browser.<frameworkName>`, in camel case: `browser.electron`, `browser.reactNative`.
 
-- `browser.electron` for Electron
-- `browser.tauri` for Tauri
-- `browser.dioxus` for Dioxus (future)
-
-## API Surface (aspirational)
-
-All services should aim to implement:
-
-```typescript
-browser.<framework> = {
-  execute(script, ...args),      // Execute code in app context
-  mock(apiName),                 // Mock a framework API
-  clearAllMocks(),               // Clear mock call history
-  resetAllMocks(),               // Reset mocks to default behavior
-  restoreAllMocks(),             // Restore original implementations
-  triggerDeeplink(url),          // Simulate deep link activation
-};
-```
-
-Not all methods may be feasible for every framework. Unsupported methods should throw descriptive errors.
+[service-features](./service-features.md) lists the methods. A method that can't work in some mode or on some platform should throw and say why.
 
 ## Mock Lifecycle Integration
 
