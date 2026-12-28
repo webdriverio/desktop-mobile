@@ -5,7 +5,7 @@ description: Takes a feature or fix that one service has, from a PR, an issue or
 
 # Extend a Feature Across Services
 
-The services share one API, but most changes start in one of them. This skill makes sure that every service gets a decision, and that the services end up with one design instead of several copies.
+The services share one API, but most changes start in one of them. This skill makes sure that every service gets a decision, and that the services end up with one design instead of several copies. To check one service against every feature, use [audit-native-service](../audit-native-service/SKILL.md) instead.
 
 It ends in one of two ways. If you were asked about a change, stop at the [report](#5-report). If you were asked to build it, report first, then carry on once the plan is agreed.
 
