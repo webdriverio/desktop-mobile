@@ -145,11 +145,11 @@ functions while the app runs. So the app cooperates for both `execute` and `mock
 
 A pure-WebView app's scripting realm **is** the webview, reachable through Appium's `WEBVIEW_*`
 context (chromedriver/safaridriver). `execute`/`mock` run there via **W3C `browser.execute`** — *not*
-the `native-cdp-bridge` transport RN uses. It's still Tier 1 (an eval channel exists), so you reuse
-the inner script-builder *pattern* (a `native-spy` outer + an injected recorder) — but over the
-webview's W3C `execute`, not CDP. Minimal new plumbing beyond context switching.
+the `native-cdp-bridge` transport RN uses. It's still Tier 1 (injected JavaScript can replace the
+target), so you reuse the inner script-builder *pattern* (a `native-spy` outer + an injected
+recorder) — but over the webview's W3C `execute`, not CDP. Minimal new plumbing beyond context switching.
 
-**Decision rule for the mock tier:** is there an eval channel into the layer you want to mock?
+**Decision rule for the mock tier:** can the service replace the target by running code in the app?
 **Yes → Tier 1** (reuse `native-spy` + a script-builder recorder). **No → Tier 2** (cooperative
 contract in the app/fixture). See [service-features.md](../../../docs/architecture/service-features.md#mocking).
 

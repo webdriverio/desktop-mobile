@@ -111,9 +111,10 @@ An option that another service already has keeps its name: `appBinaryPath`, `app
 
 ### Setup
 
-The user configures as little as the framework allows. The service installs and matches drivers, allocates ports and starts what the app needs, and an option turns each of those off where someone might do it themselves. When something is missing from the machine, the service says so before the session starts, and says how to fix it.
+The user configures as little as the framework allows. By default, the service allocates ports, matches driver versions to the app and checks the machine's setup, with an option to turn off anything that someone might do themselves. Installing a tool on the user's machine is opt-in, and skipped if the tool is already there. Starting a development server is opt-in too, since many people run their own. When something is missing from the machine, the service says so before the session starts, and says how to fix it.
 
-Examples are Electron's Chromedriver matching, Tauri's Edge WebDriver download, Appium driver installs and the preflight doctor on mobile, and React Native's management of Metro.
+- **On by default:** Electron's Chromedriver matching, Tauri's Edge WebDriver download and the preflight doctor on mobile.
+- **Opt-in:** `autoInstallDriver` for Appium drivers, `autoInstallTauriDriver`, browser mode's `devServer`, and `manageMetro` in React Native.
 
 ## Features that depend on the framework
 
