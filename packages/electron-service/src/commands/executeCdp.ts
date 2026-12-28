@@ -132,6 +132,7 @@ function stripElectronParameter(funcStr: string): string {
         babelParser.parse(source, {
           sourceType: 'module',
           plugins: ['typescript'],
+          tokens: true,
         }),
     },
   });

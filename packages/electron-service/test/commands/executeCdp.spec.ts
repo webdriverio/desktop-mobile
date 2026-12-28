@@ -321,6 +321,17 @@ describe('execute Command', () => {
     expect(await new Function(`return (${asyncFnDecl})`)()(41)).toBe(42);
   });
 
+  it.each([
+    ['a numeric separator', '(electron, a) => a + 1_000', 1_001],
+    ['a BigInt', '(electron, a) => BigInt(a) + 1n', 2n],
+    ['a private field', '(electron, a) => new (class { #value = a; get() { return this.#value; } })().get()', 1],
+    ['a regular expression with the v flag', '(electron, a) => /[a--b]/v.test("a") && a', 1],
+  ])('should run a function that contains %s', async (_name, source, expected) => {
+    await execute(globalThis.browser, client, source, 1);
+
+    expect(new Function(`return (${lastDeclaration()})`)()(1)).toBe(expected);
+  });
+
   it('should not wrap an arrow parameter starting with `function` (e.g. `function$ => 1`) in extra parens', async () => {
     await execute(globalThis.browser, client, 'function$ => 1');
     const decl = lastDeclaration();
