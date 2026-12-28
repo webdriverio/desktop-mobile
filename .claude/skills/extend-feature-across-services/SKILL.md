@@ -44,7 +44,7 @@ List the services from `packages/*-service`, not from memory, and give **each on
 A feature can work in one mode and fail in another. Check each that a service supports:
 
 - **Multiremote:** on one instance, and on the root. State must be per instance, so changing one instance leaves the others alone.
-- **Standalone:** `session.ts` starts the service without the testrunner, so a new WDIO hook has to be wired up there too.
+- **Standalone:** `session.ts` starts the service without the testrunner, and calls the session setup and cleanup hooks itself, so wire up a new one there too. Test and command hooks, such as `beforeTest` and `beforeCommand`, never run there: document what's missing instead of calling them.
 - **Browser mode:** desktop services only.
 - **Providers and engines:** Tauri's `embedded`, `external` and `crabnebula`; Electrobun's CEF on macOS, WebView2 on Windows and WebKitGTK on Linux.
 - **Platforms:** Windows, macOS and Linux, or Android and iOS.
