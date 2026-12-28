@@ -39,6 +39,13 @@ export function validateDeeplinkUrl(url: string): string {
   return url;
 }
 
+// If any character isn't allowed in a URL, macOS's `open` encodes the whole URL again, `%` included.
+// Encoding those characters first stops that. Existing escapes and an IPv6 host's brackets stay.
+function encodeDisallowed(url: string): string {
+  const ipv6Origin = url.match(/^[^/?#]*\/\/\[[^\]]+\]/)?.[0] ?? '';
+  return ipv6Origin + encodeURI(url.slice(ipv6Origin.length)).replace(/%25([0-9a-f]{2})/gi, '%$1');
+}
+
 /**
  * Generates the platform-specific command to trigger a deeplink.
  *
@@ -70,9 +77,7 @@ export function getPlatformCommand(url: string, platform: string): { command: st
     case 'darwin':
       return {
         command: 'open',
-        // If any character isn't allowed in a URL, `open` encodes the whole URL again, `%` included.
-        // Encoding those characters here, and keeping existing escapes, stops that.
-        args: [encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1')],
+        args: [encodeDisallowed(url)],
       };
 
     case 'linux':
@@ -103,7 +108,7 @@ export async function executeDeeplinkCommand(command: string, args: string[], en
   return new Promise((resolve, reject) => {
     try {
       const fullCommand = `${command} ${args.join(' ')}`;
-      log.info(`Spawning deeplink command: "${fullCommand}"`);
+      log.debug(`Spawning deeplink command: "${fullCommand}"`);
 
       const childProcess = spawn(command, args, {
         detached: true,

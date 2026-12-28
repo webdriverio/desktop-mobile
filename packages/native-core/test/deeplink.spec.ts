@@ -63,6 +63,7 @@ describe('deeplink', () => {
       ['myapp://a?name=J%20D&tags[]=1', 'myapp://a?name=J%20D&tags%5B%5D=1'],
       ['myapp://a?name=J D|é#top', 'myapp://a?name=J%20D%7C%C3%A9#top'],
       ['myapp://a?b=%2520&c=100%', 'myapp://a?b=%2520&c=100%25'],
+      ['myapp://[::1]:3000/a?tags[]=1', 'myapp://[::1]:3000/a?tags%5B%5D=1'],
     ])('should encode only what a URL does not allow on macOS: %s', (url, expected) => {
       expect(getPlatformCommand(url, 'darwin').args).toEqual([expected]);
     });
