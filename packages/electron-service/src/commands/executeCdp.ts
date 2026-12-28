@@ -132,7 +132,6 @@ function stripElectronParameter(funcStr: string): string {
         babelParser.parse(source, {
           sourceType: 'module',
           plugins: ['typescript'],
-          // Without these, recast uses its own tokenizer, which rejects newer syntax such as `1_000` and `1n`
           tokens: true,
         }),
     },
