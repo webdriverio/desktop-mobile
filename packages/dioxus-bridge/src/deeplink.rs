@@ -5,27 +5,33 @@
 //! the platform:
 //!
 //! - **macOS:** the running app gets tao's `Event::Opened`. The scheme has to
-//!   be declared in the `Info.plist` of the app's bundle.
+//!   be in the `Info.plist` of the app's bundle, which `dx` 0.7.4 and later
+//!   fill in from `[deep_links]` in `Dioxus.toml`.
 //! - **Windows and Linux:** the OS runs the command registered for the scheme,
 //!   which starts another copy of the app with the URL as an argument. Read it
 //!   from [`std::env::args`], and pass it to the running copy if there is one.
 //!
 //! # Example
 //!
-//! Receiving the URL on macOS. Dioxus keeps only one custom event handler, so
-//! add this to yours if the app already has one:
+//! Receiving the URL on macOS, in a hook to call from the root component:
 //!
 //! ```no_run
-//! use dioxus_desktop::{tao::event::Event, Config};
+//! use dioxus_desktop::{tao::event::Event, use_wry_event_handler};
 //!
-//! let config = Config::new().with_custom_event_handler(|event, _| {
-//!     if let Event::Opened { urls } = event {
-//!         for url in urls {
-//!             println!("deeplink received: {url}");
+//! fn use_deeplinks() {
+//!     use_wry_event_handler(|event, _| {
+//!         if let Event::Opened { urls } = event {
+//!             for url in urls {
+//!                 println!("deeplink received: {url}");
+//!             }
 //!         }
-//!     }
-//! });
+//!     });
+//! }
 //! ```
+//!
+//! A URL that launches the app arrives before any component is mounted, so only
+//! [`Config::with_custom_event_handler`] receives it. That callback runs outside
+//! the Dioxus runtime, where `document::eval()` panics.
 
 use std::borrow::Cow;
 use std::sync::Arc;

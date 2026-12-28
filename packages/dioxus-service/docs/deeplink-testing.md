@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-Your app has to be registered with the operating system as the handler for its URL scheme, and has to handle the URLs it receives. Dioxus has no deeplink API of its own, so both depend on how you package the app. See [App Setup](#app-setup).
+Your app has to be registered with the operating system as the handler for its URL scheme, and has to handle the URLs it receives. See [App Setup](#app-setup).
 
 To let tests check the result, have the handler record what it received where `browser.dioxus.execute()` can read it, such as a property on `window`.
 
@@ -12,23 +12,42 @@ To let tests check the result, have the handler record what it received where `b
 
 ### macOS
 
-Declare the scheme under `CFBundleURLTypes` in the app bundle's `Info.plist`, and test the binary inside that bundle, such as `MyApp.app/Contents/MacOS/my-app`. macOS can't open the scheme in a binary that isn't in a bundle.
+Declare the scheme in `Dioxus.toml`, which needs `dx` 0.7.4 or later:
 
-The running app receives the URL in tao's `Event::Opened`:
-
-```rust
-use dioxus::desktop::{tao::event::Event, Config};
-
-let config = Config::new().with_custom_event_handler(|event, _| {
-    if let Event::Opened { urls } = event {
-        for url in urls {
-            handle_deeplink(url.as_str());
-        }
-    }
-});
+```toml
+[deep_links]
+schemes = ["myapp"]
 ```
 
-Dioxus keeps only one custom event handler, so if your app already has one, handle the event there.
+`dx build` adds it to the app bundle's `Info.plist`. Older versions of `dx` ignore this setting and rewrite `Info.plist` on every build, so with those, add the scheme under `CFBundleURLTypes` after each build.
+
+Test the binary inside the bundle, such as `MyApp.app/Contents/MacOS/my-app`. macOS can't open the scheme in a binary that isn't in a bundle.
+
+The running app receives the URL in tao's `Event::Opened`. Handle it in a component that stays mounted, such as your root component:
+
+```rust
+use dioxus::desktop::{tao::event::Event, use_wry_event_handler};
+use dioxus::prelude::*;
+
+#[component]
+fn App() -> Element {
+    use_wry_event_handler(|event, _| {
+        if let Event::Opened { urls } = event {
+            for url in urls {
+                handle_deeplink(url.as_str());
+            }
+        }
+    });
+
+    rsx! {
+        h1 { "Hello, Dioxus!" }
+    }
+}
+```
+
+`handle_deeplink` can call `document::eval()` to record the URL on `window`.
+
+When a deeplink launches the app, the URL arrives before any component is mounted, so this hook misses it. To handle that case too, set `Config::with_custom_event_handler`, which receives every URL. It runs outside the Dioxus runtime, where calling `document::eval()` panics, so store the URL there and read it from a component.
 
 ### Windows and Linux
 
