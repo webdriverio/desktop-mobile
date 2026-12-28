@@ -1,6 +1,6 @@
 # Package Structure
 
-How a package in `packages/` is laid out, named and built. To add a service, follow the [add-native-service skill](../../.claude/skills/add-native-service/SKILL.md).
+How a package in `packages/` is laid out, named and built. To add a service, start with the [plan-native-service skill](../../.claude/skills/plan-native-service/SKILL.md).
 
 ## Layout
 
