@@ -174,10 +174,7 @@ async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 type DioxusGlobalOnlyOption =
-  | 'dioxusDriverPath'
-  | 'dioxusDriverPort'
-  | 'autoInstallDioxusDriver'
-  | 'autoDownloadEdgeDriver';
+  'dioxusDriverPath' | 'dioxusDriverPort' | 'autoInstallDioxusDriver' | 'autoDownloadEdgeDriver';
 
 /**
  * Build a capability for `startWdioSession()` or a WebdriverIO config.
