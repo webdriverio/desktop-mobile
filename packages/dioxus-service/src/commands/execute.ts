@@ -17,7 +17,7 @@ import { runOnEachInstance } from '@wdio/native-core';
 import type { DioxusAPIs } from '@wdio/native-types';
 import { isFunctionSource, isMultiremote, wrapStringScriptBody } from '@wdio/native-utils';
 
-// Sessions on the embedded driver, where function-form execute() results come back in the envelope.
+// Sessions on the embedded driver, where execute() results come back in the envelope.
 const embeddedBrowsers = new WeakSet<WebdriverIO.Browser>();
 
 export function markAsEmbedded(browser: WebdriverIO.Browser): void {
@@ -53,6 +53,8 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     fnSource = script;
   }
 
+  const isEmbedded = embeddedBrowsers.has(browser);
+
   if (fnSource !== undefined) {
     // Inline the args as JSON literals rather than relying on `arguments`.
     // WDIO's exact wrapping of the string script is not contractually fixed
@@ -83,7 +85,6 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     // returned Promise. We resolve with {__wdio_value__: r} so undefined
     // (key absent in JSON.stringify) is distinguishable from null (key
     // present). External WebDriver resolves Promises natively; no envelope.
-    const isEmbedded = embeddedBrowsers.has(browser);
     const thenResolve = isEmbedded ? 'function(__r){resolve({__wdio_value__:__r});}' : 'resolve';
     const wrapped = `
       const userFn = (${fnSource}\n);
@@ -106,13 +107,13 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     return isEmbedded ? unwrapEnvelope<Awaited<ReturnValue>>(raw) : (raw as Awaited<ReturnValue>);
   }
 
-  // No envelope here, so a string script's undefined comes back as null.
+  const envelope = isEmbedded ? '.then(function (r) { return { __wdio_value__: r }; })' : '';
   // The args go through the driver, which turns element references into nodes.
   const raw = await browser.execute(
-    `return (async function () { ${wrapStringScriptBody(script as string)}}).apply(null, arguments);`,
+    `return (async function () { ${wrapStringScriptBody(script as string)}}).apply(null, arguments)${envelope};`,
     ...args,
   );
-  return raw as Awaited<ReturnValue>;
+  return isEmbedded ? unwrapEnvelope<Awaited<ReturnValue>>(raw) : (raw as Awaited<ReturnValue>);
 }
 
 // Errors come back in the envelope too, or a rejected script would surface as a
