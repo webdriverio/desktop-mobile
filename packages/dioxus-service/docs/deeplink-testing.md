@@ -4,9 +4,35 @@
 
 ## Prerequisites
 
-Your app has to be registered with the operating system as the handler for its URL scheme, and has to handle the URLs it receives. Dioxus has no deeplink API of its own, so both depend on how you package the app.
+Your app has to be registered with the operating system as the handler for its URL scheme, and has to handle the URLs it receives. Dioxus has no deeplink API of its own, so both depend on how you package the app. See [App Setup](#app-setup).
 
 To let tests check the result, have the handler record what it received where `browser.dioxus.execute()` can read it, such as a property on `window`.
+
+## App Setup
+
+### macOS
+
+Declare the scheme under `CFBundleURLTypes` in the app bundle's `Info.plist`, and test the binary inside that bundle, such as `MyApp.app/Contents/MacOS/my-app`. macOS can't open the scheme in a binary that isn't in a bundle.
+
+The running app receives the URL in tao's `Event::Opened`:
+
+```rust
+use dioxus::desktop::{tao::event::Event, Config};
+
+let config = Config::new().with_custom_event_handler(|event, _| {
+    if let Event::Opened { urls } = event {
+        for url in urls {
+            handle_deeplink(url.as_str());
+        }
+    }
+});
+```
+
+Dioxus keeps only one custom event handler, so if your app already has one, handle the event there.
+
+### Windows and Linux
+
+Register the scheme with a command that runs your app: under `HKEY_CURRENT_USER\Software\Classes` on Windows, or in a `.desktop` file on Linux. The OS runs that command for each URL, which starts a second copy of the app with the URL as an argument. That copy has to read the URL from `std::env::args()`, pass it to the running app and exit. Dioxus has no single-instance support, so how it passes the URL on is up to your app.
 
 ## Usage
 
