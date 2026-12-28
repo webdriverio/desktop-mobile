@@ -31,6 +31,17 @@ import type { FlutterCapabilities } from '../src/types.js';
 const cap = { platformName: 'Android' } as FlutterCapabilities;
 
 describe('FlutterWorkerService', () => {
+  it('should make browser.flutter throw in a multiremote run', async () => {
+    const instance = {} as WebdriverIO.Browser;
+    const root = { isMultiremote: true, instances: ['phoneA'], getInstance: () => instance };
+    const browser = root as unknown as WebdriverIO.Browser;
+
+    await new FlutterWorkerService({}, cap).before(cap, [], browser);
+
+    expect(() => browser.flutter).toThrow("doesn't support multiremote yet");
+    expect(() => instance.flutter).toThrow("doesn't support multiremote yet");
+  });
+
   it('should install browser.flutter in before()', async () => {
     const browser = {} as WebdriverIO.Browser & { flutter?: Record<string, unknown> };
     const service = new FlutterWorkerService({}, cap);

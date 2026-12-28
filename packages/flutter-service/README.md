@@ -256,7 +256,7 @@ The optional second argument takes the service options, as you'd pass them to th
 
 - `execute` and `mock` need a debug or profile build, and the app's cooperation through `wdio_flutter`.
 - There's no frontend log capture ([#942](https://github.com/webdriverio/desktop-mobile/issues/942)).
-- Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
+- Multiremote isn't supported yet, so `browser.flutter` throws in a multiremote run ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
 - Some options don't work as described yet; see [Service Options](#service-options).
 
 ## License

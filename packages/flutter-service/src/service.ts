@@ -2,11 +2,12 @@ import {
   collectDeviceLogs,
   forwardDeviceLogs,
   listContexts,
+  rejectMultiremote,
   switchContext,
   triggerDeeplink,
 } from '@wdio/native-mobile-core';
 import type { FlutterServiceAPI } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { createLogger, isMultiremote } from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -51,6 +52,10 @@ export default class FlutterWorkerService {
   }
 
   async before(capabilities: FlutterCapabilities, _specs: string[], browser: WebdriverIO.Browser): Promise<void> {
+    if (isMultiremote(browser)) {
+      rejectMultiremote(browser, 'flutter');
+      return;
+    }
     const platform = (
       this.options.platform ?? (capabilities as { platformName?: string }).platformName
     )?.toLowerCase() as 'android' | 'ios' | undefined;

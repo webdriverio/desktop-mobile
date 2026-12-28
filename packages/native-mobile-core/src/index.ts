@@ -36,6 +36,7 @@ export type { PrebuildWdaOptions } from './iosSetup.js';
 export { pickIosUdid, prebuildWda, resolveIosUdid, resolveWdaProject, warmUpXcodeToolchain } from './iosSetup.js';
 export type { MobileLauncherOptions } from './launcher.js';
 export { flattenCaps, MobileBaseLauncher } from './launcher.js';
+export { rejectMultiremote } from './multiremote.js';
 export { getServiceOptionsFromCapability, mergeServiceOptions } from './serviceConfig.js';
 export type { AppiumServerConnection, MobileSession, MobileSessionDeps, MobileSessionOptions } from './session.js';
 export { createMobileSession } from './session.js';
