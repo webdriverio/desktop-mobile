@@ -59,8 +59,9 @@ When the code leaves a question open, answer it with something you can run:
   ```
 
 - **The source of the dependency**, at the version the fixture uses.
+- **The real app, built by CI.** Except for Electron and Android, the CI run also uploads the fixture app it built, so you can run it without building it. A React Native or Flutter iOS build runs in a simulator, and a React Native one loads its JavaScript from Metro, so you can change `App.tsx` without a rebuild.
 
-Building the fixture app is slow, so do it only for a question that decides a verdict and that nothing else answers. Otherwise mark the verdict **unconfirmed** and say what would settle it.
+Test a serious bug in the real app before you call it confirmed. If you can't, mark the verdict **unconfirmed** and say what would settle it. Stop and delete everything you started, such as simulators.
 
 ## 4. Give each row a verdict
 
