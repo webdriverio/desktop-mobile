@@ -26,6 +26,7 @@ void main() {
   wdioHandlers.register('marker', () => fixtureMarker);
   wdioHandlers.register('add', (int a, int b) => a + b);
   wdioHandlers.register('bindingReady', () => WidgetsBinding.instance.toString().isNotEmpty);
+  wdioHandlers.register('print', (String message) => print(message));
   wdioHandlers.register('greetAsync', (String name) async => 'hi $name');
   runApp(const WdioFixtureApp());
 }

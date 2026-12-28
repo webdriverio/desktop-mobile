@@ -179,11 +179,33 @@ describe('FlutterWorkerService', () => {
 
   it('afterTest should forward device logs when captureBackendLogs is set', async () => {
     const getLogs = vi.fn().mockResolvedValue([{ message: 'x', level: 'INFO', timestamp: 1 }]);
-    const browser = { getLogs } as unknown as WebdriverIO.Browser;
+    const browser = { getLogs, getContext: async () => 'NATIVE_APP' } as unknown as WebdriverIO.Browser;
     const service = new FlutterWorkerService({ captureBackendLogs: true }, cap);
     await service.before(cap, [], browser);
     await service.afterTest();
     expect(getLogs).toHaveBeenCalledWith('logcat');
+  });
+
+  it('afterTest should read device logs outside the FLUTTER context, then return to it', async () => {
+    let context = 'FLUTTER';
+    const contextsRead: string[] = [];
+    const browser = {
+      getContext: async () => context,
+      switchContext: async (next: string) => {
+        context = next;
+      },
+      getLogs: async () => {
+        contextsRead.push(context);
+        return [];
+      },
+    } as unknown as WebdriverIO.Browser;
+    const service = new FlutterWorkerService({ captureBackendLogs: true }, cap);
+    await service.before(cap, [], browser);
+
+    await service.afterTest();
+
+    expect(contextsRead).toEqual(['NATIVE_APP']);
+    expect(context).toBe('FLUTTER');
   });
 
   it('emitEvent should drive the VM Service', async () => {

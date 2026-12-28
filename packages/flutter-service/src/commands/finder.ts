@@ -9,7 +9,7 @@
 import { switchContext } from '@wdio/native-mobile-core';
 import type { FlutterElement } from '@wdio/native-types';
 
-const FLUTTER_CONTEXT = 'FLUTTER';
+import { FLUTTER_CONTEXT } from '../constants.js';
 
 export type FlutterFinder =
   | { finderType: 'ByValueKey'; keyValueString: string; keyValueType: 'String' | 'int' }

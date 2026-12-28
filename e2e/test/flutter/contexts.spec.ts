@@ -7,6 +7,12 @@ describe('browser.flutter contexts', () => {
     expect(contexts).toContain('NATIVE_APP');
   });
 
+  it('should run native commands in NATIVE_APP', async () => {
+    await browser.flutter.switchContext('NATIVE_APP');
+    expect(await browser.getPageSource()).toContain('<?xml');
+    await browser.flutter.switchContext('FLUTTER');
+  });
+
   it('should switch between NATIVE_APP and FLUTTER', async () => {
     await browser.flutter.switchContext('NATIVE_APP');
     await browser.flutter.switchContext('FLUTTER');

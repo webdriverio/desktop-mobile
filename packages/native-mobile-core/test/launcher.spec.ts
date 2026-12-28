@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Stub BaseLauncher (native-core's port/driver infra) with a minimal allocating PortManager.
 const releaseSpy = vi.hoisted(() => vi.fn());
+const baseOptions = vi.hoisted(() => ({ value: undefined as { basePort: number } | undefined }));
 vi.mock('@wdio/native-core', () => ({
   BaseLauncher: class {
     private _next = 9000;
+    constructor(options: { basePort: number }) {
+      baseOptions.value = options;
+    }
     portManager = {
       allocatePort: async () => this._next++,
       releasePort: releaseSpy,
@@ -213,6 +217,12 @@ describe('MobileBaseLauncher device stamping', () => {
 });
 
 describe('MobileBaseLauncher port seam', () => {
+  it("should start outside UiAutomator2's port range", () => {
+    new PortLauncher();
+    const { basePort } = baseOptions.value ?? { basePort: 8200 };
+    expect(basePort < 8200 || basePort > 8299).toBe(true);
+  });
+
   it('should stamp a free realm port per cap and release it on worker end', async () => {
     const l = new PortLauncher();
     const c = cap();

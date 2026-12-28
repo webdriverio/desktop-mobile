@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { error, warn, debug } = vi.hoisted(() => ({ error: vi.fn(), warn: vi.fn(), debug: vi.fn() }));
+const { error, warn, info, debug } = vi.hoisted(() => ({
+  error: vi.fn(),
+  warn: vi.fn(),
+  info: vi.fn(),
+  debug: vi.fn(),
+}));
 vi.mock('@wdio/native-utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wdio/native-utils')>();
-  return { ...actual, createLogger: () => ({ debug, info: vi.fn(), warn, error }) };
+  return { ...actual, createLogger: () => ({ debug, info, warn, error }) };
 });
 
 import { collectDeviceLogs, forwardDeviceLogs } from '../src/deviceLogs.js';
@@ -30,14 +35,17 @@ describe('forwardDeviceLogs', () => {
   it('should route entries to the logger by level', () => {
     error.mockClear();
     warn.mockClear();
+    info.mockClear();
     debug.mockClear();
     forwardDeviceLogs([
       { timestamp: 1, level: 'ERROR', message: 'e', source: 'device' },
       { timestamp: 1, level: 'WARN', message: 'w', source: 'device' },
-      { timestamp: 1, level: 'INFO', message: 'i', source: 'device' },
+      { timestamp: 1, level: 'ALL', message: 'a', source: 'device' },
+      { timestamp: 1, level: 'DEBUG', message: 'd', source: 'device' },
     ]);
     expect(error).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledOnce();
+    expect(info).toHaveBeenCalledOnce();
     expect(debug).toHaveBeenCalledOnce();
   });
 });

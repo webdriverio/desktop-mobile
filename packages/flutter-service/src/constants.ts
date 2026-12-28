@@ -7,6 +7,9 @@ export const CUSTOM_CAPABILITY_NAME = 'wdio:flutterServiceOptions';
 /** The native Appium context — deeplinks are native commands and must run here. */
 export const NATIVE_CONTEXT = 'NATIVE_APP';
 
+/** The context appium-flutter-driver finds and taps widgets in. */
+export const FLUTTER_CONTEXT = 'FLUTTER';
+
 /**
  * Discovery budget for the Dart VM Service attach. The VM Service URL is logged by the
  * app a few seconds after launch (longer on a cold emulator/first launch), so poll for
