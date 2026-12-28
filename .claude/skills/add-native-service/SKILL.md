@@ -478,6 +478,7 @@ The 6-PR split, mirroring the tables above:
 - [ ] (Ship) package-test fixture is *wired* — `test-package.ts` case + `detect-changes` gate + a CI job that runs green, not just the fixture committed (#387)
 - [ ] Every standard feature in [service-features.md](../../../docs/architecture/service-features.md), multiremote and standalone sessions included, either has an E2E spec that a required CI job runs, or has an open issue and a maintainer's agreement to defer it
 - [ ] Every ✅ in the service README / feature table is backed by a CI-gated E2E that *proves the behaviour* (not a smoke test), or is explicitly marked "pending #N" — don't dress a smoke-test as a ✅
+- [ ] (Ship) The [audit-native-service skill](../audit-native-service/SKILL.md) has been run on the service, and everything it found is fixed or has an issue
 
 ## Reference implementations (worked examples by archetype)
 
