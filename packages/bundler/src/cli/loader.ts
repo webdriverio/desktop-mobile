@@ -188,7 +188,7 @@ export class ConfigLoader {
     try {
       // Convert file path to file URL for cross-platform compatibility
       const fileUrl = pathToFileURL(filePath).href;
-      // Builds of the same package can run at once
+      // Ensure builds of the same package can run at once
       const tempPath = `${filePath}.${randomUUID()}.temp`;
       const tempJsonPath = `${tempPath}.json`;
 
