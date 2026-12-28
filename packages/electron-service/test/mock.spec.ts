@@ -370,6 +370,18 @@ describe('Mock API', () => {
         expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ id: 1, self: '[Circular]' }, rows]]);
       });
 
+      it('should copy what follows an undefined property the same way', async () => {
+        const mock = await createMock('app', 'getName');
+        const cyclic: Record<string, unknown> = { empty: undefined, onDone: () => 1 };
+        cyclic.self = cyclic;
+        const getName = { mock: { calls: [[cyclic]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ empty: undefined, self: '[Circular]' }]]);
+      });
+
       it('should mark a function that is a whole argument, and leave it out of objects', async () => {
         const mock = await createMock('app', 'getName');
         const onDone = () => 1;

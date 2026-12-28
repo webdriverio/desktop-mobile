@@ -132,7 +132,9 @@ export async function readNativeMocks(
             return ancestors.length === 0 ? '[Function]' : v;
           }
           if (v === undefined) {
-            return { __wdioUndefined: true };
+            const marker = { __wdioUndefined: true };
+            ancestors.push(marker);
+            return marker;
           }
           if (v === null || typeof v !== 'object') {
             return v;

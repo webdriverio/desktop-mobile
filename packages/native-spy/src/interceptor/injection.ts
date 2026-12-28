@@ -44,7 +44,11 @@ const CALL_DATA_REPLACER = `function() {
       while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) { ancestors.pop(); }
       // Inside an object or array, leave a function to JSON
       if (typeof v === 'function') { return ancestors.length === 0 ? '[Function]' : v; }
-      if (v === undefined) { return { __wdioUndefined: true }; }
+      if (v === undefined) {
+        var marker = { __wdioUndefined: true };
+        ancestors.push(marker);
+        return marker;
+      }
       if (v === null || typeof v !== 'object') { return v; }
       if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
       if (++objects > ${CALL_DATA_MAX_OBJECTS}) { throw new Error('too many values to copy'); }

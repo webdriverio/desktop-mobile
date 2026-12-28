@@ -376,6 +376,21 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(read(win).calls).toStrictEqual([[{ id: 1, nested: { id: 2 } }]]);
   });
 
+  it('should copy what follows an undefined property the same way', () => {
+    const { win, mock } = setup();
+    const cyclic: Record<string, unknown> = { empty: undefined, onDone: () => 1 };
+    cyclic.self = cyclic;
+    let deep: Record<string, unknown> = {};
+    for (let i = 0; i < 400; i++) {
+      deep = { empty: undefined, deep };
+    }
+    mock(cyclic, deep);
+
+    const [[first, second]] = read(win).calls;
+    expect(first).toStrictEqual({ empty: undefined, self: '[Circular]' });
+    expect(JSON.stringify(second)).toContain('"[Too deep]"');
+  });
+
   it('should replace only the reference that closes a cycle', () => {
     const { win, mock } = setup();
     const child: Record<string, unknown> = { id: 2, error: new Error('boom') };
