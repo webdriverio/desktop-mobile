@@ -88,7 +88,7 @@ Test a serious bug in the real app before you call it confirmed. If you can't, m
 Give the user, in this order:
 
 1. **The answer in a few sentences:** how much is proven, and what matters most. For a 1.0 check, what blocks it: anything broken, missing or unproven in the standard.
-2. **New findings,** worst first: anything broken or undocumented that has no issue. For each, what a user would see, the cause as `file:line`, how you confirmed it, the smallest fix, and which other services share the code.
+2. **New findings,** worst first: every gap that has no issue, whether it's broken, missing, unproven or undocumented. For a bug, say what a user would see, the cause as `file:line`, how you confirmed it, the smallest fix, and which other services share the code. For the rest, a line each is enough.
 3. **The table:** a row for each feature, with its verdict, evidence, and issue if there is one. Group the methods and options that share a verdict.
 4. **Issues to update:** ones that are partly done, wrong or missing something you found.
 5. **What to do next,** in order: bugs, then missing features, then tests. Group small tests that need the same fixture change. If a fix belongs in shared code, or other services need it, hand it to [extend-feature-across-services](../extend-feature-across-services/SKILL.md).
