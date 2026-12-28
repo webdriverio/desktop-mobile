@@ -89,8 +89,9 @@ These are separate features, and a service needs both.
 On the multiremote root:
 
 - a method runs on every instance, and one that returns a value returns an array in instance order
+- `isMockFunction()` is the exception: it returns one boolean, which is `true` for a target mocked on any instance
 - an error names the instances that failed
-- `mock()` throws, because one mock can't stand for several apps
+- `mock()` and `mockAll()` throw, because one mock can't stand for several apps
 
 `normaliseInstanceCaps`, `forEachInstance` and `runOnEachInstance` in `@wdio/native-core` handle the capability shapes and the fan-out.
 
