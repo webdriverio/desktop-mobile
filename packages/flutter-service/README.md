@@ -229,7 +229,7 @@ export const config = {
 };
 ```
 
-Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
+Each worker takes the next free device. If every device is in use, workers share them. Without `devices`, Appium uses whichever device is connected.
 
 ## Standalone Sessions
 
