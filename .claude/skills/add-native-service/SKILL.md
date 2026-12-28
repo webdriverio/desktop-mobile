@@ -89,12 +89,12 @@ Appium always owns the **session**, but **two** things vary by framework. For a 
 | | Signal | Channel | Mock tier | Reference |
 |---|---|---|---|---|
 | **Hermes / CDP** | RN's Hermes engine behind Metro's inspector-proxy | `@wdio/native-cdp-bridge` `CdpBridge` + a Hermes target selector + a Fusebox `Origin` header; Android needs `adb reverse tcp:8081`. **Sync IIFE only** — Hermes can't eval `async`. | **Tier 1** (transparent JS-eval injection) | `@wdio/react-native-service` |
-| **Dart VM** | Flutter's own VM Service protocol (not CDP) | VM Service **`evaluate`** RPC drives `execute`; Dart has no monkeypatch, so only `mock` needs a cooperative contract | **Tier 2** (`mock` only — `execute` has an eval path) | Flutter (next) |
+| **Dart VM** | Flutter's own VM Service protocol (not CDP) | VM Service extensions that the app registers through a Dart package: `execute` calls a named handler, and `mock` uses functions the app routes through a registry | **Tier 2** | Flutter |
 | **WebView context** | Pure-WebView app (Ionic/Capacitor) | Appium `WEBVIEW_*` context — `execute` runs in the webview over **W3C** (chromedriver/safaridriver), **not** the CDP bridge | Tier 1 (eval channel = the webview) | Capacitor (planned) |
 
 For a **self-rendered** framework, find/tap (sub-axis 1) and `execute`/`mock` (sub-axis 2) often ride the **same** channel — Flutter does both over the VM Service.
 
-**Decision rule for the mock tier:** is there an eval channel into the layer you want to mock? Yes → **Tier 1** (reuse the `native-spy` outer + an inner script-builder recorder, one-way `update()` sync — the desktop doctrine; the *transport* under the recorder still varies: RN's CDP bridge vs a webview's W3C `execute`). No → **Tier 2** (cooperative contract baked into the app/fixture; proven for Flutter in spike).
+**Decision rule for the mock tier:** can the service replace the target by running code in the app? Being able to run code there isn't enough: the Dart VM can evaluate code but can't replace a function. Yes → **Tier 1** (reuse the `native-spy` outer + an inner script-builder recorder, one-way `update()` sync — the desktop doctrine; the *transport* under the recorder still varies: RN's CDP bridge vs a webview's W3C `execute`). No → **Tier 2** (cooperative contract baked into the app/fixture, as in Flutter).
 
 → **Worked detail:** [plumbing-cdp.md](plumbing-cdp.md) (CDP — Electron) · [plumbing-wry.md](plumbing-wry.md) (Wry — Tauri/Dioxus) · [plumbing-mobile.md](plumbing-mobile.md) (Appium — React Native/Flutter/Capacitor).
 
@@ -120,16 +120,7 @@ New services build **on `@wdio/native-core`** (Tauri and Dioxus do; Electron pre
 
 ## Feature scope
 
-**Converge on one surface.** Every service should expose as close to an identical API and feature set as possible — a user moving between `@wdio/electron-service`, `@wdio/tauri-service`, `@wdio/react-native-service`, and a new service should barely relearn anything. Mocking is the template: one Vitest-like shape, standardised across every service. Design new features the same way (same method names, option names, semantics). The default answer to "should this service have feature X?" is **yes, with the same surface as the others**; you only omit a standard feature when the framework lacks the underlying concept, and then you document it as a known gap.
-
-- **Standard surface — ship in every service, identical shape:** `execute`, mocking (`mock` + `clear/reset/restoreAllMocks` + `isMockFunction`, via `@wdio/native-spy`), `triggerDeeplink`, multi-window `switchWindow`/`listWindows`, backend+frontend log capture, browser mode, standalone/session mode, **multiremote + per-worker parallelism**, **headless on all supported platforms** (provided by WebdriverIO's display server, which starts before `onPrepare`, not by the service; WebKitGTK services set `displayServer: 'xvfb'`, see `e2e/lib/display.ts`), consistent config-option names. **Mobile keeps the same surface with mobile semantics:** `switchContext`/`listContexts` (Appium contexts, `NATIVE_APP` ↔ `WEBVIEW_*`) in place of `switchWindow`/`listWindows`; `triggerDeeplink` = `mobile: deepLink` (+ Android `am start` fallback); log capture = native `logcat`/`syslog` **plus** JS-console-over-CDP; parallel workers = a device pool instead of per-worker driver ports; multiremote = a distinct device per instance, which the pool alone doesn't give you; headless = the emulator/simulator (no Xvfb).
-- **Two mock tiers, one surface.** Mocking is always the same Vitest-like API, but the *inner* mechanism has two tiers: **Tier 1** transparent JS-eval injection (`native-spy` outer + an inner script-builder recorder — desktop CDP/Wry and RN/Hermes) and **Tier 2** a cooperative opt-in contract baked into the app/fixture (Flutter/Dart-VM, where the target can't be transparently rewritten — `execute` still works via the VM `evaluate` RPC; only `mock` needs the contract). Decision rule: *can you transparently rewrite the target through an eval channel?* See [features.md](features.md) → "Mocking — the two-tier doctrine".
-- **Zero-config setup / own the toolchain lifecycle.** DX parity is part of convergence: `@wdio/electron-service` auto-manages Chromedriver so the user configures nothing, and every service should drive as much of its own setup as feasible — **opt-in + idempotent**. Shipped analogs: mobile auto-installs the Appium driver against a server↔driver version matrix, allocates the per-worker realm port, and runs a **preflight doctor** that fails fast with an actionable message instead of a cryptic Appium timeout (`ensureAppiumDriver`/`autoInstallDriver` in `native-mobile-core`; #378); RN owns the Metro dev-server lifecycle (#406); Flutter auto-allocates `dartVmServicePort` (#405); the **desktop** analog is browser mode's `devServerCommand` auto-start (spawn → await-ready → teardown in the shared browser-mode layer; #417 — staged *after* the manual-`devServerUrl` v1). The *mechanism* is framework-specific (skip where there's no canonical toolchain to manage); the *goal* — the user configures nothing — is standard.
-- **Conditional only on the framework having the concept** (ship with the standard shape if it does): `emitEvent` (needs an event bus).
-- **Framework-specific — additive, never a divergent reinvention:** Electron `mockAll`/class-mock + fuses/AppArmor/Chromedriver-versioning, Tauri CrabNebula provider, Dioxus bridge IPC. The *mechanism* of auto binary-path detection is framework-specific (skip when there's no canonical build tool), but the user-facing `appBinaryPath`/`application` option stays standard.
-- **Not service features** (docs only, don't build): visual regression and video recording — usage examples composing with third-party WDIO packages we don't control (`@wdio/visual-service`, `wdio-video-reporter`).
-
-→ **Full inventory, the known divergences to converge (Electron's window model, Dioxus's missing `emitEvent`), and the pattern behind each:** [features.md](features.md).
+Build every feature in [service-features.md](../../../docs/architecture/service-features.md), with the same names, options and behaviour as the other services. It says what each feature has to do, which ones depend on the framework, and what counts as supported. Read it before you plan the PRs.
 
 ## When upstream blocks the standard surface (shipping pre-1.0)
 
@@ -236,11 +227,11 @@ CI-gated).** Decide *how far to take each, and in which PR,* by this rule:
   CI is itself high-risk". Folding it into the ship PR would bloat an already-risky CI surface and hold
   the release hostage. Doing it *after* the ship PRs is legitimate; don't cram it into the main stack.
 - **But if the deferred item is part of the *mandatory* convergent surface, the version number must
-  tell the truth.** A Tier-1 (universal) feature shipped partial means the service is **not yet at the
+  tell the truth.** A standard feature shipped partial means the service is **not yet at the
   1.0 bar** ("1.0 = the convergent surface works"). Honest options: base at **0.x** until it lands and
   graduate at real parity (see the section above), **or** ship 1.0 only with the gap as a *committed,
   prominently documented* fast-follow (README + `ROADMAP.md` + a tracked issue), never an open-ended
-  "later". For a headline Tier-1 feature that's only shape-complete, `0.x` is the more honest signal.
+  "later". For a headline feature that's only shape-complete, `0.x` is the more honest signal.
 
 **A non-in-band feature is not automatically a cost-gate deferral — separate the causes.** The same
 "not in the first ship" symptom has **three distinct causes** with different remedies: **shipped
@@ -359,7 +350,7 @@ drop them until they are.
 
 #### Fixture app conventions
 
-The same convergence principle that applies to the API surface ([features.md](features.md)) applies to fixtures. Every fixture — both `fixtures/e2e-apps/<framework>/` and `fixtures/package-tests/<framework>-app/` — uses a **shared visual + functional template** so a screenshot of one is largely interchangeable with a screenshot of any other. New fixtures must adopt it.
+The same convergence principle that applies to the API surface ([service-features.md](../../../docs/architecture/service-features.md)) applies to fixtures. Every fixture — both `fixtures/e2e-apps/<framework>/` and `fixtures/package-tests/<framework>-app/` — uses a **shared visual + functional template** so a screenshot of one is largely interchangeable with a screenshot of any other. New fixtures must adopt it.
 
 **Visual template ("big-glass"):**
 
@@ -485,7 +476,7 @@ The 6-PR split, mirroring the tables above:
 - [ ] `src/index.ts` exports the same names as the siblings' (see Phase 1 → `index.ts`)
 - [ ] (Wry) `cargo check` + `cargo test` green for each new crate; no `packages/*/target/` staged
 - [ ] (Ship) package-test fixture is *wired* — `test-package.ts` case + `detect-changes` gate + a CI job that runs green, not just the fixture committed (#387)
-- [ ] Every standard feature in [features.md](features.md), multiremote and standalone sessions included, either has an E2E spec that a required CI job runs, or has an open issue and a maintainer's agreement to defer it
+- [ ] Every standard feature in [service-features.md](../../../docs/architecture/service-features.md), multiremote and standalone sessions included, either has an E2E spec that a required CI job runs, or has an open issue and a maintainer's agreement to defer it
 - [ ] Every ✅ in the service README / feature table is backed by a CI-gated E2E that *proves the behaviour* (not a smoke test), or is explicitly marked "pending #N" — don't dress a smoke-test as a ✅
 
 ## Reference implementations (worked examples by archetype)

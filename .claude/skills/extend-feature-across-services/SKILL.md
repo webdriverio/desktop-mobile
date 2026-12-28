@@ -37,7 +37,7 @@ List the services from `packages/*-service`, not from memory, and give **each on
 - Don't look for work. If a service can't hit the bug, or nobody would use the feature there, say so and move on.
 - Mark a verdict **unconfirmed** if you only read the code and the answer depends on how a driver or an app behaves. Say what test would settle it.
 
-[`test/service-api-parity.spec.ts`](../../../test/service-api-parity.spec.ts) shows which services lack a method. It can't see options, behaviour or tests. [features.md](../add-native-service/features.md) has the standard API.
+[`test/service-api-parity.spec.ts`](../../../test/service-api-parity.spec.ts) shows which services lack a method. It can't see options, behaviour or tests. [service-features.md](../../../docs/architecture/service-features.md) has the standard.
 
 ### Modes
 
@@ -127,7 +127,7 @@ For each service:
 Across the change:
 
 - [ ] `FRAMEWORK_SPECIFIC` and `GAPS` in the parity test match, with an issue for every gap
-- [ ] [features.md](../add-native-service/features.md) updated if the standard API changed
+- [ ] [service-features.md](../../../docs/architecture/service-features.md) updated if the standard changed
 - [ ] No private copies left of anything you extracted
 - [ ] App-side changes are in every crate, plugin and Dart package that needs them, not just the npm package
 
