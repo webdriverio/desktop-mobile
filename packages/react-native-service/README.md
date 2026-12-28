@@ -235,12 +235,19 @@ export const config = {
   maxInstances: 2,
   services: [
     'appium',
-    ['@wdio/react-native-service', { devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_7_API_35' }] }],
+    ['@wdio/react-native-service', { devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_8_API_34' }] }],
   ],
 };
 ```
 
 Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
+
+All workers share one Metro, and the service finds each worker's app on it by the device's name. So the devices need different names:
+
+- **iOS simulators:** the simulator's name.
+- **Android:** the model and Android version, such as `sdk_gphone64_arm64 - 15 - API 35`. Every emulator of one Android version has the same model, whatever its AVD is called, so give each one a different version.
+
+If two devices have the same name, `execute`, `mock` and `emitEvent` throw an error.
 
 ## Standalone Sessions
 

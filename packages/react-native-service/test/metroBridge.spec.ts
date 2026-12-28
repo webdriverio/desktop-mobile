@@ -32,9 +32,9 @@ beforeEach(() => {
 describe('MetroBridge', () => {
   it('should run adb reverse then connect on Android', async () => {
     const adbReverse = vi.fn(async () => {});
-    const metro = new MetroBridge({ platform: 'android', port: 8081, adbReverse });
+    const metro = new MetroBridge({ platform: 'android', port: 8081, udid: 'emulator-5556', adbReverse });
     await metro.connect();
-    expect(adbReverse).toHaveBeenCalledWith(8081);
+    expect(adbReverse).toHaveBeenCalledWith(8081, 'emulator-5556');
     expect(h.connect).toHaveBeenCalledOnce();
     expect(metro.connected).toBe(true);
   });

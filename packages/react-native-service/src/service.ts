@@ -19,6 +19,7 @@ import {
   HERMES_CONNECT_RETRIES,
   SERVICE_NAME,
 } from './constants.js';
+import { deviceUdid, getDeviceNames } from './device.js';
 import { collectDeviceLogs, forwardDeviceLogs, startJsLogForwarding } from './logCapture.js';
 import { MetroBridge } from './metroBridge.js';
 import { createMock, createMockAll } from './mock.js';
@@ -58,6 +59,9 @@ export default class ReactNativeWorkerService {
 
     const bridge = new MetroBridge({
       platform,
+      udid: deviceUdid(browser),
+      deviceNames: await getDeviceNames(browser, platform),
+      sharedMetro: (this.options.devices?.length ?? 0) > 1,
       host,
       port,
       // Wait out Hermes' post-launch registration lag (see HERMES_CONNECT_* docs) — the

@@ -12,15 +12,18 @@ const execFileAsync = promisify(execFile);
 
 /** Forwards the device's Metro port to the host so the app↔Metro link (and thus the
  *  Hermes inspector target) exists. Injectable for tests / a custom adb path. */
-export type AdbReverse = (port: number) => Promise<void>;
+export type AdbReverse = (port: number, udid?: string) => Promise<void>;
 
-const defaultAdbReverse: AdbReverse = async (port) => {
-  await execFileAsync('adb', ['reverse', `tcp:${port}`, `tcp:${port}`]);
+const defaultAdbReverse: AdbReverse = async (port, udid) => {
+  // Without -s, adb fails when several devices are connected
+  await execFileAsync('adb', [...(udid ? ['-s', udid] : []), 'reverse', `tcp:${port}`, `tcp:${port}`]);
 };
 
 export interface MetroBridgeOptions extends HermesBridgeOptions {
   /** Target platform; `android` triggers the best-effort `adb reverse` step. */
   platform?: 'android' | 'ios';
+  /** The Android device to run `adb reverse` on. */
+  udid?: string;
   /** Override the adb-reverse runner (tests / custom adb path). */
   adbReverse?: AdbReverse;
 }
@@ -89,7 +92,7 @@ export class MetroBridge {
     }
     if (this.#options.platform === 'android') {
       try {
-        await this.#adbReverse(this.#port);
+        await this.#adbReverse(this.#port, this.#options.udid);
       } catch (error) {
         log.warn(
           `adb reverse tcp:${this.#port} failed (continuing — Metro may already be reachable): ${(error as Error).message}`,

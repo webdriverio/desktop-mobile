@@ -27,6 +27,11 @@ type SendParams<T extends Methods> = MethodParams<T> extends [] ? [] : [MethodPa
 /** Pick the target to attach to from the `/json` listing. */
 export type SelectTarget = (targets: DebuggerList) => Debugger | undefined;
 
+/** Thrown by a `selectTarget` to make `connect()` fail at once instead of retrying. */
+export class TargetSelectionError extends Error {
+  override name = 'TargetSelectionError';
+}
+
 export type CdpBridgeOptions = DevToolOptions & {
   /** Interval in ms between connection retries once the debugger port is open. */
   waitInterval?: number;
@@ -172,7 +177,12 @@ export class CdpBridge extends EventEmitter {
         }
       } catch (error) {
         // A port that didn't open isn't retried: its wait used the whole `timeout`, or hit an error retrying won't fix.
-        if (this.#closed || !this.#devTool.isPortOpened || retries >= this.#options.connectionRetryCount) {
+        if (
+          error instanceof TargetSelectionError ||
+          this.#closed ||
+          !this.#devTool.isPortOpened ||
+          retries >= this.#options.connectionRetryCount
+        ) {
           throw error;
         }
         log.warn(`Connection attempt ${retries + 1} failed: ${(error as Error).message}`);
