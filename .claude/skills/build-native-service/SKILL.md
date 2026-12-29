@@ -25,7 +25,7 @@ Start from the closest service in the plan, but check each file against the shar
 
 [package-structure](../../../docs/architecture/package-structure.md) has the layout, `package.json` and exports, and [service-architecture](../../../docs/architecture/service-architecture.md) says what the launcher and the worker each do. Beyond those:
 
-- **Keep it private.** Set `"private": true` in each new `package.json`, `publish = false` in each `Cargo.toml` and `publish_to: none` in each `pubspec.yaml`, so that nothing is released before the last PR.
+- **Keep it private.** Set `"private": true` in each of the service's `package.json` files, `publish = false` in each `Cargo.toml` and `publish_to: none` in each `pubspec.yaml`, so that none of it is released before the last PR. Don't do this to a new shared package that existing services use, or their next release can't be installed. It needs its npm package and [release setup](ci-and-release.md#release) before the PR that extracts it merges.
 - **Base class:** extend `BaseLauncher` from `native-core` on desktop and `MobileBaseLauncher` from `native-mobile-core` on mobile.
 - **Types:** put them in `packages/native-types/src/<framework>.ts`, export them from its `index.ts` and add them to the `WebdriverIO` namespace there, as the other services do. The parity test reads `<Framework>ServiceAPI` and `<Framework>MockInstance`, so use those names and declare every method in them.
 - **Capabilities type:** `<Framework>Capabilities` is a plain interface. The bundler can't build one that extends `Capabilities.RequestedStandaloneCapabilities`, so combine them in a type alias.

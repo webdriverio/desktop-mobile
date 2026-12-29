@@ -83,7 +83,7 @@ Make the table from [service-features.md](../../../docs/architecture/service-fea
 
 ## 6. Split it into PRs
 
-Base every PR on `main`, and keep `main` releasable: new packages stay private until the last PR.
+Base every PR on `main`, and keep `main` releasable: the service's own packages stay private until the last PR. A new shared package is public from the PR that extracts it, since the next release of the existing services depends on it.
 
 1. **Shared code,** if anything has to be extracted. The existing services move onto it in the same PR.
 2. **Skeleton:** launcher, worker, session and types, with `execute`, the fixture app, and an **E2E job that's required in CI** on the platform that's cheapest to run. State is kept per instance from the start.
@@ -93,7 +93,7 @@ Base every PR on `main`, and keep `main` releasable: new packages stay private u
 
 The E2E job comes before the features on purpose. In earlier services it came last, so features were finished without proof that they worked.
 
-If getting the app to build and run in CI is the biggest risk, give that its own PR straight after the skeleton.
+If getting the app to build and run in CI is the biggest risk, run the spike's app in CI from a throwaway branch before the skeleton PR. The skeleton still includes the required E2E job.
 
 ## 7. Write it up
 
