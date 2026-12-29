@@ -62,6 +62,26 @@ describe('Electrobun Multi-Window Support', () => {
     });
   });
 
+  describe('windows that open and close during a test', () => {
+    it('should list and switch to a window the app opens, then drop it once it closes', async () => {
+      const before = await browser.electrobun.listWindows();
+      let opened: string | undefined;
+
+      await browser.$('#open-window-button').click();
+      await browser.waitUntil(async () => {
+        opened = (await browser.electrobun.listWindows()).find((label) => !before.includes(label));
+        return opened !== undefined;
+      });
+      await browser.electrobun.switchWindow(opened as string);
+      await expect(browser.$('#second-marker')).toExist();
+
+      await browser.electrobun.switchWindow('main');
+      await browser.$('#close-window-button').click();
+      await browser.waitUntil(async () => !(await browser.electrobun.listWindows()).includes(opened as string));
+      await expect(browser.electrobun.switchWindow(opened as string)).rejects.toThrow();
+    });
+  });
+
   describe('per-window execute', () => {
     it('should evaluate against the active window after switching', async () => {
       await browser.electrobun.switchWindow('window-1');

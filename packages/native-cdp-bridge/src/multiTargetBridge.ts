@@ -150,19 +150,9 @@ export class MultiTargetCdpBridge extends EventEmitter {
         this.#cdpListeners.delete(url);
       }
     }
-    // If the active target was pruned (its window closed), auto-advance to the
-    // first surviving target so subsequent send()/on() don't throw an opaque
-    // NOT_CONNECTED — callers can still switchTarget() explicitly. The survivor
-    // may never have been connected (discovered by an earlier refresh, never
-    // switched to), so open its connection too; best-effort — a transient
-    // connect failure surfaces on the next send(), not here.
+    // Leave the choice of the next window to the caller: its WebDriver session has to move there too
     if (this.#activeLabel && !live.has(this.#activeLabel)) {
-      this.#activeLabel = this.#targets[0]?.label;
-      if (this.#activeLabel) {
-        await this.#ensureConnection(this.#activeLabel).catch((error: Error) => {
-          log.warn(`Failed to connect auto-advanced target '${this.#activeLabel}': ${error.message}`);
-        });
-      }
+      this.#activeLabel = undefined;
     }
     return [...this.#targets];
   }
@@ -213,9 +203,8 @@ export class MultiTargetCdpBridge extends EventEmitter {
     if (event === CDP_DISCONNECT_EVENT) {
       return super.on(event, listener);
     }
-    // Resolve the active connection FIRST: #active() throws NOT_CONNECTED when the active
-    // target has no live connection (e.g. after a failed auto-advance, where #activeLabel is
-    // set but #connections has no entry). Mutating the registry before that check would leave
+    // Resolve the active connection FIRST: #active() throws when the active window has closed
+    // or disconnected. Mutating the registry before that check would leave
     // a listener that silently replays on the next reconnect, behind a caller who saw the
     // throw and believed the subscription never happened.
     const connection = this.#active();
@@ -376,7 +365,8 @@ export class MultiTargetCdpBridge extends EventEmitter {
 
   #active(): Connection {
     if (!this.#activeLabel) {
-      throw new Error(ERROR_MESSAGE.NOT_CONNECTED);
+      // Only connect() fills #targets, so before it there's no window to switch to
+      throw new Error(this.#targets.length > 0 ? ERROR_MESSAGE.NO_ACTIVE_TARGET : ERROR_MESSAGE.NOT_CONNECTED);
     }
     const connection = this.#connections.get(this.#activeLabel);
     if (!connection) {

@@ -6,15 +6,11 @@ import {
   ensureActiveWindowFocus,
   followSessionWindow,
   followSwitchToWindow,
-  getActiveWindowLabel,
-  getCurrentDevtoolsPort,
-  getLastCommand,
   isInternalWindowSwitch,
   listWindowLabels,
   startSessionInLabelWindow,
   suppressActiveWindowFocus,
   switchWindowByLabel,
-  updateLastCommand,
   withInternalWindowSwitch,
 } from '../src/window.js';
 import {
@@ -36,39 +32,6 @@ describe('window management', () => {
 
   afterEach(() => {
     clearWindowState();
-  });
-
-  describe('getActiveWindowLabel', () => {
-    it('should return active window label from tauri API', async () => {
-      const mockBrowser = {
-        tauri: {
-          execute: vi.fn().mockResolvedValue('main'),
-        },
-      } as unknown as WebdriverIO.Browser;
-
-      const result = await getActiveWindowLabel(mockBrowser);
-      expect(result).toBe('main');
-      expect(mockBrowser.tauri.execute).toHaveBeenCalledWith(expect.any(Function));
-    });
-
-    it("should query through the service's own execute, which sends no session", async () => {
-      const mockBrowser = { tauri: { execute: vi.fn().mockResolvedValue('main') } } as unknown as WebdriverIO.Browser;
-
-      await getActiveWindowLabel(mockBrowser);
-
-      expect(execute).toHaveBeenCalledWith(mockBrowser, expect.any(Function));
-    });
-
-    it('should return "main" as fallback on error', async () => {
-      const mockBrowser = {
-        tauri: {
-          execute: vi.fn().mockRejectedValue(new Error('API error')),
-        },
-      } as unknown as WebdriverIO.Browser;
-
-      const result = await getActiveWindowLabel(mockBrowser);
-      expect(result).toBe('main');
-    });
   });
 
   describe('listWindowLabels', () => {
@@ -374,111 +337,31 @@ describe('window management', () => {
     });
   });
 
-  describe('updateLastCommand and getLastCommand', () => {
-    it('should store and retrieve last command', () => {
-      const mockBrowser = {
-        sessionId: 'test-session-123',
-      } as unknown as WebdriverIO.Browser;
-
-      updateLastCommand(mockBrowser, 'click');
-      const result = getLastCommand(mockBrowser);
-      expect(result).toBe('click');
-    });
-
-    it('should return undefined for unknown session', () => {
-      const mockBrowser = {
-        sessionId: 'unknown-session',
-      } as unknown as WebdriverIO.Browser;
-
-      const result = getLastCommand(mockBrowser);
-      expect(result).toBeUndefined();
-    });
-  });
-
   describe('clearWindowState', () => {
-    it('should clear all cached window state', () => {
-      const mockBrowser = {
-        sessionId: 'test-session',
-      } as unknown as WebdriverIO.Browser;
-
-      updateLastCommand(mockBrowser, 'click');
-      clearWindowState();
-      const result = getLastCommand(mockBrowser);
-      expect(result).toBeUndefined();
-    });
-
     it('should clear a specific session state', () => {
       const browser1 = { sessionId: 'session-1' } as unknown as WebdriverIO.Browser;
       const browser2 = { sessionId: 'session-2' } as unknown as WebdriverIO.Browser;
 
-      updateLastCommand(browser1, 'click');
-      updateLastCommand(browser2, 'setValue');
+      setCurrentWindowLabel(browser1, 'settings');
+      setCurrentWindowLabel(browser2, 'about');
 
       clearWindowState('session-1');
 
-      expect(getLastCommand(browser1)).toBeUndefined();
-      expect(getLastCommand(browser2)).toBe('setValue');
+      expect(getCurrentWindowLabel(browser1)).toBe('main');
+      expect(getCurrentWindowLabel(browser2)).toBe('about');
     });
 
     it('should clear all state when no argument is provided', () => {
       const browser1 = { sessionId: 'session-a' } as unknown as WebdriverIO.Browser;
       const browser2 = { sessionId: 'session-b' } as unknown as WebdriverIO.Browser;
 
-      updateLastCommand(browser1, 'click');
-      updateLastCommand(browser2, 'setValue');
+      setCurrentWindowLabel(browser1, 'settings');
+      setCurrentWindowLabel(browser2, 'about');
 
       clearWindowState();
 
-      expect(getLastCommand(browser1)).toBeUndefined();
-      expect(getLastCommand(browser2)).toBeUndefined();
-    });
-  });
-
-  describe('getCurrentDevtoolsPort', () => {
-    it('should extract port from debuggerAddress capability', async () => {
-      const mockBrowser = {
-        capabilities: {
-          'goog:chromeOptions': {
-            debuggerAddress: 'localhost:12345',
-          },
-        },
-      } as unknown as WebdriverIO.Browser;
-
-      const port = await getCurrentDevtoolsPort(mockBrowser);
-      expect(port).toBe(12345);
-    });
-
-    it('should return undefined when no debuggerAddress exists', async () => {
-      const mockBrowser = {
-        capabilities: {
-          'goog:chromeOptions': {},
-        },
-      } as unknown as WebdriverIO.Browser;
-
-      const port = await getCurrentDevtoolsPort(mockBrowser);
-      expect(port).toBeUndefined();
-    });
-
-    it('should return undefined when no goog:chromeOptions exists', async () => {
-      const mockBrowser = {
-        capabilities: {},
-      } as unknown as WebdriverIO.Browser;
-
-      const port = await getCurrentDevtoolsPort(mockBrowser);
-      expect(port).toBeUndefined();
-    });
-
-    it('should return undefined when debuggerAddress has no port', async () => {
-      const mockBrowser = {
-        capabilities: {
-          'goog:chromeOptions': {
-            debuggerAddress: 'no-port-here',
-          },
-        },
-      } as unknown as WebdriverIO.Browser;
-
-      const port = await getCurrentDevtoolsPort(mockBrowser);
-      expect(port).toBeUndefined();
+      expect(getCurrentWindowLabel(browser1)).toBe('main');
+      expect(getCurrentWindowLabel(browser2)).toBe('main');
     });
   });
 

@@ -50,7 +50,7 @@ When you commit, Husky runs Biome and ESLint on the staged files. When you push,
 
 ## Adding a Package
 
-[package-structure](./architecture/package-structure.md) has the layout and conventions. To add a service, follow the [add-native-service skill](../.claude/skills/add-native-service/SKILL.md).
+[package-structure](./architecture/package-structure.md) has the layout and conventions. To add a service, follow the [plan-native-service skill](../.claude/skills/plan-native-service/SKILL.md).
 
 ## Dependency Management
 

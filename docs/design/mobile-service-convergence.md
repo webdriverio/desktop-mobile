@@ -220,9 +220,9 @@ appium-service direction question (Sequencing step 3) — the convergence happen
 
 ## Skill applicability — reuse the mechanics, skip these default motions
 
-The `add-native-service` skill is the right **mechanics checklist** for this build (Appium plumbing, CI
+The `plan-native-service` and `build-native-service` skills are the right **mechanics checklist** for this build (Appium plumbing, CI
 shape, fixtures, tests, release). But this service is a **base/substrate**, not a leaf framework
-service, so several of the skill's _default motions do not apply_ — a plan must consciously skip them:
+service, so several of the skills' _default motions do not apply_ — a plan must consciously skip them:
 
 - **Extract-up, not clone-a-sibling.** The build _promotes_ an existing library (`native-mobile-core`),
   most of which already exists — it is not a fresh clone of RN.
@@ -254,8 +254,8 @@ The skill's Mobile archetype is updated to _reflect_ this base **only after it s
    in appium-service: **skip the publish**, keep `native-mobile-core` as the RN/Flutter base, and
    upstream the setup-automation. Otherwise: publish the generic native service (the base Capacitor
    extends). Step 2 (convergence) ships either way.
-4. **Distill the converged mobile archetype back into the `add-native-service` skill**
-   (`.claude/skills/add-native-service/` — the Mobile archetype + `plumbing-mobile.md`): a new mobile
+4. **Distill the converged mobile archetype back into the service skills**
+   (`plan-native-service`, and `plumbing-mobile.md` in `build-native-service`): a new mobile
    framework should extend the shared base — **`@wdio/mobile-service` if it was published, or
    `@wdio/native-mobile-core` if the standalone publish was skipped** (Sequencing step 3) — rather than
    clone RN/Flutter. This is an **output of completion, not a prerequisite** — the skill encodes _proven_ patterns, so it is updated only once

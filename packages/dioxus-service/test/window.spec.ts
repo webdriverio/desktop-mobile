@@ -1,14 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import {
-  clearWindowState,
-  getActiveWindowLabel,
-  getCurrentWindowLabel,
-  getDefaultWindowLabel,
-  listWindowLabels,
-  setCurrentWindowLabel,
-  switchWindowByLabel,
-} from '../src/window.js';
+import { listWindowLabels, switchWindowByLabel } from '../src/window.js';
 
 function makeBrowser(opts: { sessionId?: string; executeReturns?: unknown[]; handles?: string[] } = {}): {
   browser: WebdriverIO.Browser;
@@ -33,85 +25,7 @@ function makeBrowser(opts: { sessionId?: string; executeReturns?: unknown[]; han
   return { browser, executeCalls };
 }
 
-afterEach(() => {
-  clearWindowState();
-});
-
 describe('window helpers', () => {
-  describe('getDefaultWindowLabel', () => {
-    it("should return 'main'", () => {
-      expect(getDefaultWindowLabel()).toBe('main');
-    });
-  });
-
-  describe('getCurrentWindowLabel / setCurrentWindowLabel', () => {
-    it("should default to 'main' when nothing has been set", () => {
-      const { browser } = makeBrowser({ sessionId: 'fresh' });
-      expect(getCurrentWindowLabel(browser)).toBe('main');
-    });
-
-    it('should cache labels per sessionId', () => {
-      const { browser: a } = makeBrowser({ sessionId: 'sess-a' });
-      const { browser: b } = makeBrowser({ sessionId: 'sess-b' });
-      setCurrentWindowLabel(a, 'window-1');
-      expect(getCurrentWindowLabel(a)).toBe('window-1');
-      expect(getCurrentWindowLabel(b)).toBe('main');
-    });
-  });
-
-  describe('clearWindowState', () => {
-    beforeEach(() => {
-      const { browser: a } = makeBrowser({ sessionId: 'sess-a' });
-      const { browser: b } = makeBrowser({ sessionId: 'sess-b' });
-      setCurrentWindowLabel(a, 'window-1');
-      setCurrentWindowLabel(b, 'window-2');
-    });
-
-    it('should clear a specific session by browser ref', () => {
-      const { browser: a } = makeBrowser({ sessionId: 'sess-a' });
-      clearWindowState(a);
-      expect(getCurrentWindowLabel(a)).toBe('main');
-      const { browser: b } = makeBrowser({ sessionId: 'sess-b' });
-      expect(getCurrentWindowLabel(b)).toBe('window-2');
-    });
-
-    it('should clear a specific session by sessionId string', () => {
-      clearWindowState('sess-a');
-      const { browser: a } = makeBrowser({ sessionId: 'sess-a' });
-      expect(getCurrentWindowLabel(a)).toBe('main');
-    });
-
-    it('should clear every session when called with no args', () => {
-      clearWindowState();
-      const { browser: a } = makeBrowser({ sessionId: 'sess-a' });
-      const { browser: b } = makeBrowser({ sessionId: 'sess-b' });
-      expect(getCurrentWindowLabel(a)).toBe('main');
-      expect(getCurrentWindowLabel(b)).toBe('main');
-    });
-  });
-
-  describe('getActiveWindowLabel', () => {
-    it('should invoke __active_window and return its result', async () => {
-      const { browser, executeCalls } = makeBrowser({ executeReturns: ['window-1'] });
-      const label = await getActiveWindowLabel(browser);
-      expect(label).toBe('window-1');
-      expect(executeCalls[0]).toContain('__active_window');
-    });
-
-    it("should fall back to 'main' when the bridge returns null", async () => {
-      const { browser } = makeBrowser({ executeReturns: [null] });
-      expect(await getActiveWindowLabel(browser)).toBe('main');
-    });
-
-    it("should fall back to 'main' when the bridge throws", async () => {
-      const browser = {
-        sessionId: 'fail',
-        execute: vi.fn().mockRejectedValue(new Error('no bridge')),
-      } as unknown as WebdriverIO.Browser;
-      expect(await getActiveWindowLabel(browser)).toBe('main');
-    });
-  });
-
   describe('listWindowLabels', () => {
     it('should invoke __list_windows and return the array', async () => {
       const { browser, executeCalls } = makeBrowser({ executeReturns: [['main', 'window-1']] });
@@ -134,7 +48,7 @@ describe('window helpers', () => {
   });
 
   describe('switchWindowByLabel', () => {
-    it('should switch to the matching handle and update the cache', async () => {
+    it('should switch to the matching handle', async () => {
       // execute calls in order:
       // 1. listWindowLabels — returns ['main', 'window-1']
       // 2. (inside resolveLabelToHandle) per-handle __active_window queries
@@ -151,7 +65,6 @@ describe('window helpers', () => {
       // and the driver is already on the matching handle when it returns,
       // so switchWindowByLabel no longer issues a redundant final switch.
       expect(vi.mocked(browser.switchToWindow).mock.calls.map((c) => c[0])).toEqual(['h-main', 'h-window-1']);
-      expect(getCurrentWindowLabel(browser)).toBe('window-1');
     });
 
     it("should stay in the embedded driver's current window when switching to it", async () => {
@@ -161,7 +74,6 @@ describe('window helpers', () => {
       await switchWindowByLabel(browser, 'main');
 
       expect(browser.switchToWindow).not.toHaveBeenCalled();
-      expect(getCurrentWindowLabel(browser)).toBe('main');
     });
 
     it('should throw when switching the embedded driver to another window', async () => {
@@ -172,7 +84,6 @@ describe('window helpers', () => {
         message: `[@wdio/dioxus-service] the embedded driver can't switch windows, so the session stays in window "main"`,
       });
       expect(browser.switchToWindow).not.toHaveBeenCalled();
-      expect(getCurrentWindowLabel(browser)).toBe('main');
     });
 
     it("should throw that the embedded driver can't switch windows after the session's window closes", async () => {

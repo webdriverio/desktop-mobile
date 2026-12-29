@@ -15,15 +15,16 @@ vi.mock('@wdio/native-utils', async (importOriginal) => {
 const connectMock = vi.fn().mockResolvedValue(undefined);
 const sendMock = vi.fn();
 const switchTargetMock = vi.fn().mockResolvedValue(undefined);
-const listWindowsMock = vi.fn().mockReturnValue(['main', 'second']);
 const targetsMock = vi.fn().mockReturnValue([
   { id: 't-main', label: 'main', url: 'views://mainview/index.html', webSocketDebuggerUrl: 'ws://x/main' },
   { id: 't-2', label: 'window-1', url: 'views://secondview/index.html', webSocketDebuggerUrl: 'ws://x/2' },
 ]);
+const refreshMock = vi.fn(async () => targetsMock());
 const closeMock = vi.fn().mockResolvedValue(undefined);
 const cdpBridgeCtor = vi.fn();
 
-vi.mock('@wdio/native-cdp-bridge', () => ({
+vi.mock('@wdio/native-cdp-bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wdio/native-cdp-bridge')>()),
   MultiTargetCdpBridge: class {
     constructor(opts: unknown) {
       cdpBridgeCtor(opts);
@@ -31,8 +32,8 @@ vi.mock('@wdio/native-cdp-bridge', () => ({
     connect = connectMock;
     send = sendMock;
     switchTarget = switchTargetMock;
-    listWindows = listWindowsMock;
     listTargets = targetsMock;
+    refresh = refreshMock;
     activeLabel = 'main';
     close = closeMock;
   },
@@ -85,7 +86,6 @@ describe('ElectrobunWorkerService', () => {
     vi.clearAllMocks();
     connectMock.mockResolvedValue(undefined);
     sendMock.mockResolvedValue({ result: { value: undefined } });
-    listWindowsMock.mockReturnValue(['main', 'second']);
     targetsMock.mockReturnValue([
       { id: 't-main', label: 'main', url: 'views://mainview/index.html', webSocketDebuggerUrl: 'ws://x/main' },
       { id: 't-2', label: 'window-1', url: 'views://secondview/index.html', webSocketDebuggerUrl: 'ws://x/2' },
@@ -202,14 +202,28 @@ describe('ElectrobunWorkerService', () => {
   });
 
   describe('before() — browser mode', () => {
-    it('should skip CDP attach in browser mode', async () => {
+    it('should skip CDP attach and install a guided browser-mode API', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({ mode: 'browser', devServerUrl: 'http://localhost:3000' }, {});
 
       await service.before(nativeCap(), [], browser);
 
       expect(cdpBridgeCtor).not.toHaveBeenCalled();
-      expect((browser as unknown as Partial<Installed>).electrobun).toBeUndefined();
+      const api = (browser as unknown as Installed).electrobun;
+      expect(api).toBeDefined();
+      await expect(api.execute(() => 1)).rejects.toThrow(
+        'browser.electrobun.execute() is not supported in browser mode. Use browser.execute() for frontend code.',
+      );
+      await expect(api.switchWindow('main')).rejects.toThrow(/switchWindow\(\) is not supported in browser mode/);
+      await expect(api.listWindows()).rejects.toThrow(/listWindows\(\) is not supported in browser mode/);
+      await expect(api.mock('fn')).rejects.toThrow(/mock\(\) is not supported in browser mode/);
+      expect(() => api.isMockFunction('fn')).toThrow(/isMockFunction\(\) is not supported in browser mode/);
+      await expect(api.clearAllMocks()).rejects.toThrow(/clearAllMocks\(\) is not supported in browser mode/);
+      await expect(api.resetAllMocks()).rejects.toThrow(/resetAllMocks\(\) is not supported in browser mode/);
+      await expect(api.restoreAllMocks()).rejects.toThrow(/restoreAllMocks\(\) is not supported in browser mode/);
+      await expect(api.triggerDeeplink('myapp://open')).rejects.toThrow(
+        /triggerDeeplink\(\) is not supported in browser mode/,
+      );
     });
 
     it('should read browser mode from capability-level options', async () => {
@@ -369,14 +383,29 @@ describe('ElectrobunWorkerService', () => {
       expect(browser.switchToWindow).toHaveBeenCalled();
     });
 
-    it('should delegate listWindows to bridge.listWindows', async () => {
+    it('should look for new windows before it switches', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({}, {});
       await service.before(nativeCap(), [], browser);
 
+      await (browser as unknown as Installed).electrobun.switchWindow('window-1');
+
+      expect(refreshMock).toHaveBeenCalledBefore(switchTargetMock);
+    });
+
+    it('should list a window that opened after the session started', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(nativeCap(), [], browser);
+
+      targetsMock.mockReturnValue([
+        ...targetsMock(),
+        { id: 't-3', label: 'window-2', url: 'views://third/index.html', webSocketDebuggerUrl: 'ws://x/3' },
+      ]);
+
       const windows = await (browser as unknown as Installed).electrobun.listWindows();
 
-      expect(windows).toEqual(['main', 'second']);
+      expect(windows).toEqual(['main', 'window-1', 'window-2']);
     });
   });
 
@@ -561,7 +590,7 @@ describe('ElectrobunWorkerService', () => {
       );
     });
 
-    it("should open each instance's dev server, without the attach or the root stub, when the instances' own options set browser mode", async () => {
+    it("should open each instance's dev server and install the browser-mode API on instances and root", async () => {
       const instanceA = { url: vi.fn() } as unknown as WebdriverIO.Browser;
       const instanceB = { url: vi.fn() } as unknown as WebdriverIO.Browser;
       const mrBrowser = {
@@ -585,9 +614,13 @@ describe('ElectrobunWorkerService', () => {
       expect(cdpBridgeCtor).not.toHaveBeenCalled();
       expect(instanceA.url).toHaveBeenCalledWith('http://localhost:3000');
       expect(instanceB.url).toHaveBeenCalledWith('http://localhost:3001');
-      expect((instanceA as unknown as Partial<Installed>).electrobun).toBeUndefined();
-      expect((instanceB as unknown as Partial<Installed>).electrobun).toBeUndefined();
-      expect((mrBrowser as unknown as Partial<Installed>).electrobun).toBeUndefined();
+      for (const target of [instanceA, instanceB, mrBrowser]) {
+        const api = (target as unknown as Installed).electrobun;
+        expect(api).toBeDefined();
+        await expect(api.execute(() => 1)).rejects.toThrow(
+          'browser.electrobun.execute() is not supported in browser mode. Use browser.execute() for frontend code.',
+        );
+      }
     });
   });
 

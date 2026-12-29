@@ -37,7 +37,7 @@ The sub-path export `@wdio/native-spy/interceptor` is **test-process-only** (nev
 It provides a shared `IpcInterceptor` interface for building the script strings injected into the app context.
 
 - **Tauri** uses `createIpcInterceptor('tauri')` — all `build*Script` methods port from `tauri-service/src/mock.ts`
-- **Electron** uses `createIpcInterceptor('electron')` — stub (throws `Not implemented`), filled in by a future browser-mode spec
+- **Electron** uses `createIpcInterceptor('electron')` in browser mode
 - Transport stays in each service (`tauriExecute`, CDP, etc.) — interceptor returns strings only
 
 Error values in `mockRejectedValue`/`mockRejectedValueOnce` are serialized with `safeJson()` as

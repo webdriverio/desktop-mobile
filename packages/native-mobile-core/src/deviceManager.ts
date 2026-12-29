@@ -1,9 +1,7 @@
 // Device allocation for parallel workers / multiremote.
 //
-// Each worker claims one device from a round-robin pool derived from the configured
-// device list. Claimed devices are released on worker end. The pool is intentionally
-// simple: no retries, no priority weighting — just index-based fair distribution so
-// N workers map 1-to-1 onto N devices when the list is long enough.
+// Each worker claims the next free device in the configured list, in turn, and releases it
+// on worker end. Workers share a device only when every device is in use.
 //
 // For a single-worker run (or when no device list is configured) the pool is a no-op:
 // the capability is used as-is and Appium picks the device.
@@ -24,8 +22,6 @@ export interface DeviceDescriptor {
 export class DeviceManager {
   #devices: DeviceDescriptor[];
   #claimed = new Map<string, number>(); // cid → index
-  // Monotonic cursor — NOT derived from #claimed.size, which shrinks on release() and
-  // would hand a freed index to a new worker while an earlier one still holds it.
   #nextIndex = 0;
 
   constructor(devices: DeviceDescriptor[] = []) {
@@ -44,17 +40,17 @@ export class DeviceManager {
     if (this.#devices.length === 0) {
       return undefined;
     }
-    // Warn only on genuine contention *at this instant* — when every device is currently
-    // held. Gating on #nextIndex (monotonic, never resets) would false-positive on the
-    // first claim after a full round of workers has released their devices.
-    if (this.#claimed.size >= this.#devices.length) {
+    const inUse = new Set(this.#claimed.values());
+    const inTurn = this.#devices.map((_, offset) => (this.#nextIndex + offset) % this.#devices.length);
+    const free = inTurn.find((candidate) => !inUse.has(candidate));
+    const index = free ?? inTurn[0];
+    if (free === undefined) {
       log.warn(
         `More workers than configured devices (${this.#devices.length}): worker ${cid} will share ` +
-          `device[${this.#nextIndex % this.#devices.length}] with another worker.`,
+          `device[${index}] with another worker.`,
       );
     }
-    const index = this.#nextIndex % this.#devices.length;
-    this.#nextIndex += 1;
+    this.#nextIndex = index + 1;
     this.#claimed.set(cid, index);
     const device = this.#devices[index];
     log.debug(`Worker ${cid}: claimed device[${index}] ${JSON.stringify(device)}`);

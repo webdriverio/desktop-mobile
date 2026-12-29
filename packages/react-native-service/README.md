@@ -140,7 +140,7 @@ Each of these applies only what you haven't set yourself.
 
 ### `browser.reactNative.execute(script, ...args)`
 
-Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function, or a string holding a function's source, receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression; it takes no `args`, and passing some throws.
+Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function, or a string holding a function's source, receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression. It reads `args` from `arguments`, as in `browser.execute()`.
 
 ```ts
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
@@ -240,7 +240,7 @@ export const config = {
 };
 ```
 
-Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
+Each worker takes the next free device. If every device is in use, workers share them. Without `devices`, Appium uses whichever device is connected.
 
 ## Standalone Sessions
 

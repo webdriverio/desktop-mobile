@@ -63,6 +63,18 @@ describe('Deeplink Testing (browser.electron.triggerDeeplink)', () => {
       expect(receivedUrl).toContain('tags');
     });
 
+    it('should preserve a URL passed as a parameter', async () => {
+      const next = 'https://example.com/?a=1&b=2#top';
+      await browser.electron.triggerDeeplink(`testapp://login?next=${encodeURIComponent(next)}&user=jane`);
+      await waitForDeeplink(1, 'App did not receive the deeplink with a nested URL');
+
+      const deeplinks = await browser.electron.execute(() => globalThis.receivedDeeplinks);
+      const { searchParams } = new URL(deeplinks[0]);
+
+      expect(searchParams.get('next')).toBe(next);
+      expect(searchParams.get('user')).toBe('jane');
+    });
+
     it('should preserve URL fragments', async () => {
       await browser.electron.triggerDeeplink('testapp://page?section=intro#heading');
       await waitForDeeplink(1, 'App did not receive the deeplink with fragment');

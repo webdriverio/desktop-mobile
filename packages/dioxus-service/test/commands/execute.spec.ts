@@ -16,12 +16,19 @@ function embeddedBrowserStub(returnValue: unknown = undefined): WebdriverIO.Brow
 }
 
 describe('execute command', () => {
-  it('should pass through a string script unmodified', async () => {
-    const browser = browserStub('result');
-    const result = await execute(browser, 'return 1 + 2', 'arg1');
+  it('should run other string scripts as an async function body with the args in `arguments`', async () => {
+    const run = async (script: string, ...args: unknown[]): Promise<unknown> => {
+      const browser = browserStub();
+      vi.mocked(browser.execute).mockImplementation(async (source, ...forwarded) =>
+        new Function(source as string)(...forwarded),
+      );
+      return execute(browser, script, ...args);
+    };
 
-    expect(browser.execute).toHaveBeenCalledWith('return 1 + 2', 'arg1');
-    expect(result).toBe('result');
+    expect(await run('return arguments[0] + arguments[1]', 2, 3)).toBe(5);
+    expect(await run('arguments[0] * 2', 21)).toBe(42);
+    expect(await run('const n = arguments[0]; return n * 2; // note', 21)).toBe(42);
+    expect(await run('await Promise.resolve(arguments[0])', 42)).toBe(42);
   });
 
   it('should call string function sources with dx and the positional args', async () => {
@@ -98,6 +105,20 @@ describe('execute command', () => {
     await expect(execute(browser, (_dx) => null)).resolves.toBeNull();
   });
 
+  it('should tell undefined from null in string scripts on the embedded driver', async () => {
+    const browser = embeddedBrowserStub();
+    vi.mocked(browser.execute).mockImplementation(async (source, ...forwarded) => {
+      const result = await new Function(source as string)(...forwarded);
+      return JSON.parse(JSON.stringify(result ?? null));
+    });
+
+    await expect(execute(browser, 'return undefined')).resolves.toBeUndefined();
+    await expect(execute(browser, 'const n = 1;')).resolves.toBeUndefined();
+    await expect(execute(browser, 'return null')).resolves.toBeNull();
+    await expect(execute(browser, '({ a: arguments[0] })', 1)).resolves.toEqual({ a: 1 });
+    await expect(execute(browser, 'throw new Error("boom")')).rejects.toThrow('boom');
+  });
+
   it('should inline multiple positional args as JSON into the wrapper', async () => {
     const browser = browserStub();
     await execute(browser, (_dx, _a: number, _b: string, _c: boolean) => null, 1, 'two', true);
@@ -126,6 +147,18 @@ describe('execute command', () => {
     );
     expect(browser.execute).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['function', () => 1],
+    ['symbol', Symbol('s')],
+  ])('should reject a %s argument for function and string scripts', async (type, arg) => {
+    const browser = browserStub();
+    const message = `argument at index 1 is not JSON-serialisable (a ${type}`;
+
+    await expect(execute(browser, (_dx, _a: unknown, _b: unknown) => null, 'ok', arg)).rejects.toThrow(message);
+    await expect(execute(browser, 'return arguments[1]', 'ok', arg)).rejects.toThrow(message);
+    expect(browser.execute).not.toHaveBeenCalled();
+  });
 });
 
 describe('execute on the multiremote root', () => {
@@ -149,8 +182,8 @@ describe('execute on the multiremote root', () => {
     vi.mocked(browserB.execute).mockResolvedValue('b');
 
     await expect(execute(root as unknown as WebdriverIO.Browser, 'return 1', 'arg')).resolves.toEqual(['a', 'b']);
-    expect(browserA.execute).toHaveBeenCalledWith('return 1', 'arg');
-    expect(browserB.execute).toHaveBeenCalledWith('return 1', 'arg');
+    expect(browserA.execute).toHaveBeenCalledWith(expect.stringContaining('return 1'), 'arg');
+    expect(browserB.execute).toHaveBeenCalledWith(expect.stringContaining('return 1'), 'arg');
   });
 
   it('should reject naming the instance the script failed in, with its error as the cause', async () => {

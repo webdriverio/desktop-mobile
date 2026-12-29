@@ -33,7 +33,7 @@ These iterate the store and operate on each mock:
 - `resetAllMocks()` — calls `mockReset()` on each mock
 - `restoreAllMocks()` — calls `mockRestore()` on each mock
 
-All three use `runBulkMockOp` from `@wdio/native-utils`, and each service passes its own name matcher. It tries every matching mock, and if any fail, throws one `AggregateError` that lists them all.
+All three use `runBulkMockOp` from `@wdio/native-utils`, and match an optional `target` with its `targetMatcher`. To match in the app instead, send `targetPattern(target).source`. `runBulkMockOp` tries every matching mock, and if any fail, throws one `AggregateError` that lists them all.
 
 ## Keeping the outer mock in step with the app
 
@@ -47,4 +47,5 @@ Each mock method makes an app call, then updates the outer mock:
 
 - Store key is the mock name (e.g. `electron.dialog.showOpenDialog` or `tauri.invoke`)
 - Always `clear()` in session cleanup to prevent leaks across retries
+- If the app outlives the session, as it does with an embedded driver, reset its inner mocks in the next session's `before`. By `afterSession` it's too late to reach the app
 - `getMock()` throws if mock not found — never return undefined

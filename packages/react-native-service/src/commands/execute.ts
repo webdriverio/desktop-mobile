@@ -16,9 +16,9 @@
 //
 // Invariant: only `Runtime.evaluate` — never `Page.navigate`.
 
-import type { CdpBridge } from '@wdio/native-cdp-bridge';
+import { type CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ReactNativeAPIs, ReactNativeExecuteOptions } from '@wdio/native-types';
-import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { assertSerialisable, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 /** True for the per-call options object (the `__wdioOptions__` sentinel set by withExecuteOptions). */
 export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions {
@@ -28,6 +28,7 @@ export function isExecuteOptions(arg: unknown): arg is ReactNativeExecuteOptions
 interface RemoteObject {
   type?: string;
   value?: unknown;
+  unserializableValue?: string;
   description?: string;
 }
 
@@ -48,14 +49,7 @@ interface EvaluateResponse {
  */
 export function jsonLiteral(value: unknown, context: string, index?: number): string {
   const at = index === undefined ? '' : ` at index ${index}`;
-  // JSON.stringify(fn)/JSON.stringify(symbol) returns `undefined` rather than
-  // throwing — that would silently drop the value, so reject it up front.
-  if (typeof value === 'function' || typeof value === 'symbol') {
-    throw new Error(
-      `${context}${at} is not JSON-serialisable ` +
-        `(a ${typeof value} cannot be inlined into the evaluated source; JSON.stringify would silently drop it).`,
-    );
-  }
+  assertSerialisable(value, `${context}${at}`);
   try {
     // Escape JS line terminators (legal raw in JSON since ES2019) and `<` before
     // inlining the JSON.stringify output into evaluated source — a regex guard
@@ -77,8 +71,8 @@ function inlineArgs(args: unknown[]): string {
   return args.map((arg, index) => jsonLiteral(arg, 'browser.reactNative.execute argument', index)).join(', ');
 }
 
-function wrapStringScript(script: string): string {
-  return `(function () { ${wrapStringScriptBody(script)}})()`;
+function wrapStringScript(script: string, args: unknown[]): string {
+  return `(function () { ${wrapStringScriptBody(script)}})(${inlineArgs(args)})`;
 }
 
 /**
@@ -103,7 +97,7 @@ export async function evaluateInRealm<ReturnValue>(
     throw new Error(`${context} failed: ${detail}`);
   }
 
-  return response.result?.value as ReturnValue;
+  return remoteObjectValue(response.result ?? {}) as ReturnValue;
 }
 
 /**
@@ -126,12 +120,6 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
   } else if (isFunctionSource(script)) {
     functionSource = script;
   }
-  if (functionSource === undefined && innerArgs.length > 0) {
-    throw new Error(
-      "browser.reactNative.execute: positional arguments need a function, or a string holding a function's source. " +
-        'Other string scripts run through Runtime.evaluate, which has no arguments binding.',
-    );
-  }
   const expression =
     functionSource !== undefined
       ? `(function () {
@@ -139,7 +127,7 @@ export async function executeScript<ReturnValue, InnerArguments extends unknown[
           var rn = globalThis;
           return userFn(rn, ${inlineArgs(innerArgs)});
         })()`
-      : wrapStringScript(script as string);
+      : wrapStringScript(script as string, innerArgs);
 
   return evaluateInRealm<ReturnValue>(bridge, expression);
 }

@@ -5,8 +5,8 @@
 //   - `execute`: the user-facing API. Accepts a function or a raw string
 //     script. A function, or a string holding a function's source, is wrapped
 //     so the user's callback receives `dx = window.__WDIO_DIOXUS__` as its
-//     first arg. Other strings go to `browser.execute()` unchanged, so
-//     `arguments` holds the args.
+//     first arg. Any other string runs as an async function body, with the
+//     args in `arguments`, and returns the value of a single expression.
 //
 //   - `runInterceptorScript`: calls DioxusAdapter's mock scripts, which are
 //     function literals, with `window.__WDIO_DIOXUS__` as `dx`.
@@ -15,9 +15,9 @@
 
 import { runOnEachInstance } from '@wdio/native-core';
 import type { DioxusAPIs } from '@wdio/native-types';
-import { isFunctionSource, isMultiremote } from '@wdio/native-utils';
+import { assertSerialisableArgs, isFunctionSource, isMultiremote, wrapStringScriptBody } from '@wdio/native-utils';
 
-// Sessions on the embedded driver, where function-form execute() results come back in the envelope.
+// Sessions on the embedded driver, where execute() results come back in the envelope.
 const embeddedBrowsers = new WeakSet<WebdriverIO.Browser>();
 
 export function markAsEmbedded(browser: WebdriverIO.Browser): void {
@@ -36,12 +36,16 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     )) as Awaited<ReturnValue>;
   }
 
+  assertSerialisableArgs(args, '[wdio-dioxus-service] browser.dioxus.execute');
+
   let fnSource: string | undefined;
   if (typeof script === 'function') {
     fnSource = script.toString();
   } else if (isFunctionSource(script)) {
     fnSource = script;
   }
+
+  const isEmbedded = embeddedBrowsers.has(browser);
 
   if (fnSource !== undefined) {
     // Inline the args as JSON literals rather than relying on `arguments`.
@@ -63,7 +67,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
           throw new Error(
             `[wdio-dioxus-service] browser.dioxus.execute argument at index ${i} is not JSON-serialisable ` +
               `(args are inlined into the script source via JSON.stringify). ` +
-              `This typically means the value contains a circular reference, a BigInt, or a function. ` +
+              `This typically means the value contains a circular reference or a BigInt. ` +
               `Underlying error: ${(err as Error).message}`,
           );
         }
@@ -73,7 +77,6 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     // returned Promise. We resolve with {__wdio_value__: r} so undefined
     // (key absent in JSON.stringify) is distinguishable from null (key
     // present). External WebDriver resolves Promises natively; no envelope.
-    const isEmbedded = embeddedBrowsers.has(browser);
     const thenResolve = isEmbedded ? 'function(__r){resolve({__wdio_value__:__r});}' : 'resolve';
     const wrapped = `
       const userFn = (${fnSource}\n);
@@ -96,12 +99,13 @@ export async function execute<ReturnValue, InnerArguments extends unknown[] = un
     return isEmbedded ? unwrapEnvelope<Awaited<ReturnValue>>(raw) : (raw as Awaited<ReturnValue>);
   }
 
-  // String-form scripts are passed through without an envelope. The embedded
-  // driver runs them as plain IIFEs; unwrapping here would corrupt any plain
-  // object result. String-form cannot distinguish undefined from null on the
-  // embedded driver — use function-form if that matters.
-  const raw = await browser.execute(script as string, ...args);
-  return raw as Awaited<ReturnValue>;
+  const envelope = isEmbedded ? '.then(function (r) { return { __wdio_value__: r }; })' : '';
+  // The args go through the driver, which turns element references into nodes.
+  const raw = await browser.execute(
+    `return (async function () { ${wrapStringScriptBody(script as string)}}).apply(null, arguments)${envelope};`,
+    ...args,
+  );
+  return isEmbedded ? unwrapEnvelope<Awaited<ReturnValue>>(raw) : (raw as Awaited<ReturnValue>);
 }
 
 // Errors come back in the envelope too, or a rejected script would surface as a

@@ -91,6 +91,20 @@ startTimeout: 60000; // 60 seconds
 
 ---
 
+### `statusPollTimeout` (number, optional)
+
+Timeout in milliseconds for each status request the service sends while it waits for the app to be ready. The requests repeat until one succeeds or `startTimeout` runs out. Raise it if the app is slow to answer, such as on a busy CI machine.
+
+**Example:**
+
+```typescript
+statusPollTimeout: 10000;
+```
+
+**Default:** `5000`
+
+---
+
 ### `windowLabel` (string, optional)
 
 The window the session starts in. Set it here, or per capability in `wdio:dioxusServiceOptions` to override it. Windows are labelled in the order they open: `main`, then `window-1`, `window-2` and so on. The session waits up to 10 seconds for the window to open.
