@@ -146,6 +146,8 @@ Runs a function or a string of code in the app's Hermes runtime and resolves wit
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
 ```
 
+The code has to be synchronous. An `async` function throws, and a function that returns a promise resolves with the promise's internal state instead of its value.
+
 It throws if Metro's inspector proxy has no Hermes runtime for the app; see [Build Requirements](#build-requirements).
 
 ### `browser.reactNative.mock(path)`
@@ -267,7 +269,7 @@ The optional second argument takes the service options, as you'd pass them to th
 
 - `execute`, `mock` and frontend log capture need a debug build with Metro running.
 - Only JavaScript functions can be mocked, not code inside native modules.
-- Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
+- Multiremote isn't supported yet, so `browser.reactNative` throws in a multiremote run ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
 - Some options don't work as described yet; see [Service Options](#service-options).
 
 ## License
