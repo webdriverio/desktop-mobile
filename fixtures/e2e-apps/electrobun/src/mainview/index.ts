@@ -1,4 +1,8 @@
-export {};
+import { Electroview } from 'electrobun/view';
+import type { FixtureRPC } from '../rpc.js';
+
+const rpc = Electroview.defineRPC<FixtureRPC>({ handlers: { requests: {}, messages: {} } });
+new Electroview({ rpc });
 
 const counterEl = document.getElementById('counter') as HTMLSpanElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
@@ -27,5 +31,8 @@ resetButton.addEventListener('click', () => {
   count = 0;
   render('Counter reset');
 });
+
+document.getElementById('open-window-button')?.addEventListener('click', () => rpc.send.openTransientWindow({}));
+document.getElementById('close-window-button')?.addEventListener('click', () => rpc.send.closeTransientWindow({}));
 
 render('Application loaded successfully');
