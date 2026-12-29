@@ -341,6 +341,33 @@ describe('onWorkerStart — embedded health check guard', () => {
       expect(checkEmbeddedServerAlive).toHaveBeenCalled();
     });
 
+    it('should not probe the apps while a retry that started before its first attempt ended is running', async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
+      const launcher = createMultiremoteLauncher();
+      await launcher.onWorkerStart('0-0', multiremoteCaps());
+      await launcher.onWorkerStart('0-0', multiremoteCaps());
+      await launcher.onWorkerEnd('0-0');
+      vi.mocked(checkEmbeddedServerAlive).mockClear();
+
+      await launcher.onWorkerStart('0-1', multiremoteCaps());
+
+      expect(checkEmbeddedServerAlive).not.toHaveBeenCalled();
+    });
+
+    it('should leave an app that relaunched itself alone while another worker is active', async () => {
+      vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
+      const launcher = createMultiremoteLauncher();
+      await launcher.onWorkerStart('0-0', multiremoteCaps());
+      (launcher as any).embeddedProcesses.set('browserB', {
+        proc: { pid: 456, exitCode: 0, signalCode: null },
+        logHandlers: [],
+      });
+
+      await launcher.onWorkerStart('0-1', multiremoteCaps());
+
+      expect(startEmbeddedDriver).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['exited', { exitCode: 1, signalCode: null }],
       ['was killed', { exitCode: null, signalCode: 'SIGKILL' }],
@@ -350,6 +377,7 @@ describe('onWorkerStart — embedded health check guard', () => {
       const launcher = createMultiremoteLauncher();
       await launcher.onWorkerStart('0-0', multiremoteCaps());
       (launcher as any).embeddedProcesses.set('browserB', { proc: { pid: 456, ...exit }, logHandlers: [] });
+      vi.mocked(checkEmbeddedServerAlive).mockImplementation(async (port) => port === 4445);
 
       await Promise.all([
         launcher.onWorkerStart('0-1', multiremoteCaps()),

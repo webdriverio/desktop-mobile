@@ -145,7 +145,7 @@ export default class TauriLaunchService {
   #stopDevServer?: () => Promise<void>;
   // A worker that fails to start ends the run while WebdriverIO's other workers may still be starting theirs
   #workerStarts = new Set<Promise<void>>();
-  #activeWorkers = new Set<string>();
+  #activeWorkers = 0;
   #embeddedHealthCheck: Promise<void> = Promise.resolve();
   private embeddedProcesses: Map<string, EmbeddedDriverInfo> = new Map();
   private embeddedConfigs: Map<string, EmbeddedLaunchConfig> = new Map();
@@ -718,8 +718,9 @@ export default class TauriLaunchService {
     cid: string,
     caps: TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities?: TauriCapabilities }> | undefined,
   ): Promise<void> {
-    const sharesApps = this.#activeWorkers.size > 0;
-    this.#activeWorkers.add(cid);
+    const sharesApps = this.#activeWorkers > 0;
+    // Not tracked by cid: a retry reuses its cid, and can start before the first attempt's onWorkerEnd
+    this.#activeWorkers++;
     const start = this.startWorker(cid, caps, sharesApps);
     this.#workerStarts.add(start);
     try {
@@ -886,11 +887,13 @@ export default class TauriLaunchService {
     }
   }
 
-  // An app that another worker is testing can be too busy to answer a probe, so only an exited process counts as dead
+  // An app that another worker is testing can be too busy to answer a probe, so probe only once its process has
+  // exited, in case the app relaunched itself
   private async restartExitedApps(): Promise<void> {
     for (const [instanceId, config] of this.embeddedConfigs) {
       const proc = this.embeddedProcesses.get(instanceId)?.proc;
-      if (proc && (proc.exitCode !== null || proc.signalCode !== null)) {
+      const hasExited = proc && (proc.exitCode !== null || proc.signalCode !== null);
+      if (hasExited && !(await checkEmbeddedServerAlive(config.port, config.options.statusPollTimeout))) {
         await this.restartEmbeddedServer(instanceId, config);
       }
     }
@@ -988,7 +991,7 @@ export default class TauriLaunchService {
    */
   async onWorkerEnd(cid: string): Promise<void> {
     log.debug(`Ending Tauri worker session: ${cid}`);
-    this.#activeWorkers.delete(cid);
+    this.#activeWorkers--;
 
     if (this.browserMode) {
       return;

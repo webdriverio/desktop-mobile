@@ -320,7 +320,7 @@ logDir: './test-logs';
 
 ### `statusPollTimeout` (number, optional)
 
-Timeout in milliseconds for the embedded WebDriver server's health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The check runs only with `maxInstances: 1`, and not in multiremote. The `/status` poll while the server starts has a fixed 5-second timeout that this option doesn't change ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
+Timeout in milliseconds for the embedded WebDriver server's health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The check runs with `maxInstances: 1` and in multiremote. A multiremote worker that starts while others are running checks only the apps whose process has exited, so it doesn't restart a busy one. The `/status` poll while the server starts has a fixed 5-second timeout that this option doesn't change ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)).
 
 **Example:**
 
