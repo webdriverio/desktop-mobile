@@ -350,9 +350,7 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
 
   it("should replace a value that can't be copied, and keep the rest of the read", () => {
     const { win, mock } = setup();
-    const cycle: Record<string, unknown> = {};
-    cycle.self = cycle;
-    mock.mockReturnValueOnce(cycle);
+    mock.mockReturnValueOnce({ id: 1n });
     mock('a', 1n);
     mock('b');
 
@@ -361,14 +359,98 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     expect(data.results.map((r) => r.value)).toStrictEqual([expect.stringContaining('[unserializable: '), undefined]);
   });
 
-  it('should copy a function argument as null, and a function result as undefined', () => {
+  it('should mark a function that is a whole argument or result', () => {
     const { win, mock } = setup();
     mock.mockReturnValueOnce(() => 1);
     mock(() => 1);
 
     const data = read(win);
-    expect(data.calls).toStrictEqual([[null]]);
-    expect(data.results).toStrictEqual([{ type: 'return', value: undefined }]);
+    expect(data.calls).toStrictEqual([['[Function]']]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: '[Function]' }]);
+  });
+
+  it('should leave functions out of objects', () => {
+    const { win, mock } = setup();
+    mock({ id: 1, onDone: () => 1, nested: { id: 2, onDone: () => 1 } });
+
+    expect(read(win).calls).toStrictEqual([[{ id: 1, nested: { id: 2 } }]]);
+  });
+
+  it('should copy what follows an undefined property the same way', () => {
+    const { win, mock } = setup();
+    const cyclic: Record<string, unknown> = { empty: undefined, onDone: () => 1 };
+    cyclic.self = cyclic;
+    let deep: Record<string, unknown> = {};
+    for (let i = 0; i < 400; i++) {
+      deep = { empty: undefined, deep };
+    }
+    mock(cyclic, deep);
+
+    const [[first, second]] = read(win).calls;
+    expect(first).toStrictEqual({ empty: undefined, self: '[Circular]' });
+    expect(JSON.stringify(second)).toContain('"[Too deep]"');
+  });
+
+  it('should replace only the reference that closes a cycle', () => {
+    const { win, mock } = setup();
+    const child: Record<string, unknown> = { id: 2, error: new Error('boom') };
+    const parent = { id: 1, child, after: 'kept' };
+    child.parent = parent;
+    mock.mockReturnValueOnce(parent);
+    mock(parent, 'next');
+
+    const copied = {
+      id: 1,
+      child: { id: 2, error: expect.objectContaining({ message: 'boom' }), parent: '[Circular]' },
+      after: 'kept',
+    };
+    const data = read(win);
+    expect(data.calls).toStrictEqual([[copied, 'next']]);
+    expect(data.results).toStrictEqual([{ type: 'return', value: copied }]);
+  });
+
+  it('should copy large values and repeated objects in full', () => {
+    const { win, mock } = setup();
+    const owner = { name: 'x' };
+    const rows = Array.from({ length: 20_000 }, (_, id) => ({ id, owner }));
+    mock(rows);
+
+    expect(read(win).calls).toStrictEqual([[rows]]);
+  });
+
+  it('should stop copying repeated objects once they multiply', () => {
+    const { win, mock } = setup();
+    let node: Record<string, unknown> = {};
+    for (let i = 0; i < 40; i++) {
+      node = { a: node, b: node };
+    }
+    mock({ id: 1, node }, 'next');
+
+    const [[value, next]] = read(win).calls;
+    expect(value).toMatchObject({ id: 1 });
+    expect(JSON.stringify(value)).toContain('"[Repeated]"');
+    expect(next).toBe('next');
+  });
+
+  it('should give up on a value with too many objects', () => {
+    const { win, mock } = setup();
+    mock(new Array(1_000_001).fill({}), 'next');
+
+    expect(read(win).calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'next']]);
+  });
+
+  it('should stop copying a value that nests too deep', () => {
+    const { win, mock } = setup();
+    let node: Record<string, unknown> = {};
+    for (let i = 0; i < 1_000; i++) {
+      node = { node };
+    }
+    mock({ id: 1, node });
+
+    const [[value]] = read(win).calls;
+    expect(value).toMatchObject({ id: 1 });
+    expect(JSON.stringify(value).split('{')).toHaveLength(101);
+    expect(JSON.stringify(value)).toContain('"[Too deep]"');
   });
 
   it('should satisfy toHaveBeenCalledWith on an outer mock replaying the calls', () => {
@@ -453,11 +535,9 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
   it('should mark unserializable values per value and isolate per-mock read errors without failing healthy mocks', () => {
     const win = makeWindow();
     evalScript(interceptor.buildRegistrationScript('healthy'), win);
-    evalScript(interceptor.buildRegistrationScript('circular'), win);
+    evalScript(interceptor.buildRegistrationScript('unserializable'), win);
     win.__wdio_mocks__.healthy('ok');
-    const loop: Record<string, unknown> = {};
-    loop.self = loop;
-    win.__wdio_mocks__.circular(loop, 'kept');
+    win.__wdio_mocks__.unserializable(1n, 'kept');
     Object.defineProperty(win.__wdio_mocks__, 'broken', {
       get() {
         throw new Error('broken mock');
@@ -466,11 +546,11 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
       configurable: true,
     });
 
-    const batch = readBatch(win, ['healthy', 'circular', 'broken']);
+    const batch = readBatch(win, ['healthy', 'unserializable', 'broken']);
     expect(batch.healthy.calls).toStrictEqual([['ok']]);
     expect(batch.healthy.__error).toBeUndefined();
-    expect(batch.circular.__error).toBeUndefined();
-    expect(batch.circular.calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'kept']]);
+    expect(batch.unserializable.__error).toBeUndefined();
+    expect(batch.unserializable.calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'kept']]);
     expect(batch.broken.__error).toBe('broken mock');
   });
 });
