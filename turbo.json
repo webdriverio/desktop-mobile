@@ -230,10 +230,25 @@
       ],
       "cache": false
     },
+    "@wdio/bundler#test": {
+      "dependsOn": [
+        "^build",
+        "build",
+        "@wdio/electron-service#build"
+      ],
+      "env": [
+        "RUNNER_OS",
+        "RUNNER_ARCH"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
+    },
     "@wdio/bundler#test:integration": {
       "dependsOn": [
         "^build",
-        "build"
+        "build",
+        "@wdio/electron-service#build"
       ],
       "env": [
         "RUNNER_OS",
