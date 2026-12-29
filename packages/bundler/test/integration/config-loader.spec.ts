@@ -18,7 +18,7 @@ describe('ConfigLoader with a TypeScript config', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('should load the same config several times at once', async () => {
+  it('should load one config concurrently and leave no temp files behind', async () => {
     const load = () => new ConfigLoader(dir, Logger.create()).loadConfig();
 
     const configs = await Promise.all([load(), load(), load(), load()]);
