@@ -19,7 +19,9 @@ Declare the scheme in `Dioxus.toml`, which needs `dx` 0.7.4 or later:
 schemes = ["myapp"]
 ```
 
-`dx build` adds it to the app bundle's `Info.plist`. Older versions of `dx` ignore this setting and rewrite `Info.plist` on every build, so with those, add the scheme under `CFBundleURLTypes` after each build.
+`dx build` adds it to the app bundle's `Info.plist`. Older versions of `dx` ignore this setting. With those, write a complete `Info.plist` with the scheme under `CFBundleURLTypes`, and set `macos_info_plist` to its path under `[application]`.
+
+`dx bundle` doesn't add the scheme. For the app you ship, set `info_plist_path` under `[bundle.macos]` to a complete `Info.plist` that has it.
 
 Test the binary inside the bundle, such as `MyApp.app/Contents/MacOS/my-app`. macOS can't open the scheme in a binary that isn't in a bundle.
 

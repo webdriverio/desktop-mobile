@@ -5,8 +5,8 @@
 //! the platform:
 //!
 //! - **macOS:** the running app gets tao's `Event::Opened`. The scheme has to
-//!   be in the `Info.plist` of the app's bundle, which `dx` 0.7.4 and later
-//!   fill in from `[deep_links]` in `Dioxus.toml`.
+//!   be in the `Info.plist` of the app's bundle. From `dx` 0.7.4, `dx build`
+//!   adds it from `[deep_links]` in `Dioxus.toml`, but `dx bundle` doesn't.
 //! - **Windows and Linux:** the OS runs the command registered for the scheme,
 //!   which starts another copy of the app with the URL as an argument. Read it
 //!   from [`std::env::args`], and pass it to the running copy if there is one.
