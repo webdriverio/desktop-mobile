@@ -7,6 +7,7 @@ const log = createLogger(SERVICE_NAME, 'bridge');
 
 /** The fields Metro adds to a target. Older React Native versions leave them out. */
 type MetroTarget = Debugger & {
+  appId?: string;
   deviceName?: string;
   reactNative?: { logicalDeviceId?: string };
 };
@@ -33,34 +34,56 @@ const isConnectable = (target: Debugger): boolean => Boolean(target.webSocketDeb
 const looksLikeHermes = (target: Debugger): boolean =>
   HERMES_HINT.test(target.title) || HERMES_HINT.test(target.description);
 
-const deviceCount = (targets: MetroTarget[]): number =>
-  new Set(targets.map((target) => target.reactNative?.logicalDeviceId).filter(Boolean)).size;
+/** React Native versions that leave out `appId` give the app's ID as the description. */
+const appOf = (target: MetroTarget): string => target.appId ?? target.description;
+
+/** React Native makes a different device ID for each app on a device, so only IDs from the same app can be compared. */
+const onSeveralDevices = (targets: MetroTarget[]): boolean => {
+  const deviceByApp = new Map<string, string>();
+  return targets.some((target) => {
+    const device = target.reactNative?.logicalDeviceId;
+    if (!device) {
+      return false;
+    }
+    const known = deviceByApp.get(appOf(target));
+    deviceByApp.set(appOf(target), device);
+    return known !== undefined && known !== device;
+  });
+};
 
 /**
  * Build the function that picks the app to attach to from Metro's `/json/list`.
  *
  * Metro lists the apps on every device connected to it, and briefly keeps stale entries after a
  * reload. So this keeps the connectable React Native entries on the worker's device, and takes the
- * last, which is the newest.
+ * last, which is the newest. The worker's app can register late, so an app on another device is
+ * only used on the last attempt.
  */
 export const createHermesSelector =
   ({ deviceNames = [], sharedMetro = false }: HermesTargetOptions = {}): SelectTarget =>
-  (targets: DebuggerList): Debugger | undefined => {
+  (targets: DebuggerList, isLastAttempt = false): Debugger | undefined => {
     const connectable: MetroTarget[] = targets.filter(isConnectable);
     const hinted = connectable.filter(looksLikeHermes);
     const pool = hinted.length > 0 ? hinted : connectable;
     const onDevice = pool.filter(({ deviceName }) => deviceName !== undefined && deviceNames.includes(deviceName));
     const listsDevices = pool.some(({ deviceName }) => deviceName !== undefined);
 
+    if (sharedMetro && listsDevices && deviceNames.length === 0) {
+      throw new TargetSelectionError(
+        "Could not read the name of this worker's device from Appium, so can't tell which app on Metro is on it. " +
+          'The debug log has the reason.',
+      );
+    }
+
     if (onDevice.length === 0 && deviceNames.length > 0 && listsDevices) {
-      if (sharedMetro) {
+      if (sharedMetro || !isLastAttempt) {
         return undefined;
       }
       log.warn(`Metro lists no app on ${deviceNames[0]}, so using the newest app, on ${pool.at(-1)?.deviceName}`);
     }
 
     const candidates = onDevice.length > 0 ? onDevice : pool;
-    if ((onDevice.length > 0 || sharedMetro) && deviceCount(candidates) > 1) {
+    if ((onDevice.length > 0 || sharedMetro) && onSeveralDevices(candidates)) {
       throw new TargetSelectionError(
         "Metro lists apps on several devices, and their names don't show which one this worker uses. " +
           'Use simulators with different names, or emulators with different Android versions.',

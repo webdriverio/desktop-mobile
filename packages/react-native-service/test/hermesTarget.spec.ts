@@ -76,9 +76,23 @@ describe('createHermesSelector', () => {
       expect(select([app('b', 'B')])).toBeUndefined();
     });
 
-    it("should take the newest app when the worker's device isn't listed and Metro isn't shared", () => {
+    it("should take another device's app only on the last attempt when Metro isn't shared", () => {
       const select = createHermesSelector({ deviceNames: ['A'] });
-      expect(select([app('b', 'B'), app('c', 'C')])?.id).toBe('c');
+      const targets = [app('b', 'B'), app('c', 'C')];
+      expect(select(targets, false)).toBeUndefined();
+      expect(select(targets, true)?.id).toBe('c');
+    });
+
+    it("should never take another device's app when Metro is shared", () => {
+      const select = createHermesSelector({ deviceNames: ['A'], sharedMetro: true });
+      expect(select([app('b', 'B')], true)).toBeUndefined();
+    });
+
+    it.each(['appId', 'description'])('should take the newest of two apps on one device, told apart by %s', (field) => {
+      const select = createHermesSelector({ deviceNames: ['A'] });
+      const first = { ...app('first', 'A'), [field]: 'com.example.first' };
+      const second = { ...app('second', 'A'), [field]: 'com.example.second' };
+      expect(select([first, second])?.id).toBe('second');
     });
 
     it('should throw when two devices have the same name', () => {
@@ -88,7 +102,7 @@ describe('createHermesSelector', () => {
 
     it("should throw when Metro is shared and the device's name is unknown", () => {
       const select = createHermesSelector({ sharedMetro: true });
-      expect(() => select([app('a', 'A'), app('b', 'B')])).toThrow(TargetSelectionError);
+      expect(() => select([app('b', 'B')])).toThrow(TargetSelectionError);
     });
 
     it('should take the newest app when Metro gives no device names', () => {

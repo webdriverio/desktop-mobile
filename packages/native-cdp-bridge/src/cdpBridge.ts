@@ -24,8 +24,8 @@ type MethodParams<T extends Methods> = ProtocolMapping.Commands[T]['paramsType']
 type MethodReturn<T extends Methods> = ProtocolMapping.Commands[T]['returnType'];
 type SendParams<T extends Methods> = MethodParams<T> extends [] ? [] : [MethodParams<T>[number]];
 
-/** Pick the target to attach to from the `/json` listing. */
-export type SelectTarget = (targets: DebuggerList) => Debugger | undefined;
+/** Pick the target to attach to from the `/json` listing, or return `undefined` to retry until the last attempt. */
+export type SelectTarget = (targets: DebuggerList, isLastAttempt: boolean) => Debugger | undefined;
 
 /** Thrown by a `selectTarget` to make `connect()` fail at once instead of retrying. */
 export class TargetSelectionError extends Error {
@@ -137,7 +137,7 @@ export class CdpBridge extends EventEmitter {
       }
       try {
         const list = await this.#devTool.list();
-        const target = this.#selectTarget(list);
+        const target = this.#selectTarget(list, retries >= this.#options.connectionRetryCount);
         if (target?.webSocketDebuggerUrl) {
           const connection = new Connection(target.webSocketDebuggerUrl, {
             timeout: this.#options.timeout,

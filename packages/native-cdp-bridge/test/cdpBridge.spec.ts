@@ -134,6 +134,15 @@ describe('CdpBridge (single-target)', () => {
     expect(selectTarget).toHaveBeenCalledOnce();
   });
 
+  it('should tell selectTarget which attempt is the last', async () => {
+    h.targets = [target('A', 'http://app/a')];
+    const selectTarget = vi.fn((list: Debugger[], isLastAttempt: boolean) => (isLastAttempt ? list[0] : undefined));
+    const bridge = new CdpBridge({ selectTarget, connectionRetryCount: 2, waitInterval: 1 });
+    await bridge.connect();
+    expect(selectTarget.mock.calls.map(([, isLastAttempt]) => isLastAttempt)).toEqual([false, false, true]);
+    expect(h.ctors).toHaveLength(1);
+  });
+
   it('should pass the origin header through to the Connection', async () => {
     h.targets = [target('A', 'http://app/a')];
     const bridge = new CdpBridge({ origin: 'http://localhost:8081' });
