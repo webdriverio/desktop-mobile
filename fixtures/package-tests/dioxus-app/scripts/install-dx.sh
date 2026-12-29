@@ -12,8 +12,13 @@ if [ -z "$dioxus_version" ]; then
 fi
 
 if command -v cargo-binstall >/dev/null 2>&1; then
-  host_target=$(rustc -vV | sed -n 's/^host: //p')
-  cargo binstall dioxus-cli --version "$dioxus_version" --targets "$host_target" --no-confirm
+  binstall_args=(--version "$dioxus_version" --no-confirm)
+  # macOS only: binstall can fall back to an Intel dx there, but an explicit target skips its glibc check on Linux.
+  if [ "$(uname -s)" = Darwin ]; then
+    host_target=$(rustc -vV | sed -n 's/^host: //p')
+    binstall_args+=(--targets "$host_target")
+  fi
+  cargo binstall dioxus-cli "${binstall_args[@]}"
 else
   cargo install dioxus-cli --version "$dioxus_version" --locked
 fi
