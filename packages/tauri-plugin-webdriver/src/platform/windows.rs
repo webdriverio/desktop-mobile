@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -63,8 +63,6 @@ impl ScriptExecutionLocks {
 #[derive(Default)]
 pub struct AsyncScriptState {
   pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
-  /// Track which webviews have native handlers registered (by window label)
-  registered_handlers: Mutex<HashSet<String>>,
 }
 
 impl AsyncScriptState {
@@ -90,16 +88,6 @@ impl AsyncScriptState {
   pub fn cancel(&self, id: &str) {
     if let Ok(mut pending) = self.pending.lock() {
       pending.remove(id);
-    }
-  }
-
-  /// Check if a handler is registered for a window label, and mark it as registered if not.
-  /// Returns true if the handler was already registered, false if it needs to be registered.
-  pub fn mark_handler_registered(&self, label: &str) -> bool {
-    if let Ok(mut handlers) = self.registered_handlers.lock() {
-      !handlers.insert(label.to_string())
-    } else {
-      false
     }
   }
 }
@@ -217,15 +205,18 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
 }
 
 /// Registers `WebView2` handlers when a webview is created, and turns on focus emulation if a
-/// WebDriver session has started. The plugin's `on_webview_ready` hook calls it, so the script dialog
-/// handler is registered before any navigation completes.
+/// WebDriver session has started. The plugin's `on_webview_ready` hook calls it for every webview, so a
+/// window reopened under the same label gets its own handlers, and before any navigation completes.
 pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   // Get per-window alert state from the manager
   let manager = webview.app_handle().state::<AlertStateManager>();
   let alert_state = manager.get_or_create(webview.label());
+  let app = webview.app_handle().clone();
 
   let _ = webview.with_webview(move |webview| unsafe {
     if let Ok(webview2) = core_webview2(&webview) {
+      register_message_handler(&webview2, app.state::<AsyncScriptState>().inner());
+
       if FOCUS_EMULATION.load(Ordering::SeqCst) {
         emulate_page_focus(&webview2);
       }
@@ -625,24 +616,6 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     // Get async state and register this operation
     let app = self.window.app_handle().clone();
     let async_state = app.state::<AsyncScriptState>();
-    let label = self.window.label().to_string();
-
-    // Register handler if not already registered for this window
-    if !async_state.mark_handler_registered(&label) {
-      let app_clone = app.clone();
-      let handler_result = self.window.with_webview(move |webview| unsafe {
-        if let Ok(webview2) = core_webview2(&webview) {
-          let state = app_clone.state::<AsyncScriptState>();
-          register_message_handler(&webview2, state.inner());
-        }
-      });
-
-      if let Err(e) = handler_result {
-        return Err(WebDriverErrorResponse::unknown_error(&format!(
-          "Failed to register message handler: {e}"
-        )));
-      }
-    }
 
     let rx = async_state.register(async_id.clone());
 
