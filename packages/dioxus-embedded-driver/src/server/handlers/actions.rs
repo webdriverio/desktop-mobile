@@ -625,6 +625,10 @@ async fn perform_actions(
                     .await?;
                 pointer_state.x = target_x;
                 pointer_state.y = target_y;
+                // Saved per move, so Release Actions and a later `origin: "pointer"` move use it even
+                // if this sequence fails.
+                state.sessions.write().await.get_mut(session_id)?.action_state.pointer_position =
+                  (target_x, target_y);
                 // A move between clicks breaks a double-click chain. element.doubleClick() never moves
                 // between its two press/release pairs, so this can't suppress a legitimate dblclick.
                 last_click_pos = None;
@@ -681,14 +685,6 @@ async fn perform_actions(
     // The tick's actions are dispatched; wait its longest source duration once.
     if tick_duration_ms > 0 {
       tokio::time::sleep(Duration::from_millis(tick_duration_ms)).await;
-    }
-  }
-
-  // Persist the final pointer position for later `origin: "pointer"` resolution.
-  {
-    let mut sessions = state.sessions.write().await;
-    if let Ok(session) = sessions.get_mut(session_id) {
-      session.action_state.pointer_position = (pointer_state.x, pointer_state.y);
     }
   }
 
@@ -817,6 +813,24 @@ mod tests {
 
     assert!(first.is_ok() && second.is_ok());
     assert!(started.elapsed() >= std::time::Duration::from_millis(200));
+  }
+
+  #[tokio::test]
+  async fn a_failed_perform_keeps_the_pointer_where_it_moved() {
+    let state = Arc::new(AppState::new());
+    let session_id = state.sessions.write().await.create("main".into()).id.clone();
+    // No page runs the scripts here, so the move's script times out.
+    wdio_dioxus_bridge::embedded::init();
+    state.sessions.write().await.get_mut(&session_id).unwrap().timeouts.script_ms = 10;
+    let request = parse(
+      r#"{"actions":[{"type":"pointer","id":"mouse","actions":[{"type":"pointerMove","x":300,"y":200}]}]}"#,
+    );
+
+    let result = perform(State(state.clone()), Path(session_id.clone()), Json(request)).await;
+
+    assert!(result.is_err());
+    let sessions = state.sessions.read().await;
+    assert_eq!(sessions.get(&session_id).unwrap().action_state.pointer_position, (300, 200));
   }
 
   #[test]
