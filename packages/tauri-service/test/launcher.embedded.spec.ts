@@ -73,7 +73,10 @@ import type { TauriServiceOptions } from '../src/types.js';
 const APP_BINARY = '/app/my-app';
 const EMBEDDED_PORT = 4445;
 
-const stubDriverInfo = { proc: { pid: 123, kill: vi.fn() } as any, logHandlers: [] };
+const stubDriverInfo = {
+  proc: { pid: 123, exitCode: null, signalCode: null, kill: vi.fn() } as any,
+  logHandlers: [],
+};
 const stubConfig = { appBinaryPath: APP_BINARY, appArgs: [], port: EMBEDDED_PORT, options: {} };
 const stdCaps = [{ 'tauri:options': { application: APP_BINARY } }];
 
@@ -285,6 +288,8 @@ describe('onWorkerStart — embedded health check guard', () => {
       const launcher = createEmbeddedLauncher();
       (launcher as any).embeddedConfigs.set('browserA', { ...stubConfig, port: 4445 });
       (launcher as any).embeddedConfigs.set('browserB', { ...stubConfig, port: 4446 });
+      (launcher as any).embeddedProcesses.set('browserA', stubDriverInfo);
+      (launcher as any).embeddedProcesses.set('browserB', stubDriverInfo);
       return launcher;
     }
 
@@ -320,7 +325,7 @@ describe('onWorkerStart — embedded health check guard', () => {
       expect(startEmbeddedDriver).toHaveBeenCalledTimes(1);
     });
 
-    it('should leave the apps alone while another worker is using them', async () => {
+    it('should not probe the apps while another worker is using them', async () => {
       vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
       const launcher = createMultiremoteLauncher();
       await launcher.onWorkerStart('0-0', multiremoteCaps());
@@ -328,11 +333,31 @@ describe('onWorkerStart — embedded health check guard', () => {
 
       await launcher.onWorkerStart('0-1', multiremoteCaps());
       expect(checkEmbeddedServerAlive).not.toHaveBeenCalled();
+      expect(startEmbeddedDriver).not.toHaveBeenCalled();
 
       await launcher.onWorkerEnd('0-0');
       await launcher.onWorkerEnd('0-1');
       await launcher.onWorkerStart('0-2', multiremoteCaps());
       expect(checkEmbeddedServerAlive).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['exited', { exitCode: 1, signalCode: null }],
+      ['was killed', { exitCode: null, signalCode: 'SIGKILL' }],
+    ])('should restart an app that %s once while other workers are active', async (_, exit) => {
+      vi.mocked(checkEmbeddedServerAlive).mockResolvedValue(true);
+      vi.mocked(startEmbeddedDriver).mockResolvedValue(stubDriverInfo);
+      const launcher = createMultiremoteLauncher();
+      await launcher.onWorkerStart('0-0', multiremoteCaps());
+      (launcher as any).embeddedProcesses.set('browserB', { proc: { pid: 456, ...exit }, logHandlers: [] });
+
+      await Promise.all([
+        launcher.onWorkerStart('0-1', multiremoteCaps()),
+        launcher.onWorkerStart('0-2', multiremoteCaps()),
+      ]);
+
+      expect(startEmbeddedDriver).toHaveBeenCalledTimes(1);
+      expect(startEmbeddedDriver).toHaveBeenCalledWith(APP_BINARY, [], 4446, {}, 'browserB');
     });
   });
 });
