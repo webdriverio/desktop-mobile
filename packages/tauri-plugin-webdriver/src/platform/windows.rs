@@ -405,8 +405,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
   }
 
   // =========================================================================
-  // Keyboard input: CDP at top level (trusted); a switched-into frame falls back to the JS path
-  // because CDP Input.dispatchKeyEvent takes no frame parameter.
+  // Keyboard input: trusted CDP events for Escape, which Blink needs to close a <dialog>, and the
+  // navigation keys. Frames always use JS, as Input.dispatchKeyEvent takes no frame parameter.
   // =========================================================================
 
   async fn dispatch_key_event(
@@ -415,11 +415,12 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     is_down: bool,
     modifiers: &ModifierState,
   ) -> Result<(), WebDriverErrorResponse> {
-    if !self.frame_context.is_empty() {
-      return self.dispatch_key_event_js(key, is_down, modifiers).await;
+    match crate::platform::key_input::cdp_key_event(key, is_down, modifiers) {
+      Some(params) if self.frame_context.is_empty() => {
+        self.call_cdp_method("Input.dispatchKeyEvent", &params.to_string()).await
+      }
+      _ => self.dispatch_key_event_js(key, is_down, modifiers).await,
     }
-    let event = crate::platform::key_input::to_cdp_key_event(key, is_down, modifiers);
-    self.call_cdp_method("Input.dispatchKeyEvent", &event.to_params_json()).await
   }
 
   // =========================================================================

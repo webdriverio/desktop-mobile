@@ -63,7 +63,15 @@ function wdioRecordPendingChange(el, value) {
   for (const type of WDIO_FOCUS_LOSS_EVENTS) {
     root.addEventListener(type, wdioFocusLoss, true);
   }
+  root.addEventListener('change', wdioNativeChange, true);
   window.__wdio_pending_change = { el, value, root };
+}
+
+// The browser fires the owed `change` itself when a real arrow key steps a number field.
+function wdioNativeChange(event) {
+  if (event.isTrusted) {
+    wdioTakePendingChange(event.target);
+  }
 }
 
 // Fires the owed `change` before page listeners see the field lose focus, as a browser does. It listens
@@ -114,6 +122,7 @@ function wdioTakePendingChange(el) {
   for (const type of WDIO_FOCUS_LOSS_EVENTS) {
     record.root.removeEventListener(type, wdioFocusLoss, true);
   }
+  record.root.removeEventListener('change', wdioNativeChange, true);
   window.__wdio_pending_change = undefined;
   return record;
 }

@@ -4,7 +4,7 @@ import { Key } from 'webdriverio';
 import '@wdio/native-types';
 
 /**
- * The trusted-event assertion is gated to Windows + embedded, the only path that routes keys
+ * The trusted-event assertion is gated to Windows + embedded, the only path that sends Escape
  * through CDP; Blink needs a trusted Escape to close a modal `<dialog>`, while WebKit (macOS/Linux)
  * closes on the untrusted synthetic key too.
  */

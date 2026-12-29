@@ -845,94 +845,38 @@ pub fn build_insert_run_script(run: &str) -> String {
   ))
 }
 
-/// `Input.dispatchKeyEvent` parameters. Windows sends keys through WebView2's DevTools protocol
-/// because those arrive trusted, so Blink's trusted-input gates (a `<dialog>`'s Escape) accept them.
+/// The `Input.dispatchKeyEvent` parameters for a key Windows presses for real, or `None` for one that
+/// stays in JS. Typing and committing keys stay there, as Chrome fires no `change` for JS-typed text.
 #[cfg(any(target_os = "windows", test))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CdpKeyEvent {
-  pub event_type: &'static str,
-  pub key: String,
-  pub code: String,
-  /// Also sent as `nativeVirtualKeyCode`.
-  pub windows_virtual_key_code: u32,
-  /// CDP modifier bitmask (Alt=1, Ctrl=2, Meta=4, Shift=8).
-  pub modifiers: u32,
-  /// The character the key types; the renderer inserts one only when this is set.
-  pub text: Option<String>,
-}
-
-#[cfg(any(target_os = "windows", test))]
-impl CdpKeyEvent {
-  /// Serialize to the JSON parameters object for `Input.dispatchKeyEvent`.
-  pub fn to_params_json(&self) -> String {
-    let mut params = serde_json::json!({
-        "type": self.event_type,
-        "key": self.key,
-        "code": self.code,
-        "windowsVirtualKeyCode": self.windows_virtual_key_code,
-        "nativeVirtualKeyCode": self.windows_virtual_key_code,
-        "modifiers": self.modifiers,
-    });
-    if let Some(text) = &self.text {
-      params["text"] = serde_json::Value::String(text.clone());
-      params["unmodifiedText"] = serde_json::Value::String(text.clone());
-    }
-    params.to_string()
+pub fn cdp_key_event(
+  key: &str,
+  is_down: bool,
+  modifiers: &ModifierState,
+) -> Option<serde_json::Value> {
+  let (js_key, js_code, key_code) = map_special_key(key)?;
+  if !matches!(
+    js_key,
+    "Escape"
+      | "PageUp"
+      | "PageDown"
+      | "Home"
+      | "End"
+      | "ArrowLeft"
+      | "ArrowUp"
+      | "ArrowRight"
+      | "ArrowDown"
+  ) {
+    return None;
   }
-}
-
-/// CDP modifier bitmask for the current modifier state.
-#[cfg(any(target_os = "windows", test))]
-pub fn cdp_modifiers(modifiers: &ModifierState) -> u32 {
-  let mut bits = 0;
-  if modifiers.alt {
-    bits |= 1;
-  }
-  if modifiers.ctrl {
-    bits |= 2;
-  }
-  if modifiers.meta {
-    bits |= 4;
-  }
-  if modifiers.shift {
-    bits |= 8;
-  }
-  bits
-}
-
-/// Resolve a WebDriver key value and modifier state into `Input.dispatchKeyEvent` parameters.
-#[cfg(any(target_os = "windows", test))]
-pub fn to_cdp_key_event(key: &str, is_down: bool, modifiers: &ModifierState) -> CdpKeyEvent {
-  let event_type = if is_down { "keyDown" } else { "keyUp" };
-  // Under a Ctrl, Alt or Meta chord a key is a shortcut, not typing; Shift still types.
-  let types_text = is_down && !modifiers.ctrl && !modifiers.alt && !modifiers.meta;
-
-  if let Some((js_key, js_code, key_code)) = map_special_key(key) {
-    let text = match js_key {
-      "Enter" if is_down => Some("\r".to_string()),
-      _ if types_text && is_printable_key(js_key) => Some(js_key.to_string()),
-      _ => None,
-    };
-    CdpKeyEvent {
-      event_type,
-      key: js_key.to_string(),
-      code: js_code.to_string(),
-      windows_virtual_key_code: key_code,
-      modifiers: cdp_modifiers(modifiers),
-      text,
-    }
-  } else {
-    let (code, key_code, shifted) = regular_key(key);
-    let modifiers = ModifierState { shift: modifiers.shift || shifted, ..*modifiers };
-    CdpKeyEvent {
-      event_type,
-      key: key.to_string(),
-      code,
-      windows_virtual_key_code: key_code,
-      modifiers: cdp_modifiers(&modifiers),
-      text: types_text.then(|| key.to_string()),
-    }
-  }
+  let ModifierState { ctrl, shift, alt, meta } = *modifiers;
+  Some(serde_json::json!({
+    "type": if is_down { "rawKeyDown" } else { "keyUp" },
+    "key": js_key,
+    "code": js_code,
+    "windowsVirtualKeyCode": key_code,
+    "nativeVirtualKeyCode": key_code,
+    "modifiers": u32::from(alt) | u32::from(ctrl) << 1 | u32::from(meta) << 2 | u32::from(shift) << 3,
+  }))
 }
 
 #[cfg(test)]
@@ -1887,121 +1831,46 @@ mod tests {
   }
 
   #[test]
-  fn cdp_modifiers_bitmask() {
-    assert_eq!(cdp_modifiers(&mods(false, false, false, false)), 0);
-    assert_eq!(cdp_modifiers(&mods(true, false, false, false)), 2);
-    assert_eq!(cdp_modifiers(&mods(false, true, false, false)), 8);
-    assert_eq!(cdp_modifiers(&mods(true, true, false, false)), 10);
-    assert_eq!(cdp_modifiers(&mods(true, true, true, true)), 15);
-  }
-
-  #[test]
-  fn cdp_escape_is_a_keydown_without_text() {
-    let ev = to_cdp_key_event(ESCAPE, true, &mods(false, false, false, false));
-    assert_eq!(ev.event_type, "keyDown");
-    assert_eq!(ev.key, "Escape");
-    assert_eq!(ev.code, "Escape");
-    assert_eq!(ev.windows_virtual_key_code, 27);
-    assert_eq!(ev.text, None);
-
-    let up = to_cdp_key_event(ESCAPE, false, &mods(false, false, false, false));
-    assert_eq!(up.event_type, "keyUp");
-    assert_eq!(up.text, None);
-  }
-
-  #[test]
-  fn cdp_printable_char_carries_text_and_virtual_key() {
-    let ev = to_cdp_key_event("a", true, &mods(false, false, false, false));
-    assert_eq!(ev.key, "a");
-    assert_eq!(ev.code, "KeyA");
-    assert_eq!(ev.windows_virtual_key_code, 65);
-    assert_eq!(ev.text.as_deref(), Some("a"));
-
-    let digit = to_cdp_key_event("5", true, &mods(false, false, false, false));
-    assert_eq!(digit.code, "Digit5");
-    assert_eq!(digit.windows_virtual_key_code, 53);
-    assert_eq!(digit.text.as_deref(), Some("5"));
-  }
-
-  #[test]
-  fn cdp_chord_types_no_text_but_shift_does() {
-    let ctrl_a = to_cdp_key_event("a", true, &mods(true, false, false, false));
-    assert_eq!(ctrl_a.text, None);
-    assert_eq!(ctrl_a.modifiers, 2);
-
-    let shift_a = to_cdp_key_event("A", true, &mods(false, true, false, false));
-    assert_eq!(shift_a.text.as_deref(), Some("A"));
-    assert_eq!(shift_a.modifiers, 8);
-  }
-
-  #[test]
-  fn cdp_printable_char_carries_its_us_keyboard_key_and_shift() {
+  fn cdp_key_event_describes_the_key_and_its_modifiers() {
     let none = mods(false, false, false, false);
-    let capital = to_cdp_key_event("A", true, &none);
-    assert_eq!((capital.code.as_str(), capital.windows_virtual_key_code), ("KeyA", 65));
-    assert_eq!(capital.modifiers, 8);
-    let semicolon = to_cdp_key_event(";", true, &none);
-    assert_eq!((semicolon.code.as_str(), semicolon.windows_virtual_key_code), ("Semicolon", 186));
-    assert_eq!(semicolon.modifiers, 0);
-    let bang = to_cdp_key_event("!", true, &none);
     assert_eq!(
-      (bang.code.as_str(), bang.windows_virtual_key_code, bang.modifiers),
-      ("Digit1", 49, 8)
+      cdp_key_event(ESCAPE, true, &none),
+      Some(serde_json::json!({
+        "type": "rawKeyDown",
+        "key": "Escape",
+        "code": "Escape",
+        "windowsVirtualKeyCode": 27,
+        "nativeVirtualKeyCode": 27,
+        "modifiers": 0,
+      }))
     );
+    assert_eq!(cdp_key_event(ESCAPE, false, &none).unwrap()["type"], "keyUp");
+    for (modifiers, bits) in [
+      (mods(false, false, true, false), 1),
+      (mods(true, false, false, false), 2),
+      (mods(false, false, false, true), 4),
+      (mods(false, true, false, false), 8),
+      (mods(true, true, true, true), 15),
+    ] {
+      assert_eq!(cdp_key_event(ARROW_DOWN, true, &modifiers).unwrap()["modifiers"], bits);
+    }
   }
 
   #[test]
-  fn cdp_enter_space_and_numpad_keys_carry_their_text() {
-    let no_mods = mods(false, false, false, false);
-    assert_eq!(to_cdp_key_event(ENTER, true, &no_mods).text.as_deref(), Some("\r"));
-
-    let space = to_cdp_key_event("\u{E00D}", true, &no_mods);
-    assert_eq!(space.key, " ");
-    assert_eq!(space.code, "Space");
-    assert_eq!(space.text.as_deref(), Some(" "));
-
-    let numpad_seven = to_cdp_key_event("\u{E021}", true, &no_mods);
-    assert_eq!(numpad_seven.code, "Numpad7");
-    assert_eq!(numpad_seven.windows_virtual_key_code, 103);
-    assert_eq!(numpad_seven.text.as_deref(), Some("7"));
-    assert_eq!(to_cdp_key_event("\u{E021}", false, &no_mods).text, None);
-  }
-
-  #[test]
-  fn cdp_newline_is_the_enter_key() {
-    let ev = to_cdp_key_event("\n", true, &mods(false, false, false, false));
-    assert_eq!(ev.key, "Enter");
-    assert_eq!(ev.code, "Enter");
-    assert_eq!(ev.windows_virtual_key_code, 13);
-    assert_eq!(ev.text.as_deref(), Some("\r"));
-  }
-
-  #[test]
-  fn cdp_modifier_key_maps() {
-    let ev = to_cdp_key_event(CONTROL, true, &mods(false, false, false, false));
-    assert_eq!(ev.key, "Control");
-    assert_eq!(ev.code, "ControlLeft");
-    assert_eq!(ev.windows_virtual_key_code, 17);
-    assert_eq!(ev.text, None);
-  }
-
-  #[test]
-  fn cdp_params_json_shape() {
-    let ev = to_cdp_key_event("a", true, &mods(false, false, false, false));
-    let v: serde_json::Value = serde_json::from_str(&ev.to_params_json()).expect("valid json");
-    assert_eq!(v["type"], "keyDown");
-    assert_eq!(v["key"], "a");
-    assert_eq!(v["code"], "KeyA");
-    assert_eq!(v["windowsVirtualKeyCode"], 65);
-    assert_eq!(v["nativeVirtualKeyCode"], 65);
-    assert_eq!(v["modifiers"], 0);
-    assert_eq!(v["text"], "a");
-    assert_eq!(v["unmodifiedText"], "a");
-
-    let esc = to_cdp_key_event(ESCAPE, true, &mods(false, false, false, false));
-    let v: serde_json::Value = serde_json::from_str(&esc.to_params_json()).expect("valid json");
-    assert!(v.get("text").is_none());
-    assert!(v.get("unmodifiedText").is_none());
+  fn cdp_key_event_covers_only_escape_and_the_navigation_keys() {
+    let none = mods(false, false, false, false);
+    let real: Vec<char> = special_key_range()
+      .filter(|ch| cdp_key_event(&ch.to_string(), true, &none).is_some())
+      .collect();
+    let expected: Vec<char> = ['\u{E00C}']
+      .into_iter()
+      .chain('\u{E00E}'..='\u{E015}')
+      .chain('\u{E054}'..='\u{E05B}')
+      .collect();
+    assert_eq!(real, expected);
+    for key in ["a", "\n", "\t", "\u{8}"] {
+      assert_eq!(cdp_key_event(key, true, &none), None);
+    }
   }
 
   #[test]

@@ -126,6 +126,29 @@ describe('special keys (embedded)', () => {
     ]);
   });
 
+  it('should move the caret with Home and the arrow keys on Windows', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+
+    const input = browser.$('#keys-input');
+    await input.addValue(`bd${Key.Home}a${Key.ArrowRight}c`);
+    expect(await input.getValue()).toBe('abcd');
+  });
+
+  it('should fire change once when an arrow key steps a number typed into on Windows', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+
+    await fillChangeScratch({ initialValue: '1', type: 'number' });
+    await browser.$('#fresh-field').click();
+    await browser.keys('2');
+    await browser.keys(Key.ArrowUp);
+    await browser.$('#fresh-other').click();
+    expect(await fieldEvents()).toEqual(['input 12', 'input 13', 'change 13', 'blur 13']);
+  });
+
   it('should press special keys inside addValue instead of typing them', async () => {
     const input = browser.$('#keys-input');
     await input.addValue(`abc${Key.Backspace}d${Key.PageDown}`);
@@ -244,11 +267,8 @@ describe('special keys (embedded)', () => {
     await browser.$('#fresh-checkbox').click();
     await browser.keys(Key.Space);
     expect(await browser.$('#fresh-checkbox').getValue()).toBe('on');
-    // On Windows the key is trusted, so it opens the file picker, which blocks the page.
-    if (process.platform !== 'win32') {
-      await browser.execute('document.querySelector("#fresh-file").focus();');
-      expect(await errorOf(browser.keys(Key.Space))).toBeUndefined();
-    }
+    await browser.execute('document.querySelector("#fresh-file").focus();');
+    expect(await errorOf(browser.keys(Key.Space))).toBeUndefined();
     expect((await errorOf(browser.$('#fresh-file').addValue('/tmp/upload.txt')))?.message).toMatch(/file input/);
   });
 
@@ -970,9 +990,11 @@ describe('special keys (embedded)', () => {
     await date.setValue('2027-01-02');
     expect(await date.getValue()).toBe('2027-01-02');
     await date.addValue(Key.ArrowUp);
-    expect(await date.getValue()).toBe('2027-01-02');
+    // Windows presses a real arrow key, which steps the month.
+    const stepped = process.platform === 'win32' ? '2027-02-02' : '2027-01-02';
+    expect(await date.getValue()).toBe(stepped);
     expect((await errorOf(date.addValue('not-a-date')))?.message).toMatch(/valid value/);
-    expect(await date.getValue()).toBe('2027-01-02');
+    expect(await date.getValue()).toBe(stepped);
     expect((await errorOf(browser.$('#fresh-readonly-date').addValue('2026-10-21')))?.message).toMatch(/interactable/);
   });
 
