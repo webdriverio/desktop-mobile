@@ -1,6 +1,7 @@
 import type { CdpBridge } from '@wdio/native-cdp-bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as hermesBridge from '../src/hermesBridge.js';
 import { MetroBridge } from '../src/metroBridge.js';
 import { ReactNativeMockStore } from '../src/mockStore.js';
 import ReactNativeWorkerService from '../src/service.js';
@@ -48,6 +49,26 @@ describe('ReactNativeWorkerService.beforeTest', () => {
     expect(mock.mockClear).not.toHaveBeenCalled();
     expect(mock.mockReset).not.toHaveBeenCalled();
     expect(mock.mockRestore).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReactNativeWorkerService.before', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [[{ udid: 'a' }, { udid: 'b' }], [], true],
+    [[], [{ udid: 'a' }, { udid: 'b' }], false],
+  ])('should ignore devices set in a capability (service %o, capability %o)', async (devices, inCapability, shared) => {
+    const createBridge = vi.spyOn(hermesBridge, 'createHermesBridge').mockImplementation(() => {
+      throw new Error('no Metro');
+    });
+    const caps = {
+      platformName: 'iOS',
+      'wdio:reactNativeServiceOptions': { devices: inCapability },
+    } as ReactNativeCapabilities;
+    const browser = { execute: async () => ({ name: 'A' }) } as unknown as WebdriverIO.Browser;
+    await new ReactNativeWorkerService({ devices }, caps).before(caps, [], browser);
+    expect(createBridge).toHaveBeenCalledWith(expect.objectContaining({ sharedMetro: shared, deviceNames: ['A'] }));
   });
 });
 

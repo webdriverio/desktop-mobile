@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { CdpBridge } from '@wdio/native-cdp-bridge';
+import { type CdpBridge, TargetSelectionError } from '@wdio/native-cdp-bridge';
 import { createLogger } from '@wdio/native-utils';
 
 import { DEFAULT_METRO_HOST, DEFAULT_METRO_PORT, SERVICE_NAME } from './constants.js';
@@ -19,7 +19,9 @@ const defaultAdbReverse: AdbReverse = async (port, udid) => {
   await execFileAsync('adb', [...(udid ? ['-s', udid] : []), 'reverse', `tcp:${port}`, `tcp:${port}`]);
 };
 
-export interface MetroBridgeOptions extends HermesBridgeOptions {
+export interface MetroBridgeOptions extends Omit<HermesBridgeOptions, 'deviceNames'> {
+  /** Reads the names React Native may give the worker's device. Called on each connect until it returns some. */
+  getDeviceNames?: () => Promise<string[]>;
   /** Target platform; `android` triggers the best-effort `adb reverse` step. */
   platform?: 'android' | 'ios';
   /** The Android device to run `adb reverse` on. */
@@ -40,6 +42,8 @@ export interface MetroBridgeOptions extends HermesBridgeOptions {
 export class MetroBridge {
   #bridge: CdpBridge | undefined;
   #connecting: Promise<void> | undefined;
+  #deviceNames: string[] = [];
+  #nameClash = false;
   readonly #options: MetroBridgeOptions;
   readonly #port: number;
   readonly #adbReverse: AdbReverse;
@@ -99,8 +103,22 @@ export class MetroBridge {
         );
       }
     }
-    const bridge = createHermesBridge(this.#options);
-    await bridge.connect();
+    if (this.#deviceNames.length === 0) {
+      this.#deviceNames = (await this.#options.getDeviceNames?.()) ?? [];
+    }
+    const bridge = createHermesBridge({
+      ...this.#options,
+      deviceNames: this.#deviceNames,
+      // A clash that outlasted the retries once is real, so report it before the test times out
+      ...(this.#nameClash && { connectionRetryCount: 0 }),
+    });
+    try {
+      await bridge.connect();
+      this.#nameClash = false;
+    } catch (error) {
+      this.#nameClash = error instanceof TargetSelectionError && this.#deviceNames.length > 0;
+      throw error;
+    }
     this.#bridge = bridge;
   }
 

@@ -247,7 +247,7 @@ All workers share one Metro, and the service finds each worker's app on it by th
 - **iOS simulators:** the simulator's name.
 - **Android:** the model and Android version, such as `sdk_gphone64_arm64 - 15 - API 35`. Every emulator of one Android version has the same model, whatever its AVD is called, so give each one a different version.
 
-If two devices have the same name, `execute`, `mock` and `emitEvent` throw an error once Metro lists the app on both. Before that, they can run in the app on the other device.
+If two of them have the same name, `execute`, `mock` and `emitEvent` throw an error when Metro lists the app on both. When it lists only one, they can run in the app on the wrong device.
 
 ## Standalone Sessions
 

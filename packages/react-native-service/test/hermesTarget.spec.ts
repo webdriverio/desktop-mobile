@@ -95,9 +95,16 @@ describe('createHermesSelector', () => {
       expect(select([first, second])?.id).toBe('second');
     });
 
-    it('should throw when two devices have the same name', () => {
+    it('should throw only on the last attempt when workers share Metro and two devices have the same name', () => {
+      const select = createHermesSelector({ deviceNames: ['A'], sharedMetro: true });
+      const targets = [app('a1', 'A'), app('a2', 'A')];
+      expect(select(targets, false)).toBeUndefined();
+      expect(() => select(targets, true)).toThrow(TargetSelectionError);
+    });
+
+    it("should take the newest app when two devices have the same name and Metro isn't shared", () => {
       const select = createHermesSelector({ deviceNames: ['A'] });
-      expect(() => select([app('a1', 'A'), app('a2', 'A')])).toThrow(TargetSelectionError);
+      expect(select([app('a1', 'A'), app('a2', 'A')])?.id).toBe('a2');
     });
 
     it("should throw when Metro is shared and the device's name is unknown", () => {

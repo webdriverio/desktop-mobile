@@ -31,6 +31,7 @@ const log = createLogger(SERVICE_NAME, 'service');
 
 export default class ReactNativeWorkerService {
   private options: ReactNativeServiceGlobalOptions;
+  private sharedMetro: boolean;
   private metroBridge: MetroBridge | undefined;
   private mockStore: ReactNativeMockStore | undefined;
   private stopJsLogs: (() => void) | undefined;
@@ -42,6 +43,8 @@ export default class ReactNativeWorkerService {
       capabilities as { [CUSTOM_CAPABILITY_NAME]?: ReactNativeCapabilities[typeof CUSTOM_CAPABILITY_NAME] },
     );
     this.options = mergeServiceOptions(options, capOptions);
+    // The launcher ignores `devices` set in a capability
+    this.sharedMetro = (options.devices?.length ?? 0) > 1;
     log.debug('ReactNativeWorkerService initialised');
   }
 
@@ -60,8 +63,8 @@ export default class ReactNativeWorkerService {
     const bridge = new MetroBridge({
       platform,
       udid: deviceUdid(browser),
-      deviceNames: await getDeviceNames(browser, platform),
-      sharedMetro: (this.options.devices?.length ?? 0) > 1,
+      getDeviceNames: () => getDeviceNames(browser, platform),
+      sharedMetro: this.sharedMetro,
       host,
       port,
       // Wait out Hermes' post-launch registration lag (see HERMES_CONNECT_* docs) — the

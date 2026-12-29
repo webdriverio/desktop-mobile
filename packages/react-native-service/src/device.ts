@@ -9,7 +9,12 @@ interface DeviceInfo {
   model?: string;
   platformVersion?: string;
   apiVersion?: string;
+  /** Only on a real iOS device. */
+  lockdownInfo?: { DeviceName?: string };
 }
+
+/** React Native leaves `+` and `&` unescaped in the URL that gives Metro an iOS device's name. */
+const asMetroDecodes = (name: string): string => name.split('&')[0].replaceAll('+', ' ');
 
 /** The udid of the device the session runs on, which only the session knows when the config names an AVD. */
 export function deviceUdid(browser: WebdriverIO.Browser): string | undefined {
@@ -26,7 +31,9 @@ export async function getDeviceNames(
   try {
     const info = (await browser.execute('mobile: deviceInfo')) as unknown as DeviceInfo;
     if (platform === 'ios') {
-      return info.name ? [info.name] : [];
+      // An app with Apple's user-assigned-device-name entitlement gets the name that lockdown gives
+      const names = [info.name, info.lockdownInfo?.DeviceName].filter((name) => name !== undefined);
+      return [...new Set([...names, ...names.map(asMetroDecodes)])].filter(Boolean);
     }
     // Genymotion devices use the model alone
     return info.model ? [`${info.model} - ${info.platformVersion} - API ${info.apiVersion}`, info.model] : [];

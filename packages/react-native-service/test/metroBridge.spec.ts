@@ -1,3 +1,4 @@
+import { TargetSelectionError } from '@wdio/native-cdp-bridge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -90,6 +91,31 @@ describe('MetroBridge', () => {
     expect(h.connect).toHaveBeenCalledTimes(2);
     expect(h.bridges).toHaveLength(2);
     expect(metro.connected).toBe(true);
+  });
+
+  it("should read the device's names again on the next connect until it has them", async () => {
+    const getDeviceNames = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockResolvedValue(['A']);
+    const metro = new MetroBridge({ platform: 'ios', getDeviceNames });
+    for (const expected of [[], ['A'], ['A']]) {
+      await metro.connect();
+      expect(h.lastOptions).toMatchObject({ deviceNames: expected });
+      h.bridges[h.bridges.length - 1].isOpen = false;
+    }
+    expect(getDeviceNames).toHaveBeenCalledTimes(2);
+  });
+
+  it('should not wait again for a name clash that outlasted the retries', async () => {
+    const metro = new MetroBridge({ platform: 'ios', connectionRetryCount: 60, getDeviceNames: async () => ['A'] });
+    h.connect.mockRejectedValueOnce(new TargetSelectionError('clash'));
+    await expect(metro.connect()).rejects.toThrow('clash');
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60 });
+
+    h.connect.mockRejectedValueOnce(new Error('not found'));
+    await expect(metro.connect()).rejects.toThrow('not found');
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 0 });
+
+    await metro.connect();
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60 });
   });
 
   it('should throw when the bridge is accessed before connect()', () => {

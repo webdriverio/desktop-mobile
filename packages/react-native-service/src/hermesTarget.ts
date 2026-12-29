@@ -83,11 +83,18 @@ export const createHermesSelector =
     }
 
     const candidates = onDevice.length > 0 ? onDevice : pool;
-    if ((onDevice.length > 0 || sharedMetro) && onSeveralDevices(candidates)) {
+    if (sharedMetro && onSeveralDevices(candidates)) {
+      // One of them can be a closed connection that Metro still lists
+      if (!isLastAttempt) {
+        return undefined;
+      }
       throw new TargetSelectionError(
         "Metro lists apps on several devices, and their names don't show which one this worker uses. " +
           'Use simulators with different names, or emulators with different Android versions.',
       );
+    }
+    if (onDevice.length > 0 && onSeveralDevices(onDevice)) {
+      log.warn(`Metro lists apps on several devices named ${onDevice[0].deviceName}, so using the newest app`);
     }
     return candidates.at(-1);
   };

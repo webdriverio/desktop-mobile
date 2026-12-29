@@ -15,6 +15,25 @@ describe('getDeviceNames', () => {
     ).toEqual(['iPhone 17']);
   });
 
+  it("should also use a real iPhone's own name, which only some apps can read", async () => {
+    const info = { name: 'iPhone', lockdownInfo: { DeviceName: 'QA phone' } };
+    expect(
+      await getDeviceNames(
+        browser(() => info),
+        'ios',
+      ),
+    ).toEqual(['iPhone', 'QA phone']);
+  });
+
+  it('should also use the name as Metro decodes it on iOS', async () => {
+    expect(
+      await getDeviceNames(
+        browser(() => ({ name: 'iPhone 17 + iOS 26 & more' })),
+        'ios',
+      ),
+    ).toEqual(['iPhone 17 + iOS 26 & more', 'iPhone 17   iOS 26 ']);
+  });
+
   it('should build the name React Native gives an Android device', async () => {
     const info = { model: 'sdk_gphone64_x86_64', platformVersion: '15', apiVersion: '35' };
     expect(
