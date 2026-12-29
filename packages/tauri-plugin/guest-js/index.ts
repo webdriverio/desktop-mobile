@@ -177,7 +177,7 @@ export async function execute(script: string, options?: ExecuteOptions, argsJson
         if (mocks && typeof mocks[cmd] === 'function') {
           return mocks[cmd](invokeArgs);
         }
-        return options === undefined ? __wdio_invoke_real(cmd, invokeArgs) : __wdio_invoke_real(cmd, invokeArgs, options);
+        return __wdio_invoke_real(cmd, invokeArgs, options);
       };
 
       // Plain object — no spreading of window.__TAURI__ to avoid Proxy invariant issues.

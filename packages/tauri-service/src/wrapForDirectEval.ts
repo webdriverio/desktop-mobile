@@ -42,7 +42,7 @@ var __wdio_args = arguments.length > 1 ? Array.prototype.slice.call(arguments, 0
       if (mocks && typeof mocks[cmd] === 'function') {
         return mocks[cmd](invokeArgs);
       }
-      return options === undefined ? __wdio_invoke_real(cmd, invokeArgs) : __wdio_invoke_real(cmd, invokeArgs, options);
+      return __wdio_invoke_real(cmd, invokeArgs, options);
     };
     const __wdio_tauri = { core: { invoke: __wdio_invoke } };
     const __result = await (${script}\n)(__wdio_tauri, ...__wdio_args);
