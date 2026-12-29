@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -187,7 +188,9 @@ export class ConfigLoader {
     try {
       // Convert file path to file URL for cross-platform compatibility
       const fileUrl = pathToFileURL(filePath).href;
-      const tempJsonPath = `${filePath}.temp.json`;
+      // Ensure builds of the same package can run at once
+      const tempPath = `${filePath}.${randomUUID()}.temp`;
+      const tempJsonPath = `${tempPath}.json`;
 
       // Use tsx to execute the TypeScript file and serialize the config preserving functions/regex
       const tsxScript = `
@@ -220,7 +223,7 @@ const serializedConfig = serialize(actualConfig);
 writeFileSync('${tempJsonPath.replace(/\\/g, '\\\\')}', JSON.stringify(serializedConfig, null, 2));
       `;
 
-      const tempScript = `${filePath}.temp.mjs`;
+      const tempScript = `${tempPath}.mjs`;
       const tempJson = tempJsonPath;
       const { writeFileSync, unlinkSync, readFileSync } = await import('node:fs');
 

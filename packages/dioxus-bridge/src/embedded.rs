@@ -31,8 +31,11 @@ pub struct EvalRequest {
   pub result_tx: oneshot::Sender<Result<Value, String>>,
 }
 
+type MainThreadTask = Box<dyn FnOnce() + Send>;
+
 struct Channel {
   queue: Mutex<VecDeque<EvalRequest>>,
+  main_thread_tasks: Mutex<VecDeque<MainThreadTask>>,
   /// Pending senders waiting for their result. Keyed by request ID.
   pending: Mutex<std::collections::HashMap<String, oneshot::Sender<Result<Value, String>>>>,
 }
@@ -44,6 +47,7 @@ static CHANNEL: OnceLock<Channel> = OnceLock::new();
 pub fn init() {
   CHANNEL.get_or_init(|| Channel {
     queue: Mutex::new(VecDeque::new()),
+    main_thread_tasks: Mutex::new(VecDeque::new()),
     pending: Mutex::new(std::collections::HashMap::new()),
   });
 }
@@ -91,6 +95,35 @@ pub fn resolve(id: &str, result: Result<Value, String>) {
   if let Some(tx) = ch.pending.lock().expect("embedded pending poisoned").remove(id) {
     // If the Axum handler already timed out, the receiver is gone. That's OK.
     let _ = tx.send(result);
+  }
+}
+
+/// Run `task` on the app's main thread, where macOS needs most window calls, when the page next
+/// polls. Dropping the receiver before then cancels it.
+pub fn run_on_main_thread<T: Send + 'static>(
+  task: impl FnOnce() -> T + Send + 'static,
+) -> oneshot::Receiver<T> {
+  let ch = CHANNEL.get().expect("embedded channel not initialised — call embedded::init() first");
+  let (tx, rx) = oneshot::channel();
+  let run = Box::new(move || {
+    if !tx.is_closed() {
+      let _ = tx.send(task());
+    }
+  });
+  ch.main_thread_tasks.lock().expect("embedded tasks poisoned").push_back(run);
+  rx
+}
+
+/// Call this from a protocol handler, which the webview runs on the main thread.
+pub(crate) fn run_main_thread_tasks() {
+  let Some(ch) = CHANNEL.get() else { return };
+  loop {
+    // Inside the `match`, this would hold the lock while the task runs
+    let task = ch.main_thread_tasks.lock().expect("embedded tasks poisoned").pop_front();
+    match task {
+      Some(task) => task(),
+      None => return,
+    }
   }
 }
 
@@ -157,5 +190,33 @@ mod tests {
     let result = rx.await.unwrap();
     assert!(result.is_err());
     assert_eq!(result.unwrap_err(), "boom");
+  }
+
+  #[tokio::test]
+  async fn should_run_main_thread_tasks_in_order_on_the_polling_thread() {
+    let _guard = TEST_LOCK.lock().await;
+    setup();
+    let first = run_on_main_thread(|| std::thread::current().id());
+    let second = run_on_main_thread(|| 2);
+
+    let poller = std::thread::spawn(|| {
+      run_main_thread_tasks();
+      std::thread::current().id()
+    });
+
+    assert_eq!(first.await.unwrap(), poller.join().unwrap());
+    assert_eq!(second.await.unwrap(), 2);
+  }
+
+  #[tokio::test]
+  async fn should_skip_a_main_thread_task_nobody_waits_for() {
+    let _guard = TEST_LOCK.lock().await;
+    setup();
+    let (ran_tx, mut ran_rx) = oneshot::channel();
+    drop(run_on_main_thread(move || ran_tx.send(())));
+
+    run_main_thread_tasks();
+
+    assert!(ran_rx.try_recv().is_err());
   }
 }

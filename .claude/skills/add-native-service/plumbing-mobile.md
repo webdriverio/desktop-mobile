@@ -26,7 +26,7 @@ the framework-specific ones. The src tree above is RN's *pre-extraction* (first-
 
 ## Known first-ship gaps
 
-The RN/Flutter first ship put three Tier-1 "standard surface" features on the **mechanism-only**
+The RN/Flutter first ship put three standard features on the **mechanism-only**
 path — unit-tested, but not E2E-proven / not fully implemented. They are **template-inherited**: a
 new mobile service reinherits them unless it decides per feature (SKILL.md gotcha 19). Each is
 tracked, and the deferral rule (cost-gate vs upstream-block) is in SKILL.md.
@@ -121,17 +121,15 @@ RN runs JS in Hermes behind **Metro's inspector-proxy**, which speaks CDP — so
 
 ### Dart VM (Flutter) — Tier 2
 
-Flutter runs Dart on its own **VM Service protocol** (not CDP/Hermes). That protocol *does* give
-`execute` an eval path (its generic **`evaluate`** RPC), but it offers **no way to transparently
-rewrite Dart functions** — so only **`mock`** needs a **Tier-2 cooperative contract** (no
-monkeypatch). This section carries the contract shape the Phase-0 spike proved, so you build Flutter
-**from here** — re-confirm the specifics in your own spike (versions drift), but you don't need
-Flutter to exist yet:
+Flutter runs Dart on its own **VM Service protocol** (not CDP/Hermes), which can't replace Dart
+functions while the app runs. So the app cooperates for both `execute` and `mock`, through the
+`wdio_flutter` package (`packages/flutter-bridge/`):
 
-- **Connect / `execute`.** Open your own WebSocket to the **Dart VM Service** (the debug/profile
-  build the Appium Flutter driver already needs) and call its generic **`evaluate`** RPC — that's the
-  eval-equivalent for `execute`. (`appium-flutter-driver` is itself a meta-driver that attaches to the
-  VM Service via `ext.flutter.driver` and adds a `FLUTTER` context; open a *parallel* VM-Service
+- **Connect / `execute`.** Open your own WebSocket to the **Dart VM Service** of a debug or profile
+  build. The app registers named handlers, and `execute('<name>', ...args)` calls one through the
+  `ext.wdio.invoke` service extension, with the arguments and result as JSON. The VM Service also has
+  an `evaluate` RPC, but the service doesn't use it for this. (`appium-flutter-driver` attaches to the
+  VM Service itself, via `ext.flutter.driver`, and adds a `FLUTTER` context; open a *parallel*
   connection for `execute`/`mock` rather than routing through it.)
 - **Mock — the Tier-2 cooperative contract.** Dart has no transparent monkeypatch, so the app
   **opts in**: ship a small **Dart package of service extensions + a mock registry** the app wires its
@@ -143,21 +141,17 @@ Flutter to exist yet:
 - Keep the converged *surface* (`mock`, `clear/reset/restoreAllMocks`, …) — only the inner mechanism
   differs.
 
-(This shape was validated in the RN+Flutter double-spike; that scratch is gitignored, so **this
-section is the durable record you build from** — not the spike, and not the Flutter service docs,
-which are an *output* written into the Flutter README/`docs/` once it ships.)
-
 ### WebView context (Ionic/Capacitor) — Tier 1
 
 A pure-WebView app's scripting realm **is** the webview, reachable through Appium's `WEBVIEW_*`
 context (chromedriver/safaridriver). `execute`/`mock` run there via **W3C `browser.execute`** — *not*
-the `native-cdp-bridge` transport RN uses. It's still Tier 1 (an eval channel exists), so you reuse
-the inner script-builder *pattern* (a `native-spy` outer + an injected recorder) — but over the
-webview's W3C `execute`, not CDP. Minimal new plumbing beyond context switching.
+the `native-cdp-bridge` transport RN uses. It's still Tier 1 (injected JavaScript can replace the
+target), so you reuse the inner script-builder *pattern* (a `native-spy` outer + an injected
+recorder) — but over the webview's W3C `execute`, not CDP. Minimal new plumbing beyond context switching.
 
-**Decision rule for the mock tier:** is there an eval channel into the layer you want to mock?
+**Decision rule for the mock tier:** can the service replace the target by running code in the app?
 **Yes → Tier 1** (reuse `native-spy` + a script-builder recorder). **No → Tier 2** (cooperative
-contract in the app/fixture). See features.md → "Mocking — the two-tier doctrine".
+contract in the app/fixture). See [service-features.md](../../../docs/architecture/service-features.md#mocking).
 
 ## Contexts (`switchContext` / `listContexts`)
 

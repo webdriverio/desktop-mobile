@@ -55,6 +55,13 @@ describe('Electron APIs', () => {
       expect(await browser.electron.execute(() => 1 + 2 + 3)).toEqual(6);
     });
 
+    it('should return NaN, infinities, -0 and a BigInt as they are', async () => {
+      expect(await browser.electron.execute(() => Number.NaN)).toBeNaN();
+      expect(await browser.electron.execute(() => Number.NEGATIVE_INFINITY)).toBe(Number.NEGATIVE_INFINITY);
+      expect(await browser.electron.execute(() => -0)).toBe(-0);
+      expect(await browser.electron.execute(() => BigInt(10))).toBe(10n);
+    });
+
     it('should execute a function in the electron main process', async () => {
       const result = await browser.electron.execute(
         (electron, a, b, c) => {

@@ -61,6 +61,6 @@ Browser mode (testing against a dev server in a normal Chrome) skips all of this
 
 Electron attaches to one main target with automatic window focus. A framework that exposes **multiple addressable CDP targets** (e.g. out-of-process iframes / per-tab webviews) needs more than Electron's single-target model — plan for it in the spike:
 
-- **Target routing / multi-target session management** — use the shared bridge's `MultiTargetCdpBridge`; classify targets (e.g. shell vs per-tab) and map them onto the standard `switchWindow`/`listWindows` surface (see [features.md](features.md)).
+- **Target routing / multi-target session management** — use the shared bridge's `MultiTargetCdpBridge`; classify targets (e.g. shell vs per-tab) and map them onto the standard `switchWindow`/`listWindows` surface (see [service-features.md](../../../docs/architecture/service-features.md)).
 - **Don't navigate on attach** — attaching should be observation/input only. Issuing `Page.navigate` on attach would destroy the app's current state. Attach to the live target, don't reload it.
 - **Own your port allocation** — the service controls the debugger port per instance (above), not a framework default, so parallel/multiremote targets don't collide.

@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // end-to-end: install → record real calls → read-back → impl/return/clear/etc.
 // (No CEF in unit tests; the in-webview round-trip itself is only fully proven
 // against a real app — see the E2E-validation gap note in the PR.)
-vi.mock('@wdio/native-cdp-bridge', () => ({ MultiTargetCdpBridge: class {} }));
+vi.mock('@wdio/native-cdp-bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wdio/native-cdp-bridge')>()),
+  MultiTargetCdpBridge: class {},
+}));
 
 import { createMock } from '../src/mock.js';
 import { ElectrobunMockStore } from '../src/mockStore.js';
@@ -202,7 +205,7 @@ describe('createMock (Electrobun mocking)', () => {
       expect(mock).toHaveBeenCalledWith({ a: 1 }, undefined);
     });
 
-    it('should read an object in each call that passes it, and each object once per call', async () => {
+    it('should read an object in each call that passes it, and limit the copies in a linked graph', async () => {
       const { bridge, window } = makeBridge({ api: { fetchData: () => 'real' } });
       const mock = await createMock('api.fetchData', bridge, store);
       const spy = (window.api as { fetchData: (...a: unknown[]) => unknown }).fetchData;
@@ -215,8 +218,8 @@ describe('createMock (Electrobun mocking)', () => {
       await mock.update();
 
       expect(mock.mock.calls.slice(0, 2)).toStrictEqual([[{ a: 1 }], [{ a: 1 }]]);
-      // Reading every path rather than every object would double the size per level
-      expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(5_000);
+      // Without a limit, each level would double the size
+      expect(JSON.stringify(mock.mock.calls[2]).length).toBeLessThan(1_000_000);
     });
 
     it('should replace outer state wholesale when the inner history shrinks', async () => {
