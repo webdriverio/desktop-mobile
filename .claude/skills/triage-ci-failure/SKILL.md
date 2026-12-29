@@ -21,7 +21,12 @@ gh api "repos/$R/actions/runs/<run>/jobs?per_page=100&filter=all" --paginate --j
 ```
 
 - **`CI Summary` only repeats the others.** The jobs it needs, in `ci-status` in `ci.yml`, are the required ones. A failure in any other job doesn't block the PR, but mention it.
-- **Cancelled jobs** usually mean that a newer push replaced the run. Triage the newest run instead.
+- **Cancelled jobs** usually mean that a newer push replaced the run. Triage the newest run instead. But a job that hits its `timeout-minutes` is also reported as `cancelled`, so check which it was:
+
+  ```sh
+  gh api "repos/$R/check-runs/<job>/annotations" --jq '.[].message'
+  ```
+
 - **Failures in several jobs may be one problem.** Group those with the same error.
 
 ## 2. Find the first error
@@ -50,15 +55,17 @@ Check all three, comparing the **cause**, not just the job or the test's name:
    gh run list -R $R --workflow ci.yml --limit 60 --json databaseId -q '.[].databaseId' > runs.txt
    cat > job-history.sh <<'SH'
    gh api "repos/webdriverio/desktop-mobile/actions/runs/$1/jobs?per_page=100&filter=all" --paginate --jq ".jobs[]
-     | select(.name | contains(\"$JOB\")) | select(.conclusion == \"success\" or .conclusion == \"failure\")
-     | \"$1  attempt \(.run_attempt)  \(.conclusion)  \(.id)  \(.name)\""
+     | select(.name | contains(\"$JOB\")) | select(.conclusion != null and .conclusion != \"skipped\")
+     | \"$1  attempt \(.run_attempt)  \(.conclusion)  \(((.completed_at | fromdate) - (.started_at | fromdate)) / 60 | floor)m  \(.id)  \(.name)\""
    SH
    JOB='<job name>' xargs -P 8 -n1 sh job-history.sh < runs.txt
    ```
 
+   Leave cancelled jobs out of the count, unless they ran for as long as the job's `timeout-minutes`. Those timed out.
+
 3. **Issues and PRs,** open and closed, for the error text.
 
-Then read the PR's diff for a way it could cause this. A change to a shared package, a workflow or a dependency can break any service. It also makes CI run every service's tests, so old flakes show up on PRs that have nothing to do with them.
+Then read the PR's diff for a way it could cause this. A change to a shared package, a workflow or a dependency can break services outside the PR's own. It can also make CI run their tests, so old flakes show up on PRs that have nothing to do with them. CI chooses the tests from the changed files, so check which jobs ran: a service whose jobs were skipped wasn't tested.
 
 ## 4. Give a verdict
 
