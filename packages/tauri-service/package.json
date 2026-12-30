@@ -65,7 +65,7 @@
     "@types/node": "^26.6.12",
     "@wdio/bundler": "workspace:*",
     "@wdio/types": "catalog:default",
-    "recast": "^0.25.1",
+    "recast": "^0.25.2",
     "shx": "^0.4.0",
     "terser": "^5.51.4",
     "typescript": "^6.0.3",

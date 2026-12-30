@@ -78,7 +78,7 @@
     "find-versions": "^6.0.0",
     "get-port": "^7.1.0",
     "puppeteer-core": "^26.3.0",
-    "recast": "^0.25.1",
+    "recast": "^0.25.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
