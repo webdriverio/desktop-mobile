@@ -7,6 +7,11 @@ describe('findRefs', () => {
     expect(findRefs(text)).toEqual(['acme/ui#12', 'acme/core.js#3']);
   });
 
+  it('should read links to the WebKit and Chromium trackers', () => {
+    const text = 'See https://bugs.webkit.org/show_bug.cgi?id=22994. Also (https://crbug.com/41234)';
+    expect(findRefs(text)).toEqual(['https://bugs.webkit.org/show_bug.cgi?id=22994', 'https://crbug.com/41234']);
+  });
+
   it("should skip this repo's own issues", () => {
     expect(findRefs('#7 and webdriverio/desktop-mobile#8')).toEqual([]);
   });
@@ -24,6 +29,10 @@ describe('codeMentions', () => {
       { ref: 'acme/ui#12', where: '`src/a.ts:4`' },
       { ref: 'acme/ui#13', where: '`src/b.ts:9`' },
     ]);
+  });
+
+  it('should read files with Windows line endings', () => {
+    expect(codeMentions(grep.replaceAll('\n', '\r\n'), false)).toEqual(codeMentions(grep, false));
   });
 
   it('should read only workaround comments when asked to', () => {

@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 
 const REPO = 'webdriverio/desktop-mobile';
+const OTHER_TRACKERS = /https?:\/\/(?:bugs\.webkit\.org|issues\.chromium\.org|crbug\.com)\/[\w/?=.&-]*\d/g;
 
 export interface Mention {
   ref: string;
@@ -27,11 +28,12 @@ interface IssueNode {
 export function findRefs(text: string): string[] {
   const short = text.replace(/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)/g, '$1#$2');
   const refs = short.match(/[\w.-]+\/[\w.-]+#\d+/g) ?? [];
-  return [...new Set(refs)].filter((ref) => !ref.startsWith(`${REPO}#`));
+  const links = text.match(OTHER_TRACKERS) ?? [];
+  return [...new Set([...refs, ...links])].filter((ref) => !ref.startsWith(`${REPO}#`));
 }
 
 export function codeMentions(grepOutput: string, workaroundsOnly: boolean): Mention[] {
-  return grepOutput.split('\n').flatMap((line) => {
+  return grepOutput.split(/\r?\n/).flatMap((line) => {
     const [, where, text] = line.match(/^([^:]+:\d+):(.*)$/) ?? [];
     if (!where || (workaroundsOnly && !/workaround for/i.test(text))) {
       return [];
@@ -121,12 +123,21 @@ function fetchClosed(refs: string[]): Map<string, UpstreamIssue> {
 
 function main(): void {
   const pathspecs = ['.', ':!*.md', ':!*.lock', ':!*-lock.*', ':!test/scripts'];
-  const grep = execFileSync('git', ['grep', '-nIE', '#[0-9]|/(issues|pull)/[0-9]', '--', ...pathspecs], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const grep = execFileSync(
+    'git',
+    ['grep', '-nIE', '#[0-9]|/(issues|pull)/[0-9]|bugs\\.webkit\\.org|crbug\\.com', '--', ...pathspecs],
+    {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
   const mentions = [...codeMentions(grep, process.argv.includes('--workarounds-only')), ...blockedIssueMentions()];
-  const refs = [...new Set(mentions.map(({ ref }) => ref))];
+  const unchecked = mentions.filter(({ ref }) => ref.includes('://'));
+  if (unchecked.length > 0) {
+    const lines = unchecked.map(({ ref, where }) => `- ${ref} in ${where}`);
+    console.error(`Not on GitHub, so check these by hand:\n${lines.join('\n')}\n`);
+  }
+  const refs = [...new Set(mentions.map(({ ref }) => ref))].filter((ref) => !ref.includes('://'));
   if (refs.length > 0) {
     console.log(formatReport(mentions, fetchClosed(refs)));
   }

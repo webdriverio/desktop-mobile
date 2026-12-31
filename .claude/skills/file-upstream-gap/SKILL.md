@@ -75,6 +75,8 @@ Do this when a test from step 4 fails, when the dependency is bumped, and before
 node scripts/check-upstream-fixes.ts
 ```
 
+It can only look up GitHub issues. It lists links to the WebKit and Chromium trackers for you to open, and skips any other tracker.
+
 Some are only background, so check whether anything waits on each one.
 
 **Closed doesn't mean fixed for us.** For each closed one that something waits on:

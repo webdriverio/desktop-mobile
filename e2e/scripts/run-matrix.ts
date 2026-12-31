@@ -283,7 +283,7 @@ async function runTest(
 
       result = lastResult;
     } else {
-      result = await execWdio('wdio run wdio.conf.ts', testEnv, {
+      result = await execWdio(['wdio run wdio.conf.ts', ...process.argv.slice(2)].join(' '), testEnv, {
         cwd: process.cwd(),
         timeout: 300000, // 5 minutes
       });
