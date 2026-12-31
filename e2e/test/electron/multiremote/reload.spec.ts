@@ -1,13 +1,6 @@
 import { expect, multiRemoteBrowser } from '@wdio/globals';
 
 describe('reloadSession() using Multiremote', () => {
-  before(function () {
-    // In script mode chromedriver stops Electron's launcher script but not the app, which keeps the debugger port
-    if (process.env.BINARY === 'false') {
-      this.skip();
-    }
-  });
-
   it("should discard only the reloaded instance's mocks", async () => {
     const browserA = multiRemoteBrowser.getInstance('browserA');
     const browserB = multiRemoteBrowser.getInstance('browserB');

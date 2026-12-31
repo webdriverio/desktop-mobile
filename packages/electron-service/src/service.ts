@@ -524,7 +524,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       logCapture?.manager.stopCapture();
       const cdpBridge = this.#cdpBridges.get(owner);
       if (cdpBridge?.isOpen) {
-        // With appEntryPoint, the old app can outlive its session. It keeps its mocks and the debugger port.
+        // An app started through a wrapper script can outlive its session. It keeps its mocks and the debugger port.
         log.warn('The old app is still running after the reload, so browser.electron controls it, not the new app');
       } else {
         mockStore.clearOwner(owner);

@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { type NormalizedReadResult, readPackageUp } from '@wdio/native-utils';
 import { getAppBuildInfo } from './appBuildInfo.js';
 import { getBinaryPath } from './binaryPath.js';
+import { PKG_NAME_ELECTRON } from './constants.js';
 
 /**
  * Validate that a file path exists and is accessible
@@ -37,6 +40,27 @@ export async function validateFilePath(filePath: string, pathType: string): Prom
 }
 
 /**
+ * Find the Electron binary itself, as chromedriver stops only the process it starts. The npm wrapper in
+ * `node_modules/.bin` runs the app in a child process, which would outlive the session.
+ */
+function resolveElectronBinary(pkgPath: string): string {
+  const projectDir = path.dirname(path.normalize(pkgPath));
+  // Walks node_modules because `require('electron')` also searches NODE_PATH, which can hold an unrelated Electron
+  for (let dir = projectDir; ; dir = path.dirname(dir)) {
+    for (const pkgName of [PKG_NAME_ELECTRON.STABLE, PKG_NAME_ELECTRON.NIGHTLY]) {
+      const electronDir = path.join(dir, 'node_modules', pkgName);
+      if (existsSync(path.join(electronDir, 'package.json'))) {
+        return createRequire(pkgPath)(electronDir) as string;
+      }
+    }
+    if (dir === path.dirname(dir)) {
+      break;
+    }
+  }
+  return path.join(projectDir, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.CMD' : 'electron');
+}
+
+/**
  * Configure app to use entry point (development mode with electron binary)
  * @param appEntryPoint - Path to the app entry point
  * @param pkg - Package information
@@ -48,10 +72,7 @@ function configureEntryPoint(
   pkg: NormalizedReadResult,
   existingAppArgs: string[],
 ): { appBinaryPath: string; appArgs: string[] } {
-  const electronBinary = process.platform === 'win32' ? 'electron.CMD' : 'electron';
-  // Normalize pkg.path to ensure consistent path separators across platforms
-  const packageDir = path.dirname(path.normalize(pkg.path));
-  const appBinaryPath = path.normalize(path.join(packageDir, 'node_modules', '.bin', electronBinary));
+  const appBinaryPath = resolveElectronBinary(pkg.path);
   const appArgs = [`--app=${appEntryPoint}`, ...existingAppArgs];
   return { appBinaryPath, appArgs };
 }
