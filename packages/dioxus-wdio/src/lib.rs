@@ -135,11 +135,7 @@ fn install_embedded<F: FnOnce(&CommandRegistry)>(config: Config, register: F) ->
 
 #[cfg(feature = "embedded")]
 fn embedded_custom_head() -> String {
-  let port = std::env::var(wdio_dioxus_embedded_driver::PORT_ENV_VAR)
-    .ok()
-    .and_then(|s| s.parse::<u16>().ok())
-    .unwrap_or(wdio_dioxus_embedded_driver::DEFAULT_PORT);
-  wdio_dioxus_embedded_driver::custom_head_for_port(port)
+  wdio_dioxus_embedded_driver::custom_head()
 }
 
 #[cfg(not(feature = "embedded"))]
@@ -185,11 +181,15 @@ mod tests {
     assert!(!head.contains("window.__WDIO_EMBEDDED_PORT="));
   }
 
+  // The only test here that reads or sets the environment, which is process-wide.
   #[cfg(feature = "embedded")]
   #[test]
-  fn custom_head_includes_embedded_port_in_embedded_mode() {
-    let head = custom_head_for_mode(Mode::Embedded);
+  fn custom_head_uses_the_service_port_in_embedded_mode() {
+    std::env::remove_var(PROVIDER_ENV_VAR);
+    std::env::set_var("DIOXUS_WEBVIEW_AUTOMATION", "true");
+    std::env::set_var(wdio_dioxus_embedded_driver::PORT_ENV_VAR, "4567");
+    let head = custom_head();
     assert!(head.contains("window.__WDIO_BRIDGE_URL__="));
-    assert!(head.contains("window.__WDIO_EMBEDDED_PORT="));
+    assert!(head.contains("window.__WDIO_EMBEDDED_PORT=4567;"));
   }
 }

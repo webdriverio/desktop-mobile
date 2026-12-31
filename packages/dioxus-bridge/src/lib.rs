@@ -10,8 +10,7 @@
 //! Dioxus keeps only one of each, so a later call replaces the bridge's;
 //! an app that needs its own callback or custom head must call
 //! `wdio_dioxus::on_window` from it or start it with
-//! `wdio_dioxus::custom_head` (see [`custom_head`] and
-//! [`custom_head_with_embedded_port`]).
+//! `wdio_dioxus::custom_head`.
 //!
 //! [`@wdio/dioxus-service`]: https://www.npmjs.com/package/@wdio/dioxus-service
 //! [`wdio-dioxus`]: https://docs.rs/wdio-dioxus
@@ -51,16 +50,9 @@ pub fn custom_head() -> String {
   head(bridge_url(), None)
 }
 
-/// Like [`custom_head`], but includes `window.__WDIO_EMBEDDED_PORT` for the
-/// embedded WebDriver polling loop used by [`install_with_embedded_port`].
-#[must_use]
-pub fn custom_head_with_embedded_port(port: u16) -> String {
-  custom_head_with_embedded_port_and_page_js(port, "")
-}
-
-/// Like [`custom_head_with_embedded_port`], and also runs `page_js` in its own
-/// `<script>` element before the guest-js module script, so `page_js` mustn't
-/// contain `</script>`.
+/// Like [`custom_head`], but for the embedded driver: it includes the port that
+/// starts the polling loop, and runs `page_js` in its own `<script>` element
+/// before the guest-js module script, so `page_js` mustn't contain `</script`.
 #[must_use]
 pub fn custom_head_with_embedded_port_and_page_js(port: u16, page_js: &str) -> String {
   head(bridge_url(), Some((port, page_js)))
@@ -228,16 +220,9 @@ mod tests {
   }
 
   #[test]
-  fn custom_head_with_embedded_port_includes_port_signal() {
-    let head = custom_head_with_embedded_port(4567);
-    assert!(head.contains("window.__WDIO_BRIDGE_URL__="));
-    assert!(head.contains("window.__WDIO_EMBEDDED_PORT=4567;"));
-    assert!(head.contains("<script type=\"module\">"));
-  }
-
-  #[test]
   fn custom_head_with_embedded_port_and_page_js_embeds_page_script() {
     let head = custom_head_with_embedded_port_and_page_js(4567, "window.page = 1;");
+    assert!(head.contains("window.__WDIO_BRIDGE_URL__="));
     assert!(head.contains("window.__WDIO_EMBEDDED_PORT=4567;"));
     assert!(head.contains("<script>window.page = 1;</script>"));
     assert!(head.contains("<script type=\"module\">"));

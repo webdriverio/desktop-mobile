@@ -110,10 +110,7 @@ pub fn custom_head() -> String {
   custom_head_for_port(resolve_port())
 }
 
-/// Returns the `<head>` `<script>` snippet for an embedded server bound to
-/// `port`, including element-event helper setup.
-#[must_use]
-pub fn custom_head_for_port(port: u16) -> String {
+fn custom_head_for_port(port: u16) -> String {
   wdio_dioxus_bridge::custom_head_with_embedded_port_and_page_js(
     port,
     server::handlers::install_element_events_js(),
