@@ -77,6 +77,7 @@ vi.mock('../src/mockStore', () => {
         throw new Error('No mock registered for key');
       }),
       deleteMock: vi.fn(),
+      clearOwner: vi.fn(),
       clear: vi.fn(),
     },
   };
@@ -1227,6 +1228,30 @@ describe('Electron Worker Service', () => {
 
       expect(mockStopCapture).toHaveBeenCalled();
       expect(clearPuppeteerSessions).toHaveBeenCalled();
+    });
+  });
+
+  describe('onReload()', () => {
+    it('should reconnect the CDP bridge to the new app and copy its original api', async () => {
+      const { ElectronCdpBridge } = await import('../src/bridge.js');
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+      vi.mocked(ElectronCdpBridge.prototype.connect).mockClear();
+      vi.mocked(execute).mockClear();
+
+      await instance.onReload('old', browser.sessionId);
+
+      expect(ElectronCdpBridge.prototype.connect).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('should let the reload finish when the CDP bridge cannot reconnect', async () => {
+      const { ElectronCdpBridge } = await import('../src/bridge.js');
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+      vi.mocked(ElectronCdpBridge.prototype.connect).mockRejectedValueOnce(new Error('Connection refused'));
+
+      await expect(instance.onReload('old', browser.sessionId)).resolves.toBeUndefined();
     });
   });
 

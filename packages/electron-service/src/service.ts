@@ -303,6 +303,7 @@ const MOCK_OPTION_OPS = [
 
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
   #logCaptureManagers: LogCaptureManager[] = [];
+  #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
 
   constructor(
@@ -349,6 +350,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       log.info('Initialising CDP bridge...');
       const bridge = isMultiremote(this.browser) ? NO_BRIDGE : await initCdpBridge(this.cdpOptions, capabilities);
       const cdpBridge = connectedBridge(bridge);
+      if (cdpBridge) {
+        this.#cdpBridges.set(this.browser, cdpBridge);
+      }
 
       // Initialize log capture if enabled
       // Note: Renderer logs work via Puppeteer and don't require CDP bridge
@@ -401,6 +405,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           log.info(`Initialising CDP bridge for instance: ${instance}`);
           const mrBridge = await initCdpBridge(this.cdpOptions, caps);
           const mrCdpBridge = connectedBridge(mrBridge);
+          if (mrCdpBridge) {
+            this.#cdpBridges.set(mrInstance, mrCdpBridge);
+          }
 
           if (this.shouldCaptureElectronLogs(options)) {
             stage = `initializeLogCapture:${instance}`;
@@ -507,10 +514,22 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     if (!this.browser) {
       return;
     }
-    await forEachInstance(this.browser, (owner) => {
-      if (owner.sessionId === newSessionId) {
-        mockStore.clearOwner(owner);
-        clearClassMocks(owner);
+    await forEachInstance(this.browser, async (owner) => {
+      if (owner.sessionId !== newSessionId) {
+        return;
+      }
+      mockStore.clearOwner(owner);
+      clearClassMocks(owner);
+      const cdpBridge = this.#cdpBridges.get(owner);
+      if (!cdpBridge) {
+        return;
+      }
+      try {
+        // The new app listens on the same debugger port
+        await cdpBridge.connect();
+        await copyOriginalApi(owner);
+      } catch (error) {
+        log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
       }
     });
   }
