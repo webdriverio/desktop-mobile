@@ -38,7 +38,7 @@ vi.mock('../src/driverPool.js', () => ({
 vi.mock('@wdio/native-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@wdio/native-core')>()),
   PortManager: class MockPortManager {
-    allocatePortPair = vi.fn().mockResolvedValue({ port: 4444, nativePort: 4445 });
+    allocatePortPair = vi.fn().mockImplementation(async (port = 4444, nativePort = 4445) => ({ port, nativePort }));
     allocatePorts = vi
       .fn()
       .mockImplementation(async (count: number) =>
@@ -72,7 +72,7 @@ import { existsSync } from 'node:fs';
 import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { SevereServiceError } from 'webdriverio';
 import { startTestRunnerBackend, stopTestRunnerBackend, waitTestRunnerBackendReady } from '../src/crabnebulaBackend.js';
-import { ensureTauriDriver } from '../src/driverManager.js';
+import { ensureTauriDriver, findTestRunnerBackend } from '../src/driverManager.js';
 import { ensureMsEdgeDriver } from '../src/edgeDriverManager.js';
 import { checkEmbeddedServerAlive, startEmbeddedDriver } from '../src/embeddedProvider.js';
 import TauriLaunchService from '../src/launcher.js';
@@ -512,6 +512,74 @@ describe('app env', () => {
       await expect(launcher.onWorkerEnd('0-0')).rejects.toThrow('restart backend timeout');
       expect(stopTestRunnerBackend).toHaveBeenCalledWith(initialProc);
       expect(stopTestRunnerBackend).toHaveBeenCalledWith(restartedProc);
+    });
+
+    it('should leave multiremote drivers and user backends alone when crabnebulaManageBackend is false', async () => {
+      const capabilities = {
+        a: { capabilities: appCap({ env: { REMOTE_WEBDRIVER_URL: 'http://user:9001' } }) },
+        b: { capabilities: appCap({ env: { REMOTE_WEBDRIVER_URL: 'http://user:9002' } }) },
+      };
+      const launcher = createLauncher({ driverProvider: 'crabnebula', crabnebulaManageBackend: false });
+      await launcher.onPrepare({ maxInstances: 1 }, capabilities);
+
+      await launcher.onWorkerEnd('0-0');
+
+      expect(findTestRunnerBackend).not.toHaveBeenCalled();
+      expect(startTestRunnerBackend).not.toHaveBeenCalled();
+      expect(waitTestRunnerBackendReady).not.toHaveBeenCalled();
+      expect(driverStarts(launcher).map((start) => [start.identifier, driverEnv(start).REMOTE_WEBDRIVER_URL])).toEqual([
+        ['a', 'http://user:9001'],
+        ['b', 'http://user:9002'],
+      ]);
+    });
+
+    it('should only start and cycle backends for multiremote instances that manage them', async () => {
+      const capabilities = {
+        a: {
+          capabilities: appCap({ crabnebulaManageBackend: false, env: { REMOTE_WEBDRIVER_URL: 'http://user:9001' } }),
+        },
+        b: { capabilities: appCap() },
+      };
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+      await launcher.onPrepare({ maxInstances: 1 }, capabilities);
+
+      await launcher.onWorkerEnd('0-0');
+
+      expect(findTestRunnerBackend).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(startTestRunnerBackend).mock.calls.map(([opts]) => [opts.instanceId, opts.port])).toEqual([
+        ['b', 3002],
+        ['b', 3002],
+      ]);
+      expect(driverStarts(launcher).map((start) => [start.identifier, driverEnv(start).REMOTE_WEBDRIVER_URL])).toEqual([
+        ['a', 'http://user:9001'],
+        ['b', 'http://127.0.0.1:3002'],
+        ['b', 'http://127.0.0.1:3002'],
+      ]);
+    });
+
+    it("should move a managed multiremote backend off a port that's already in use", async () => {
+      const capabilities = {
+        a: {
+          capabilities: appCap({
+            crabnebulaManageBackend: false,
+            env: { REMOTE_WEBDRIVER_URL: 'http://127.0.0.1:3002' },
+          }),
+        },
+        b: { capabilities: appCap() },
+      };
+      const launcher = createLauncher({ driverProvider: 'crabnebula' });
+      const { backendPortManager } = launcher as unknown as { backendPortManager: { allocatePortPair: Mock } };
+      backendPortManager.allocatePortPair.mockResolvedValue({ port: 3010, nativePort: 3011 });
+      await launcher.onPrepare({ maxInstances: 1 }, capabilities);
+
+      await launcher.onWorkerEnd('0-0');
+
+      expect(vi.mocked(startTestRunnerBackend).mock.calls.map(([opts]) => opts.port)).toEqual([3010, 3010]);
+      expect(driverStarts(launcher).map((start) => [start.identifier, driverEnv(start).REMOTE_WEBDRIVER_URL])).toEqual([
+        ['a', 'http://127.0.0.1:3002'],
+        ['b', 'http://127.0.0.1:3010'],
+        ['b', 'http://127.0.0.1:3010'],
+      ]);
     });
   });
 

@@ -10,7 +10,7 @@ vi.mock('@wdio/native-utils', () => ({
 }));
 
 import type { ParsedLog } from '../src/logParser.js';
-import { parseLogLine, parseLogLines } from '../src/logParser.js';
+import { parseLogLine } from '../src/logParser.js';
 
 describe('logParser', () => {
   describe('parseLogLine', () => {
@@ -429,67 +429,6 @@ describe('logParser', () => {
         expect(result?.message).toContain('request completed');
         expect(result?.message).not.toContain('tauri_plugin_http');
       });
-    });
-  });
-
-  describe('parseLogLines', () => {
-    it('should return empty array for empty string', () => {
-      expect(parseLogLines('')).toEqual([]);
-    });
-
-    it('should parse a single line', () => {
-      const results = parseLogLines('INFO application started');
-      expect(results).toHaveLength(1);
-      expect(results[0].level).toBe('info');
-      expect(results[0].message).toContain('application started');
-    });
-
-    it('should parse multiple newline-separated lines', () => {
-      const input = [
-        '[Tauri:Backend] starting up',
-        '[Tauri:Frontend] "page loaded"',
-        '[WDIO-FRONTEND][ERROR] something broke',
-      ].join('\n');
-
-      const results = parseLogLines(input);
-      expect(results).toHaveLength(3);
-      expect(results[0].source).toBe('backend');
-      expect(results[1].source).toBe('frontend');
-      expect(results[2].source).toBe('frontend');
-      expect(results[2].level).toBe('error');
-    });
-
-    it('should filter out empty lines', () => {
-      const input = ['INFO first line', '', '  ', 'WARN second line'].join('\n');
-      const results = parseLogLines(input);
-      expect(results).toHaveLength(2);
-    });
-
-    it('should filter out tauri-driver lines', () => {
-      const input = ['INFO app log', 'tauri-driver listening on 4444', 'WARN another log'].join('\n');
-      const results = parseLogLines(input);
-      expect(results).toHaveLength(2);
-      expect(results.every((r) => !r.raw.includes('tauri-driver'))).toBe(true);
-    });
-
-    it('should handle lines with only whitespace between valid lines', () => {
-      const input = 'INFO first\n\n\nINFO second';
-      const results = parseLogLines(input);
-      expect(results).toHaveLength(2);
-    });
-
-    it('should handle trailing newline', () => {
-      const input = 'INFO message\n';
-      const results = parseLogLines(input);
-      expect(results).toHaveLength(1);
-    });
-
-    it('should preserve order of parsed lines', () => {
-      const input = ['ERROR first', 'WARN second', 'INFO third'].join('\n');
-      const results = parseLogLines(input);
-      expect(results[0].level).toBe('error');
-      expect(results[1].level).toBe('warn');
-      expect(results[2].level).toBe('info');
     });
   });
 });

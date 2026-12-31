@@ -3,6 +3,11 @@ import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
 import type { ElectronServiceGlobalOptions } from '@wdio/native-types';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 
+/** A single session's capabilities, taken out of a W3C `alwaysMatch`. */
+export function sessionCapabilities(capabilities: WebdriverIO.Capabilities): WebdriverIO.Capabilities {
+  return (capabilities as { alwaysMatch?: WebdriverIO.Capabilities }).alwaysMatch ?? capabilities;
+}
+
 function mergeInstanceOptions(
   base: ElectronServiceGlobalOptions,
   caps?: WebdriverIO.Capabilities,
@@ -18,15 +23,17 @@ export abstract class ServiceConfig {
   #browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
   #userDataDir?: string;
 
-  constructor(baseOptions: ElectronServiceGlobalOptions = {}, capabilities: WebdriverIO.Capabilities) {
+  constructor(baseOptions: ElectronServiceGlobalOptions = {}, requestedCapabilities: WebdriverIO.Capabilities) {
+    const capabilities = sessionCapabilities(requestedCapabilities);
     this.#globalOptions = mergeInstanceOptions(baseOptions, capabilities);
 
     this.#cdpOptions = {
+      // A timeout of 0 would fail every request at once, so it keeps the default
       ...(this.#globalOptions.cdpBridgeTimeout && { timeout: this.#globalOptions.cdpBridgeTimeout }),
-      ...(this.#globalOptions.cdpBridgeWaitInterval && {
+      ...(this.#globalOptions.cdpBridgeWaitInterval !== undefined && {
         waitInterval: this.#globalOptions.cdpBridgeWaitInterval,
       }),
-      ...(this.#globalOptions.cdpBridgeRetryCount && {
+      ...(this.#globalOptions.cdpBridgeRetryCount !== undefined && {
         connectionRetryCount: this.#globalOptions.cdpBridgeRetryCount,
       }),
     };

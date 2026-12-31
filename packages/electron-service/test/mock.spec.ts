@@ -335,10 +335,8 @@ describe('Mock API', () => {
 
       it("should replace a result that can't be copied, and keep the calls", async () => {
         const mock = await createMock('app', 'getName');
-        const circular: Record<string, unknown> = {};
-        circular.self = circular;
         const results = [
-          { type: 'return', value: circular },
+          { type: 'return', value: 1n },
           { type: 'return', value: 'fine' },
         ];
         mockExecute.mockImplementation(async (fn, ...args) =>
@@ -353,9 +351,66 @@ describe('Mock API', () => {
         expect(returnedMock.mock.calls).toStrictEqual([['a'], ['b']]);
         expect(returnedMock.mock.results[0]).toStrictEqual({
           type: 'return',
-          value: expect.stringContaining('[unserializable: Converting circular structure to JSON'),
+          value: expect.stringContaining('[unserializable: '),
         });
         expect(returnedMock.mock.results[1]).toStrictEqual({ type: 'return', value: 'fine' });
+      });
+
+      it('should replace only the reference that closes a cycle, and copy large values in full', async () => {
+        const mock = await createMock('app', 'getName');
+        const cyclic: Record<string, unknown> = { id: 1 };
+        cyclic.self = cyclic;
+        const owner = { name: 'x' };
+        const rows = Array.from({ length: 20_000 }, (_, id) => ({ id, owner }));
+        const getName = { mock: { calls: [[cyclic, rows]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ id: 1, self: '[Circular]' }, rows]]);
+      });
+
+      it('should copy what follows an undefined property the same way', async () => {
+        const mock = await createMock('app', 'getName');
+        const cyclic: Record<string, unknown> = { empty: undefined, onDone: () => 1 };
+        cyclic.self = cyclic;
+        const getName = { mock: { calls: [[cyclic]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        expect((mock as unknown as Mock).mock.calls).toStrictEqual([[{ empty: undefined, self: '[Circular]' }]]);
+      });
+
+      it('should mark a function that is a whole argument, and leave it out of objects', async () => {
+        const mock = await createMock('app', 'getName');
+        const onDone = () => 1;
+        const getName = {
+          mock: { calls: [[onDone, { id: 1, onDone }]], results: [{ type: 'return', value: onDone }] },
+        };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        const { calls, results } = (mock as unknown as Mock).mock;
+        expect(calls).toStrictEqual([['[Function]', { id: 1 }]]);
+        expect(results).toStrictEqual([{ type: 'return', value: '[Function]' }]);
+      });
+
+      it('should stop copying a value that nests too deep', async () => {
+        const mock = await createMock('app', 'getName');
+        let node: Record<string, unknown> = {};
+        for (let i = 0; i < 1_000; i++) {
+          node = { node };
+        }
+        const getName = { mock: { calls: [[node]], results: [{ type: 'return', value: 'fine' }] } };
+        mockExecute.mockImplementation(async (fn, ...args) => fn({ app: { getName } }, ...args));
+
+        await mock.update();
+
+        const copied = JSON.stringify((mock as unknown as Mock).mock.calls[0][0]);
+        expect(copied.split('{')).toHaveLength(101);
+        expect(copied).toContain('"[Too deep]"');
       });
 
       it("should not run the mock's implementation in the test process when syncing its calls", async () => {
@@ -837,6 +892,50 @@ describe('createElectronBrowserModeMock()', () => {
       // Must replace, not keep stale calls
       expect(mock.mock.calls).toStrictEqual([['new-a'], ['new-b']]);
       expect(mock.mock.invocationCallOrder).toStrictEqual([3, 4]);
+    });
+
+    it('should apply incremental, unchanged, reset, and stale batch slices cleanly', async () => {
+      const mock = await createElectronBrowserModeMock('get-user', mockBrowser as unknown as WebdriverIO.Browser);
+      const applyCalls = getMockSyncHooks(mock)?.applyCalls;
+      expect(applyCalls).toBeDefined();
+
+      applyCalls?.({ unchanged: true, calls: [], results: [], invocationCallOrder: [] });
+      expect(mock.mock.calls).toStrictEqual([]);
+
+      applyCalls?.({
+        start: 0,
+        calls: [['a']],
+        results: [{ type: 'return', value: 1 }],
+        invocationCallOrder: [10],
+      });
+      applyCalls?.({
+        start: 1,
+        calls: [['b']],
+        results: [{ type: 'return', value: 2 }],
+        invocationCallOrder: [11],
+      });
+      expect(mock.mock.calls).toStrictEqual([['a'], ['b']]);
+      expect(mock.mock.invocationCallOrder).toStrictEqual([10, 11]);
+
+      applyCalls?.({
+        reset: true,
+        start: 0,
+        calls: [['fresh']],
+        results: [{ type: 'return', value: 3 }],
+        invocationCallOrder: [20],
+      });
+      expect(mock.mock.calls).toStrictEqual([['fresh']]);
+      expect(mock.mock.invocationCallOrder).toStrictEqual([20]);
+
+      mockBrowser.execute.mockResolvedValueOnce(undefined);
+      await mock.mockClear();
+      applyCalls?.({
+        start: 1,
+        calls: [['stale']],
+        results: [{ type: 'return', value: 4 }],
+        invocationCallOrder: [21],
+      });
+      expect(mock.mock.calls).toStrictEqual([]);
     });
 
     it('should clear outer mock when browser reports zero calls', async () => {

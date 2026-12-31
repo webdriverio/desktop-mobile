@@ -38,7 +38,7 @@ import {
   startEmbeddedDriver,
   stopEmbeddedDriver,
 } from './embeddedProvider.js';
-import { appEnv, hideSecrets, mergeServiceOptions } from './serviceConfig.js';
+import { appEnv, hideSecrets, mergeServiceOptions, resolveDriverProvider } from './serviceConfig.js';
 import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'launcher');
@@ -116,7 +116,7 @@ function mergeOptions(
 
 function assertSingleDriverProvider(globalOptions: TauriServiceGlobalOptions, capsList: TauriCapabilities[]): void {
   const providers = new Set(
-    capsList.map((cap) => mergeOptions(globalOptions, cap['wdio:tauriServiceOptions']).driverProvider ?? 'embedded'),
+    capsList.map((cap) => resolveDriverProvider(mergeOptions(globalOptions, cap['wdio:tauriServiceOptions']))),
   );
   if (providers.size > 1) {
     throw new SevereServiceError(
@@ -145,6 +145,8 @@ export default class TauriLaunchService {
   #stopDevServer?: () => Promise<void>;
   // A worker that fails to start ends the run while WebdriverIO's other workers may still be starting theirs
   #workerStarts = new Set<Promise<void>>();
+  #activeWorkers = 0;
+  #embeddedHealthCheck: Promise<void> = Promise.resolve();
   private embeddedProcesses: Map<string, EmbeddedDriverInfo> = new Map();
   private embeddedConfigs: Map<string, EmbeddedLaunchConfig> = new Map();
   private isEmbeddedMode: boolean = false;
@@ -210,7 +212,7 @@ export default class TauriLaunchService {
     // Determine provider type
     const firstCap = capsList[0];
     const mergedOptions = mergeOptions(this.options, firstCap?.['wdio:tauriServiceOptions']);
-    const isCrabNebula = mergedOptions.driverProvider === 'crabnebula';
+    const isCrabNebula = resolveDriverProvider(mergedOptions) === 'crabnebula';
     const isEmbedded = isEmbeddedProvider(mergedOptions);
 
     if (isEmbedded && !mergedOptions.driverProvider) {
@@ -221,7 +223,12 @@ export default class TauriLaunchService {
     }
 
     if (process.platform === 'darwin' && isCrabNebula) {
-      await this.validateCrabNebulaPrerequisites(mergedOptions);
+      const checksPerCapability = instances.some(({ name }) => name !== undefined) || (_config.maxInstances || 100) > 1;
+      const manageBackend =
+        checksPerCapability && capOptionsList.length > 0
+          ? capOptionsList.some((capOptions) => capOptions.crabnebulaManageBackend ?? true)
+          : (mergedOptions.crabnebulaManageBackend ?? true);
+      await this.validateCrabNebulaPrerequisites(mergedOptions, manageBackend);
     }
 
     // Browser mode: skip all driver/binary setup — worker navigates to a Vite dev server
@@ -439,21 +446,25 @@ export default class TauriLaunchService {
         }
       } else if (isCrabNebula) {
         // CrabNebula provider: spawn tauri-driver per multiremote instance
-        // On macOS: also spawn test-runner-backend per instance (tauri-driver proxies via REMOTE_WEBDRIVER_URL)
+        // On macOS: also spawn test-runner-backend per instance when managed (tauri-driver proxies via REMOTE_WEBDRIVER_URL)
         // On other platforms: tauri-driver works directly without the backend (same as the external provider)
 
         const hostname = '127.0.0.1';
         const isMacOS = process.platform === 'darwin';
 
-        // On macOS, spawn test-runner-backends
-        const backendPorts: number[] = [];
+        const backendPorts: Array<number | undefined> = [];
         if (isMacOS) {
-          log.info(`Starting ${instances.length} CrabNebula test-runner-backend(s) for multiremote`);
-          const basePort = mergedOptions.crabnebulaBackendPort ?? 3000;
-          for (let i = 0; i < instances.length; i++) {
-            const port = basePort + i * 2;
-            await this.backendPortManager.allocatePortPair(port, port + 1);
-            backendPorts.push(port);
+          const managedCount = apps.filter((app) => app.options.crabnebulaManageBackend ?? true).length;
+          if (managedCount > 0) {
+            log.info(`Starting ${managedCount} CrabNebula test-runner-backend(s) for multiremote`);
+            const basePort = mergedOptions.crabnebulaBackendPort ?? 3000;
+            for (let i = 0; i < instances.length; i++) {
+              if (apps[i].options.crabnebulaManageBackend ?? true) {
+                const preferredPort = basePort + i * 2;
+                const { port } = await this.backendPortManager.allocatePortPair(preferredPort, preferredPort + 1);
+                backendPorts[i] = port;
+              }
+            }
           }
         }
 
@@ -471,10 +482,9 @@ export default class TauriLaunchService {
           const instanceEnv = dataDirEnv(this.allocateDataDirectory(instanceId));
           let env = instanceEnv;
           const { port: driverPort, nativePort: driverNativePort } = driverPortPairs[i];
+          const backendPort = backendPorts[i];
 
-          // On macOS, start backend and set REMOTE_WEBDRIVER_URL for tauri-driver
-          if (isMacOS) {
-            const backendPort = backendPorts[i];
+          if (backendPort !== undefined) {
             log.debug(`Starting CrabNebula test-runner-backend for ${instanceId} on port ${backendPort}`);
 
             const proc = await this.startReadyBackend(hostname, {
@@ -499,7 +509,7 @@ export default class TauriLaunchService {
 
           log.debug(
             `Starting tauri-driver for ${instanceId} on ${hostname}:${driverPort} ` +
-              `(native port: ${driverNativePort}${isMacOS ? `, backend: ${hostname}:${backendPorts[i]}` : ''})`,
+              `(native port: ${driverNativePort}${backendPort !== undefined ? `, backend: ${hostname}:${backendPort}` : ''})`,
           );
 
           await this.driverPool.startDriver({
@@ -518,7 +528,7 @@ export default class TauriLaunchService {
           log.debug(`Set CrabNebula connection for ${instanceId}: ${hostname}:${driverPort}`);
         }
 
-        if (isMacOS) {
+        if (cycleConfigs.length > 0) {
           this.cnCycleConfigs = cycleConfigs;
         }
       } else {
@@ -714,7 +724,10 @@ export default class TauriLaunchService {
     cid: string,
     caps: TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities?: TauriCapabilities }> | undefined,
   ): Promise<void> {
-    const start = this.startWorker(cid, caps);
+    const sharesApps = this.#activeWorkers > 0;
+    // Not tracked by cid: a retry reuses its cid, and can start before the first attempt's onWorkerEnd
+    this.#activeWorkers++;
+    const start = this.startWorker(cid, caps, sharesApps);
     this.#workerStarts.add(start);
     try {
       await start;
@@ -728,6 +741,7 @@ export default class TauriLaunchService {
   private async startWorker(
     cid: string,
     caps: TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities?: TauriCapabilities }> | undefined,
+    sharesApps: boolean,
   ): Promise<void> {
     log.debug(`Starting Tauri worker session: ${cid}`);
 
@@ -741,44 +755,12 @@ export default class TauriLaunchService {
       return;
     }
 
-    const capsList: TauriCapabilities[] = [];
-    let firstCap: TauriCapabilities | undefined;
-    let instanceId: string | undefined;
-
-    if (Array.isArray(caps)) {
-      for (const cap of caps) {
-        if (cap && typeof cap === 'object') {
-          capsList.push(cap);
-        }
-      }
-
-      firstCap = caps[0];
-    } else {
-      const maybeMultiRemote = caps as Record<string, { capabilities?: TauriCapabilities }>;
-      const entries = Object.entries(maybeMultiRemote);
-      const isMultiRemote = entries.every(([, value]) => value && typeof value === 'object' && 'capabilities' in value);
-
-      if (isMultiRemote) {
-        for (const [, value] of entries) {
-          const cap = value?.capabilities;
-          if (cap && typeof cap === 'object') {
-            capsList.push(cap);
-          }
-        }
-
-        const [firstKey, firstValue] = entries[0] ?? [];
-        if (firstValue?.capabilities) {
-          firstCap = firstValue.capabilities;
-          // Use the multiremote key as the instance ID
-          instanceId = String(firstKey);
-          log.debug(`Multiremote instance detected: ${String(firstKey)} (ID: ${instanceId})`);
-        }
-      } else if (caps && typeof caps === 'object') {
-        const singleCap = caps as TauriCapabilities;
-        capsList.push(singleCap);
-        firstCap = singleCap;
-      }
-    }
+    const instances = normaliseInstanceCaps(
+      caps as TauriCapabilities | TauriCapabilities[] | Record<string, { capabilities: TauriCapabilities }>,
+    ).filter(({ caps: cap }) => cap && typeof cap === 'object');
+    const capsList = instances.map(({ caps: cap }) => cap);
+    const firstCap = capsList[0];
+    const isMultiremote = instances.some(({ name }) => name !== undefined);
 
     if (capsList.length === 0) {
       log.warn('onWorkerStart: No capability objects found to modify');
@@ -793,11 +775,6 @@ export default class TauriLaunchService {
 
     if (process.platform === 'linux') {
       log.debug(`Worker ${cid} display: ${describeDisplay() ?? 'not set'}`);
-    }
-
-    if (!firstCap) {
-      log.warn('onWorkerStart: Unable to determine primary capabilities, skipping further setup');
-      return;
     }
 
     // App binary path is already resolved in onPrepare
@@ -816,15 +793,9 @@ export default class TauriLaunchService {
       log.warn(`Tauri binary not found on this machine, leaving it to the driver: ${appBinaryPath}`);
     }
 
-    // For multiremote instances, ensure data directory isolation is set up
-    // The single tauri-driver process will handle multiple sessions
-    if (instanceId) {
-      log.debug(`Multiremote instance ${instanceId} - data directory isolation already configured`);
-    }
-
     // Per-worker mode: spawn dedicated driver for this worker
     // Skip for embedded provider - driver is already spawned in onPrepare
-    if (this.perWorkerMode && !instanceId && !this.isEmbeddedMode) {
+    if (this.perWorkerMode && !isMultiremote && !this.isEmbeddedMode) {
       log.debug(`Per-worker mode: spawning tauri-driver for worker ${cid}`);
 
       // Allocate ports for this worker
@@ -837,7 +808,7 @@ export default class TauriLaunchService {
       let driverEnv = workerEnv;
 
       // CrabNebula on macOS: spawn dedicated test-runner-backend per worker
-      if (process.platform === 'darwin' && workerOptions.driverProvider === 'crabnebula') {
+      if (process.platform === 'darwin' && resolveDriverProvider(workerOptions) === 'crabnebula') {
         const manageBackend = workerOptions.crabnebulaManageBackend ?? true;
         if (manageBackend) {
           // Allocate unique port for this worker's backend using PortManager
@@ -879,8 +850,12 @@ export default class TauriLaunchService {
     // For embedded mode (non-per-worker), check if the app is still alive and restart if needed.
     // On Windows the embedded Tauri process can crash after a WebDriver session is deleted,
     // causing ECONNREFUSED for all subsequent spec files.
+    // Parallel multiremote workers share the apps, so checks run one at a time to restart a dead app only once.
     if (this.isEmbeddedMode && !this.perWorkerMode) {
-      await this.ensureEmbeddedServersHealthy();
+      this.#embeddedHealthCheck = this.#embeddedHealthCheck.then(() =>
+        sharesApps ? this.restartExitedApps() : this.ensureEmbeddedServersHealthy(),
+      );
+      await this.#embeddedHealthCheck;
     }
 
     if (!this.isEmbeddedMode) {
@@ -913,6 +888,18 @@ export default class TauriLaunchService {
         if (process.platform === 'win32') {
           await this.verifyEmbeddedServerStable(instanceId, config);
         }
+      }
+    }
+  }
+
+  // An app that another worker is testing can be too busy to answer a probe, so probe only once its process has
+  // exited, in case the app relaunched itself
+  private async restartExitedApps(): Promise<void> {
+    for (const [instanceId, config] of this.embeddedConfigs) {
+      const proc = this.embeddedProcesses.get(instanceId)?.proc;
+      const hasExited = proc && (proc.exitCode !== null || proc.signalCode !== null);
+      if (hasExited && !(await checkEmbeddedServerAlive(config.port, config.options.statusPollTimeout))) {
+        await this.restartEmbeddedServer(instanceId, config);
       }
     }
   }
@@ -1009,6 +996,7 @@ export default class TauriLaunchService {
    */
   async onWorkerEnd(cid: string): Promise<void> {
     log.debug(`Ending Tauri worker session: ${cid}`);
+    this.#activeWorkers--;
 
     if (this.browserMode) {
       return;
@@ -1222,7 +1210,10 @@ export default class TauriLaunchService {
    * Validate CrabNebula prerequisites for macOS testing
    * Checks for CN_API_KEY and test-runner-backend availability
    */
-  private async validateCrabNebulaPrerequisites(options: TauriServiceOptions): Promise<void> {
+  private async validateCrabNebulaPrerequisites(
+    options: TauriServiceOptions,
+    manageBackend: boolean = options.crabnebulaManageBackend ?? true,
+  ): Promise<void> {
     log.info('Validating CrabNebula prerequisites for macOS...');
 
     // Checked in the env the backend gets, which a CN_API_KEY in the app's env would override
@@ -1234,7 +1225,6 @@ export default class TauriLaunchService {
       );
     }
 
-    const manageBackend = options.crabnebulaManageBackend ?? true;
     if (manageBackend) {
       const backendPath = findTestRunnerBackend();
       if (!backendPath) {

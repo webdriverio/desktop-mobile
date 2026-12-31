@@ -159,6 +159,17 @@ describe('pending change', () => {
     expect(log).toEqual(['change a=x', 'blur a=x', 'focus a=x', 'blur a=x']);
   });
 
+  it('should owe none once the browser fires its own', () => {
+    // jsdom fires a trusted change only for a click on a checkbox or radio button.
+    render('<input type="checkbox" id="a">');
+    $('#a').focus();
+    events.wdioRecordPendingChange($('#a'), '');
+    log = [];
+    $('#a').click();
+    $('#a').blur();
+    expect(log).toEqual(['input a=on', 'change a=on', 'blur a=on']);
+  });
+
   it('should fire it on focusout when no blur arrives, as can happen in a WebKitGTK window without focus', () => {
     type($('#a'), 'x');
     withoutBlurOrFocus(() => $('#b').focus());

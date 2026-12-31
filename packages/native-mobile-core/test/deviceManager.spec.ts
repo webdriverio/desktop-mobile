@@ -29,6 +29,16 @@ describe('DeviceManager', () => {
     expect(dm.claim('0-1')).toEqual({ udid: 'b' }); // not 'a' again
   });
 
+  it('should skip a device that another worker is still using', () => {
+    const dm = new DeviceManager([{ udid: 'a' }, { udid: 'b' }]);
+    dm.claim('0-0');
+    dm.claim('0-1');
+    dm.release('0-1');
+    warn.mockClear();
+    expect(dm.claim('0-2')).toEqual({ udid: 'b' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('should warn and wrap around when there are more workers than devices', () => {
     const dm = new DeviceManager([{ udid: 'a' }]);
     dm.claim('0-0');

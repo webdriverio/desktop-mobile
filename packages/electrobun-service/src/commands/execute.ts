@@ -6,9 +6,9 @@
 
 import { randomUUID } from 'node:crypto';
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
+import { type MultiTargetCdpBridge as CdpBridge, remoteObjectValue } from '@wdio/native-cdp-bridge';
 import type { ElectrobunAPIs, Result } from '@wdio/native-types';
-import { errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
+import { assertSerialisable, errorMessage, isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils';
 
 import { STASH_NODES_JS } from './stashNodes.js';
 
@@ -42,15 +42,24 @@ export function stashedNodeResolver(browser: WebdriverIO.Browser): StashedNodeRe
 interface RemoteObject {
   type?: string;
   value?: unknown;
+  unserializableValue?: string;
   description?: string;
 }
 
-interface EvaluateResponse {
+export interface EvaluateResponse {
   result?: RemoteObject;
   exceptionDetails?: {
     text?: string;
     exception?: { description?: string; value?: unknown };
   };
+}
+
+/** Runs a script in one window: the part of the CDP bridge that `execute` and the mocks use. */
+export interface EvaluateBridge {
+  send(
+    method: 'Runtime.evaluate',
+    params: { expression: string; returnByValue?: boolean; awaitPromise?: boolean },
+  ): Promise<unknown>;
 }
 
 /**
@@ -63,14 +72,7 @@ interface EvaluateResponse {
  */
 export function jsonLiteral(value: unknown, context: string, index?: number): string {
   const at = index === undefined ? '' : ` at index ${index}`;
-  // JSON.stringify(fn) / JSON.stringify(symbol) returns `undefined` rather than
-  // throwing, which would silently drop the value — reject those up front.
-  if (typeof value === 'function' || typeof value === 'symbol') {
-    throw new Error(
-      `${context}${at} is not JSON-serialisable ` +
-        `(a ${typeof value} cannot be inlined into the script source; JSON.stringify would silently drop it).`,
-    );
-  }
+  assertSerialisable(value, `${context}${at}`);
   try {
     // JSON.stringify leaves U+2028/U+2029 raw (legal JSON since ES2019); escape
     // them for the JS-source inlining context — same treatment as pathLiteral.
@@ -103,19 +105,19 @@ function wrapStringScript(script: string, args: unknown[]): string {
 }
 
 /**
- * Evaluate a raw JS expression in the active CEF content target and return its
+ * Evaluate a raw JS expression in the bridge's window and return its
  * (returned-by-value) result. Centralises `Runtime.evaluate` + exception
  * handling for both `execute` and the mock layer. Never issues Page.navigate.
  */
-export async function evaluateInActiveTarget<ReturnValue>(
-  bridge: CdpBridge,
+export async function evaluateScript<ReturnValue>(
+  bridge: EvaluateBridge,
   expression: string,
   context = 'browser.electrobun.execute',
 ): Promise<ReturnValue> {
   return evaluatedValue<ReturnValue>(await sendEvaluate(bridge, expression), context);
 }
 
-function sendEvaluate(bridge: CdpBridge, expression: string): Promise<EvaluateResponse> {
+function sendEvaluate(bridge: EvaluateBridge, expression: string): Promise<EvaluateResponse> {
   return bridge.send('Runtime.evaluate', {
     expression,
     returnByValue: true,
@@ -129,7 +131,7 @@ function evaluatedValue<ReturnValue>(response: EvaluateResponse, context: string
       response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Unknown evaluation error';
     throw new Error(`${context} failed: ${detail}`);
   }
-  return response.result?.value as ReturnValue;
+  return remoteObjectValue(response.result ?? {}) as ReturnValue;
 }
 
 function isStashEnvelope(value: unknown, mark: string): value is Record<string, unknown> & { value: unknown } {

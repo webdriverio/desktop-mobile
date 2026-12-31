@@ -71,6 +71,20 @@ describe('execute — embedded provider (direct eval)', () => {
     });
   });
 
+  describe('arguments that JSON drops', () => {
+    it.each([
+      ['function', () => 1],
+      ['symbol', Symbol('s')],
+    ])('should reject a %s argument, not counting the options', async (type, arg) => {
+      const message = `browser.tauri.execute argument at index 1 is not JSON-serialisable (a ${type}`;
+      const options = { __wdioOptions__: true, windowLabel: 'settings' };
+
+      await expect(executeWithElementRefs(browser, 'return arguments[1]', 'ok', arg)).rejects.toThrow(message);
+      await expect(executeWithElementRefs(browser, 'return arguments[1]', options, 'ok', arg)).rejects.toThrow(message);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe('successful execution', () => {
     it('should return value from direct eval', async () => {
       vi.stubGlobal('fetch', mockFetch({ value: 99 }));

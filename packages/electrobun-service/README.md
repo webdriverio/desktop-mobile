@@ -112,9 +112,11 @@ Clear, reset or restore every mock, or only those of `target`. A target covers t
 
 ### `browser.electrobun.switchWindow(label)`, `browser.electrobun.listWindows()`
 
-Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened.
+Switch the window that `execute` and `mock` target, and the WebDriver session with it, or list the window labels in the order the windows opened. Both see windows that open or close during the test.
 
-A mock's methods, and `mock(target)` itself, act on the active window, not the window where the mock was created ([#981](https://github.com/webdriverio/desktop-mobile/issues/981)). Don't switch windows between setting up a mock and checking it.
+When the active window closes, `execute` and `mock` throw until you switch to an open window. On macOS and Windows, a window that closes and opens again gets a new label. On Linux, labels follow the windows' current order, so a label can be reused.
+
+A mock stays in the window that was active when `mock()` created it, even after `switchWindow()`, and calling `mock()` again returns it there unless that window has closed. To mock the target in another window, call `mockRestore()`, switch windows and call `mock()` again.
 
 ### `browser.electrobun.triggerDeeplink(url)`
 
@@ -126,7 +128,9 @@ Opens a custom-scheme URL through the OS, so the app's `open-url` handler receiv
 
 ## Browser Mode
 
-With `mode: 'browser'`, the frontend runs in Chrome against your dev server. The service adds no `browser.electrobun` in browser mode, so there's no `execute` or `mock`, and calling `browser.electrobun.execute()` fails with a `TypeError` rather than an error that explains why ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)).
+With `mode: 'browser'`, the frontend runs in Chrome against your dev server. There's no app to run `browser.electrobun` calls, so its methods all throw. Use `browser.execute()` to run code in the page.
+
+`captureBackendLogs` and `captureFrontendLogs` do nothing in browser mode: there's no app process.
 
 All capabilities in a run must use the same `mode`; mixing `'native'` and `'browser'` throws a `SevereServiceError`. Each capability opens its own `devServerUrl`, or the service-level one if it sets none.
 
@@ -178,8 +182,6 @@ Most of the gaps come from Electrobun or CEF, not the service. On macOS, CEF can
 | An app with one window            | ⚠️ A lone CEF window doesn't always appear in `/json`, so the service can fail to find it. Opening a second window after the first's `dom-ready` avoids it, as the E2E fixture does | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
 | `emitEvent`                       | ❌ Not implemented: Bun's event bus can't be reached from the test                                                                                                                  | ❌                                                                                                                                     | ❌                                                                                                                                                                             |
 | Browser mode, standalone sessions | ✅                                                                                                                                                                                  | ✅                                                                                                                                     | ✅                                                                                                                                                                             |
-
-With a capabilities array whose entries set different `appBinaryPath`s, every worker starts the first capability's app ([#1166](https://github.com/webdriverio/desktop-mobile/issues/1166)). Multiremote isn't affected.
 
 ## License
 

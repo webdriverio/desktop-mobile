@@ -10,7 +10,7 @@ import type { DioxusServiceOptions } from '../types.js';
 const log = createLogger('dioxus-service', 'launcher');
 
 const POLL_INTERVAL_MS = 500;
-const STATUS_TIMEOUT_MS = 5_000;
+const DEFAULT_STATUS_POLL_TIMEOUT_MS = 5_000;
 
 /** Environment variable read by `wdio-dioxus-embedded-driver` to set the server port. */
 export const EMBEDDED_PORT_ENV_VAR = 'WDIO_EMBEDDED_PORT';
@@ -27,7 +27,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function pollWebDriverStatus(port: number, timeoutMs: number): Promise<void> {
+async function pollWebDriverStatus(
+  port: number,
+  timeoutMs: number,
+  requestTimeoutMs = DEFAULT_STATUS_POLL_TIMEOUT_MS,
+): Promise<void> {
   const statusUrl = `http://127.0.0.1:${port}/status`;
   const deadline = Date.now() + timeoutMs;
   let serverAnswered = false;
@@ -36,7 +40,9 @@ async function pollWebDriverStatus(port: number, timeoutMs: number): Promise<voi
 
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(statusUrl, { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
+      const response = await fetch(statusUrl, {
+        signal: AbortSignal.timeout(Math.min(requestTimeoutMs, deadline - Date.now())),
+      });
       serverAnswered = true;
       if (response.ok) {
         const data = (await response.json()) as { value?: { ready?: boolean } };
@@ -203,7 +209,7 @@ export async function startEmbeddedDriver(
     child.once('exit', exitHandler);
   });
 
-  const readyPromise = pollWebDriverStatus(port, startTimeout).then(async () => {
+  const readyPromise = pollWebDriverStatus(port, startTimeout, options.statusPollTimeout).then(async () => {
     // On Windows, add a small delay after ready to allow WebView2 to fully stabilize
     if (process.platform === 'win32') {
       await sleep(500);
@@ -278,18 +284,4 @@ export async function stopEmbeddedDriver(info: EmbeddedDriverInfo): Promise<void
   log.warn('Embedded driver did not exit gracefully, sending SIGKILL');
   info.proc.kill('SIGKILL');
   await Promise.race([new Promise<void>((resolve) => info.proc.once('exit', () => resolve())), sleep(500)]);
-}
-
-/**
- * Check whether the embedded server is still alive on the given port.
- */
-export async function checkEmbeddedServerAlive(port: number, timeoutMs = 2_000): Promise<boolean> {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/status`, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
 }

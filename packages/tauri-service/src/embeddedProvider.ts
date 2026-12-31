@@ -5,12 +5,18 @@ import { createLogger } from '@wdio/native-utils';
 import { throwIfAborted } from './errors.js';
 import { createLogCapture } from './logCapture.js';
 import { signalAndWaitForExit } from './processExit.js';
-import { appEnv, resolveStartTimeout } from './serviceConfig.js';
+import { appEnv, resolveDriverProvider, resolveStartTimeout } from './serviceConfig.js';
 import type { TauriServiceOptions } from './types.js';
 
 const log = createLogger('tauri-service', 'launcher');
 
-async function pollWebDriverStatus(port: number, signal: AbortSignal): Promise<void> {
+const DEFAULT_STATUS_POLL_TIMEOUT_MS = 5_000;
+
+async function pollWebDriverStatus(
+  port: number,
+  signal: AbortSignal,
+  requestTimeoutMs = DEFAULT_STATUS_POLL_TIMEOUT_MS,
+): Promise<void> {
   const statusUrl = `http://127.0.0.1:${port}/status`;
   log.debug(`Polling WebDriver status at ${statusUrl}...`);
 
@@ -20,7 +26,7 @@ async function pollWebDriverStatus(port: number, signal: AbortSignal): Promise<v
     const request = new AbortController();
     const onAbort = () => request.abort(signal.reason);
     signal.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => request.abort(), 5000);
+    const timer = setTimeout(() => request.abort(), requestTimeoutMs);
     try {
       const response = await fetch(statusUrl, { signal: request.signal });
       if (response.ok) {
@@ -131,7 +137,7 @@ export async function startEmbeddedDriver(
         logHandlers.push(handler);
       }
     }
-    await pollWebDriverStatus(port, startup.signal);
+    await pollWebDriverStatus(port, startup.signal, options.statusPollTimeout);
     if (process.platform === 'win32') {
       await sleep(500, undefined, { signal: startup.signal });
     }
@@ -227,7 +233,10 @@ export async function stopEmbeddedDriver(info: EmbeddedDriverInfo): Promise<void
 /**
  * Check if the embedded WebDriver server is reachable on the given port
  */
-export async function checkEmbeddedServerAlive(port: number, timeoutMs: number = 2000): Promise<boolean> {
+export async function checkEmbeddedServerAlive(
+  port: number,
+  timeoutMs = DEFAULT_STATUS_POLL_TIMEOUT_MS,
+): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/status`, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -238,15 +247,8 @@ export async function checkEmbeddedServerAlive(port: number, timeoutMs: number =
   }
 }
 
-/**
- * Check if embedded provider should be used
- * Returns true when no driverProvider is configured (embedded is the default)
- */
 export function isEmbeddedProvider(options: TauriServiceOptions): boolean {
-  if (options.driverProvider) {
-    return options.driverProvider === 'embedded';
-  }
-  return true;
+  return resolveDriverProvider(options) === 'embedded';
 }
 
 /**

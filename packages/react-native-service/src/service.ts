@@ -1,6 +1,6 @@
-import { triggerDeeplink } from '@wdio/native-mobile-core';
+import { rejectMultiremote, triggerDeeplink } from '@wdio/native-mobile-core';
 import type { ReactNativeServiceAPI } from '@wdio/native-types';
-import { createLogger } from '@wdio/native-utils';
+import { createLogger, isMultiremote } from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -45,6 +45,10 @@ export default class ReactNativeWorkerService {
   }
 
   async before(capabilities: ReactNativeCapabilities, _specs: string[], browser: WebdriverIO.Browser): Promise<void> {
+    if (isMultiremote(browser)) {
+      rejectMultiremote(browser, 'reactNative');
+      return;
+    }
     // this.options already has cap options merged from the constructor; read platform
     // directly from the capability so it's always fresh (not re-merged from this.options).
     // Normalise to lowercase for internal routing — the option and platformName both accept

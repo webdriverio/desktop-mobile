@@ -35,6 +35,13 @@ describe('Electrobun Execute - Data Types', () => {
     expect(await browser.electrobun.execute(() => null)).toBeNull();
   });
 
+  it('should return NaN, infinities, -0 and a BigInt as they are', async () => {
+    expect(await browser.electrobun.execute(() => Number.NaN)).toBeNaN();
+    expect(await browser.electrobun.execute(() => Number.NEGATIVE_INFINITY)).toBe(Number.NEGATIVE_INFINITY);
+    expect(await browser.electrobun.execute(() => -0)).toBe(-0);
+    expect(await browser.electrobun.execute(() => BigInt(10))).toBe(10n);
+  });
+
   it('should handle large return values', async () => {
     const result = await browser.electrobun.execute(() => {
       const large = [];

@@ -845,6 +845,40 @@ pub fn build_insert_run_script(run: &str) -> String {
   ))
 }
 
+/// `Input.dispatchKeyEvent` parameters for the keys sent as real presses on Windows. Keys that type or
+/// commit text aren't among them, because Chrome fires no `change` for text typed by JavaScript.
+#[cfg(any(target_os = "windows", test))]
+pub fn cdp_key_event(
+  key: &str,
+  is_down: bool,
+  modifiers: &ModifierState,
+) -> Option<serde_json::Value> {
+  let (js_key, js_code, key_code) = map_special_key(key)?;
+  if !matches!(
+    js_key,
+    "Escape"
+      | "PageUp"
+      | "PageDown"
+      | "Home"
+      | "End"
+      | "ArrowLeft"
+      | "ArrowUp"
+      | "ArrowRight"
+      | "ArrowDown"
+  ) {
+    return None;
+  }
+  let ModifierState { ctrl, shift, alt, meta } = *modifiers;
+  Some(serde_json::json!({
+    "type": if is_down { "rawKeyDown" } else { "keyUp" },
+    "key": js_key,
+    "code": js_code,
+    "windowsVirtualKeyCode": key_code,
+    "nativeVirtualKeyCode": key_code,
+    "modifiers": u32::from(alt) | u32::from(ctrl) << 1 | u32::from(meta) << 2 | u32::from(shift) << 3,
+  }))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -1794,6 +1828,49 @@ mod tests {
     let steps = plan_send_keys(&format!("20{BACKSPACE}26-10-21{SHIFT}"));
     assert_eq!(typed_text(&steps), "2026-10-21");
     assert_eq!(typed_text(&plan_send_keys(NULL_KEY)), "");
+  }
+
+  #[test]
+  fn cdp_key_event_describes_the_key_and_its_modifiers() {
+    let none = mods(false, false, false, false);
+    assert_eq!(
+      cdp_key_event(ESCAPE, true, &none),
+      Some(serde_json::json!({
+        "type": "rawKeyDown",
+        "key": "Escape",
+        "code": "Escape",
+        "windowsVirtualKeyCode": 27,
+        "nativeVirtualKeyCode": 27,
+        "modifiers": 0,
+      }))
+    );
+    assert_eq!(cdp_key_event(ESCAPE, false, &none).unwrap()["type"], "keyUp");
+    for (modifiers, bits) in [
+      (mods(false, false, true, false), 1),
+      (mods(true, false, false, false), 2),
+      (mods(false, false, false, true), 4),
+      (mods(false, true, false, false), 8),
+      (mods(true, true, true, true), 15),
+    ] {
+      assert_eq!(cdp_key_event(ARROW_DOWN, true, &modifiers).unwrap()["modifiers"], bits);
+    }
+  }
+
+  #[test]
+  fn cdp_key_event_covers_only_escape_and_the_navigation_keys() {
+    let none = mods(false, false, false, false);
+    let real: Vec<char> = special_key_range()
+      .filter(|ch| cdp_key_event(&ch.to_string(), true, &none).is_some())
+      .collect();
+    let expected: Vec<char> = ['\u{E00C}']
+      .into_iter()
+      .chain('\u{E00E}'..='\u{E015}')
+      .chain('\u{E054}'..='\u{E05B}')
+      .collect();
+    assert_eq!(real, expected);
+    for key in ["a", "\n", "\t", "\u{8}"] {
+      assert_eq!(cdp_key_event(key, true, &none), None);
+    }
   }
 
   #[test]

@@ -62,6 +62,56 @@ describe('Electrobun Multi-Window Support', () => {
     });
   });
 
+  describe('windows that open and close during a test', () => {
+    it('should list and switch to a window the app opens, then drop it once it closes', async () => {
+      const before = await browser.electrobun.listWindows();
+      let opened: string | undefined;
+
+      await browser.$('#open-window-button').click();
+      await browser.waitUntil(async () => {
+        opened = (await browser.electrobun.listWindows()).find((label) => !before.includes(label));
+        return opened !== undefined;
+      });
+      await browser.electrobun.switchWindow(opened as string);
+      await expect(browser.$('#second-marker')).toExist();
+
+      await browser.electrobun.switchWindow('main');
+      await browser.$('#close-window-button').click();
+      await browser.waitUntil(async () => !(await browser.electrobun.listWindows()).includes(opened as string));
+      await expect(browser.electrobun.switchWindow(opened as string)).rejects.toThrow();
+    });
+  });
+
+  describe('per-window mocks', () => {
+    afterEach(async () => {
+      await browser.electrobun.restoreAllMocks();
+    });
+
+    it('should keep a mock in the window it was created in after switching', async () => {
+      const callTarget = () =>
+        browser.electrobun.execute(() =>
+          (globalThis as unknown as { windowTarget: () => unknown }).windowTarget(),
+        ) as Promise<unknown>;
+      for (const label of ['window-1', 'main']) {
+        await browser.electrobun.switchWindow(label);
+        await browser.electrobun.execute((_eb, name) => {
+          (globalThis as unknown as { windowTarget: () => unknown }).windowTarget = () => `real ${name}`;
+        }, label);
+      }
+
+      const mock = await browser.electrobun.mock('windowTarget');
+      await browser.electrobun.switchWindow('window-1');
+      await mock.mockReturnValue('mocked');
+
+      expect(await callTarget()).toBe('real window-1');
+      await browser.electrobun.switchWindow('main');
+      expect(await callTarget()).toBe('mocked');
+      await browser.electrobun.switchWindow('window-1');
+      await mock.update();
+      expect(mock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('per-window execute', () => {
     it('should evaluate against the active window after switching', async () => {
       await browser.electrobun.switchWindow('window-1');

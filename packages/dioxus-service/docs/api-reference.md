@@ -12,8 +12,8 @@ Run JavaScript in the app's webview, with access to the app's Rust commands thro
 
 **Parameters:**
 
-- `script` (Function | string) - JavaScript code to execute. A function, or a string holding a function's source, gets a `DioxusAPIs` object (`dx`) and then `args`. Any other string runs as it would in `browser.execute()`, with `args` in `arguments`
-- `...args` (any[]) - Additional arguments passed to the script
+- `script` (Function | string) - JavaScript code to execute. A function, or a string holding a function's source, gets a `DioxusAPIs` object (`dx`) and then `args`. Any other string runs as an async function body, with `args` in `arguments`, and returns the value of a single expression
+- `...args` (any[]) - Additional arguments passed to the script. A function or symbol throws, as neither can be sent to the app
 
 **Returns:** `Promise<ReturnValue>`
 
@@ -411,7 +411,7 @@ Sync mock call data from the inner mock (app context) to the outer mock (test pr
 
 Temporarily use a different implementation while a callback runs, and return the callback's result. The callback runs in the app's webview like an `execute()` script, and receives the same `dx`. Both `implFn` and the callback are serialised and run in the app, so neither can read the test's variables or call WebdriverIO commands. The implementation is restored when the callback returns, or when its promise settles. Mocks are per window, so this rejects if the command isn't mocked in the current window.
 
-> **Note:** The callback has to settle within the script timeout, 30 seconds unless you change it with `browser.setTimeout({ script })`. With the embedded driver, one that never settles blocks every later command until the app restarts ([#913](https://github.com/webdriverio/desktop-mobile/issues/913)). Don't wait in it for something the test does next, such as a click. To give a UI action a temporary result, call `mockReturnValueOnce()` before the action instead.
+> **Note:** The callback has to settle within the script timeout, 30 seconds unless you change it with `browser.setTimeout({ script })`. If it doesn't, the call rejects, and the temporary implementation stays until you reset or restore the mock. Don't wait in it for something the test does next, such as a click. To give a UI action a temporary result, call `mockReturnValueOnce()` before the action instead.
 
 **Returns:** `Promise<ReturnValue>`
 

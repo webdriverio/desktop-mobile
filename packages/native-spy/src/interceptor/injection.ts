@@ -26,18 +26,51 @@ export function buildRegistrationCheckScript(mockName: string): string {
   return `() => typeof ${mockLookupExpr(mockName)} === 'function'`;
 }
 
-// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore
-const CALL_DATA_REPLACER = `function(_k, v) {
-    if (v === undefined) { return { __wdioUndefined: true }; }
-    if (v instanceof Error) { return { __wdioError: true, name: v.name, message: v.message, stack: v.stack }; }
-    return v;
+// JSON writes a repeated object out each time, so a graph of them can grow until the app runs out of memory.
+const CALL_DATA_MAX_REPEATS = 100_000;
+// Covers what the repeat limit can't see, such as a toJSON that returns a new object each time. Going over it
+// throws, as JSON.stringify would keep calling toJSON after a marker.
+const CALL_DATA_MAX_OBJECTS = 1_000_000;
+// Returning a deeply nested value over CDP can crash the app.
+const CALL_DATA_MAX_DEPTH = 100;
+// JSON has no `undefined` and no `Error`, so mark both for `parseCallData` to restore.
+const CALL_DATA_REPLACER = `function() {
+    var seen = new WeakSet();
+    var ancestors = [];
+    var repeats = 0;
+    var objects = 0;
+    return function(_k, v) {
+      // JSON.stringify calls this with the object that holds v as \`this\`
+      while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) { ancestors.pop(); }
+      // Inside an object or array, leave a function to JSON
+      if (typeof v === 'function') { return ancestors.length === 0 ? '[Function]' : v; }
+      if (v === undefined) {
+        var marker = { __wdioUndefined: true };
+        ancestors.push(marker);
+        return marker;
+      }
+      if (v === null || typeof v !== 'object') { return v; }
+      if (ancestors.indexOf(v) !== -1) { return '[Circular]'; }
+      if (++objects > ${CALL_DATA_MAX_OBJECTS}) { throw new Error('too many values to copy'); }
+      if (ancestors.length >= ${CALL_DATA_MAX_DEPTH}) { return '[Too deep]'; }
+      if (seen.has(v)) {
+        repeats += 1 + Object.keys(v).length;
+        if (repeats > ${CALL_DATA_MAX_REPEATS}) { return '[Repeated]'; }
+      }
+      seen.add(v);
+      var copied = v instanceof Error
+        ? { __wdioError: true, name: v.name, message: v.message, stack: v.stack }
+        : v;
+      ancestors.push(copied);
+      return copied;
+    };
   }`;
 
 const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
   const copy = (v) => {
     try {
-      const json = JSON.stringify(v, replacer);
-      // JSON can't encode a function or symbol, so it reads as null in an argument list and as undefined in a result
+      const json = JSON.stringify(v, replacer());
+      // JSON can't encode a symbol, so it reads as null in an argument list and as undefined in a result
       return json === undefined ? undefined : JSON.parse(json);
     } catch (e) {
       return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
@@ -50,6 +83,14 @@ const CALL_DATA_COPY_HELPERS = `const replacer = ${CALL_DATA_REPLACER};
     return value === undefined ? { type: r.type } : { type: r.type, value };
   });`;
 
+// The end of a page-side read: returns a copy of `m`, the inner mock's `.mock`.
+export const CALL_DATA_SNAPSHOT = `${CALL_DATA_COPY_HELPERS}
+  return {
+    calls: copyCalls(m.calls || []),
+    results: copyResults(m.results || []),
+    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
+  };`;
+
 /**
  * The page-side read of a mock's calls and results. Each value is copied on its own, so one that can't be,
  * such as a BigInt, becomes a marker without losing the rest.
@@ -59,12 +100,7 @@ export function buildCallDataReadScript(paramName: string, mockName: string): st
   const mockObj = ${mockLookupExpr(mockName)};
   if (!mockObj?.mock) { return { calls: [], results: [], invocationCallOrder: [] }; }
   const m = mockObj.mock;
-  ${CALL_DATA_COPY_HELPERS}
-  return {
-    calls: copyCalls(m.calls || []),
-    results: copyResults(m.results || []),
-    invocationCallOrder: JSON.parse(JSON.stringify(m.invocationCallOrder || [])),
-  };
+  ${CALL_DATA_SNAPSHOT}
 }`;
 }
 

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +28,7 @@ use windows_core::BOOL;
 
 use crate::platform::alert_state::{AlertState, AlertStateManager, AlertType, PendingAlert};
 use crate::platform::{
-  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId,
+  deserialize_arg_js, script_result_refs_js, wrap_script_for_frame_context, FrameId, ModifierState,
   PlatformExecutor, PrintOptions,
 };
 use crate::server::response::WebDriverErrorResponse;
@@ -63,8 +63,6 @@ impl ScriptExecutionLocks {
 #[derive(Default)]
 pub struct AsyncScriptState {
   pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
-  /// Track which webviews have native handlers registered (by window label)
-  registered_handlers: Mutex<HashSet<String>>,
 }
 
 impl AsyncScriptState {
@@ -90,16 +88,6 @@ impl AsyncScriptState {
   pub fn cancel(&self, id: &str) {
     if let Ok(mut pending) = self.pending.lock() {
       pending.remove(id);
-    }
-  }
-
-  /// Check if a handler is registered for a window label, and mark it as registered if not.
-  /// Returns true if the handler was already registered, false if it needs to be registered.
-  pub fn mark_handler_registered(&self, label: &str) -> bool {
-    if let Ok(mut handlers) = self.registered_handlers.lock() {
-      !handlers.insert(label.to_string())
-    } else {
-      false
     }
   }
 }
@@ -214,18 +202,99 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
       Err(_) => Err(WebDriverErrorResponse::script_timeout()),
     }
   }
+
+  async fn call_cdp_method(
+    &self,
+    method: &str,
+    params_json: &str,
+  ) -> Result<(), WebDriverErrorResponse> {
+    let locks = self.window.state::<ScriptExecutionLocks>();
+    let lock = locks.get(self.window.label());
+    let _guard = lock.lock().await;
+
+    let (tx, rx) = oneshot::channel();
+    let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
+    let method_owned = method.to_string();
+    let params_owned = params_json.to_string();
+
+    let result = self.window.with_webview({
+      let tx = tx.clone();
+      move |webview| unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+
+        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+          let method_hstring = HSTRING::from(&method_owned);
+          let params_hstring = HSTRING::from(&params_owned);
+
+          let done = tx.clone();
+          let handler =
+            CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _json| {
+              if let Ok(mut guard) = done.lock() {
+                if let Some(tx) = guard.take() {
+                  let _ = tx.send(result.map_err(|e| format!("CDP method failed: {e:?}")));
+                }
+              }
+              Ok(())
+            }));
+
+          if let Err(e) = webview2.CallDevToolsProtocolMethod(
+            PCWSTR(method_hstring.as_ptr()),
+            PCWSTR(params_hstring.as_ptr()),
+            &handler,
+          ) {
+            tracing::error!("CallDevToolsProtocolMethod '{method_owned}' failed: {e:?}");
+            if let Ok(mut guard) = tx.lock() {
+              if let Some(tx) = guard.take() {
+                let _ = tx.send(Err(format!("CallDevToolsProtocolMethod failed: {e:?}")));
+              }
+            }
+          }
+        } else {
+          tracing::error!("Failed to get CoreWebView2 for CDP call");
+          if let Ok(mut guard) = tx.lock() {
+            if let Some(tx) = guard.take() {
+              let _ = tx.send(Err("Failed to get CoreWebView2".to_string()));
+            }
+          }
+        }
+      }
+    });
+
+    if let Err(e) = result {
+      tracing::error!("with_webview failed for CDP call: {e}");
+      if let Ok(mut guard) = tx.lock() {
+        if let Some(tx) = guard.take() {
+          let _ = tx.send(Err(e.to_string()));
+        }
+      }
+    }
+
+    let timeout = std::time::Duration::from_millis(self.timeouts.script_ms);
+    match tokio::time::timeout(timeout, rx).await {
+      Ok(Ok(Ok(()))) => Ok(()),
+      Ok(Ok(Err(error))) => Err(WebDriverErrorResponse::unknown_error(&error)),
+      Ok(Err(_)) => {
+        tracing::error!("Channel closed unexpectedly during CDP call");
+        Err(WebDriverErrorResponse::unknown_error("Channel closed"))
+      }
+      Err(_) => Err(WebDriverErrorResponse::script_timeout()),
+    }
+  }
 }
 
 /// Registers `WebView2` handlers when a webview is created, and turns on focus emulation if a
-/// WebDriver session has started. The plugin's `on_webview_ready` hook calls it, so the script dialog
-/// handler is registered before any navigation completes.
+/// WebDriver session has started. The plugin's `on_webview_ready` hook calls it for every webview, so a
+/// window reopened under the same label gets its own handlers, and before any navigation completes.
 pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   // Get per-window alert state from the manager
   let manager = webview.app_handle().state::<AlertStateManager>();
   let alert_state = manager.get_or_create(webview.label());
+  let app = webview.app_handle().clone();
 
   let _ = webview.with_webview(move |webview| unsafe {
     if let Ok(webview2) = core_webview2(&webview) {
+      register_message_handler(&webview2, app.state::<AsyncScriptState>().inner());
+
       if FOCUS_EMULATION.load(Ordering::SeqCst) {
         emulate_page_focus(&webview2);
       }
@@ -322,6 +391,25 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let lock = locks.get(self.window.label());
     let _guard = lock.lock().await;
     self.evaluate_js_inner(script, &self.frame_context).await
+  }
+
+  // =========================================================================
+  // Keyboard
+  // =========================================================================
+
+  async fn dispatch_key_event(
+    &self,
+    key: &str,
+    is_down: bool,
+    modifiers: &ModifierState,
+  ) -> Result<(), WebDriverErrorResponse> {
+    match crate::platform::key_input::cdp_key_event(key, is_down, modifiers) {
+      // Input.dispatchKeyEvent can't target a frame.
+      Some(params) if self.frame_context.is_empty() => {
+        self.call_cdp_method("Input.dispatchKeyEvent", &params.to_string()).await
+      }
+      _ => self.dispatch_key_event_js(key, is_down, modifiers).await,
+    }
   }
 
   // =========================================================================
@@ -625,24 +713,6 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     // Get async state and register this operation
     let app = self.window.app_handle().clone();
     let async_state = app.state::<AsyncScriptState>();
-    let label = self.window.label().to_string();
-
-    // Register handler if not already registered for this window
-    if !async_state.mark_handler_registered(&label) {
-      let app_clone = app.clone();
-      let handler_result = self.window.with_webview(move |webview| unsafe {
-        if let Ok(webview2) = core_webview2(&webview) {
-          let state = app_clone.state::<AsyncScriptState>();
-          register_message_handler(&webview2, state.inner());
-        }
-      });
-
-      if let Err(e) = handler_result {
-        return Err(WebDriverErrorResponse::unknown_error(&format!(
-          "Failed to register message handler: {e}"
-        )));
-      }
-    }
 
     let rx = async_state.register(async_id.clone());
 

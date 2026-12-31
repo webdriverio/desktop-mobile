@@ -48,8 +48,8 @@
     "@tauri-apps/api": "2.13.0",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "^0.28.2",
-    "jsdom": "^31.0.1",
-    "tsx": "^4.23.15",
+    "jsdom": "^31.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "5.1.2"
   },

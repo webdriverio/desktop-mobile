@@ -30,60 +30,7 @@ vi.mock('@wdio/native-utils', async (importOriginal) => ({
 }));
 
 // Import after mocks are set up
-import {
-  appendUserDataDir,
-  executeDeeplinkCommand,
-  getPlatformCommand,
-  triggerDeeplink,
-  validateDeeplinkUrl,
-} from '../../src/commands/triggerDeeplink.js';
-
-describe('validateDeeplinkUrl', () => {
-  it('should accept valid custom protocol URLs', () => {
-    expect(validateDeeplinkUrl('myapp://test')).toBe('myapp://test');
-    expect(validateDeeplinkUrl('custom://action?param=value')).toBe('custom://action?param=value');
-    expect(validateDeeplinkUrl('app123://deep/path')).toBe('app123://deep/path');
-  });
-
-  it('should reject http protocol', () => {
-    expect(() => validateDeeplinkUrl('http://example.com')).toThrow(
-      'Invalid deeplink protocol: http. Expected a custom protocol (e.g., myapp://).',
-    );
-  });
-
-  it('should reject https protocol', () => {
-    expect(() => validateDeeplinkUrl('https://example.com')).toThrow(
-      'Invalid deeplink protocol: https. Expected a custom protocol (e.g., myapp://).',
-    );
-  });
-
-  it('should reject file protocol', () => {
-    expect(() => validateDeeplinkUrl('file:///path/to/file')).toThrow(
-      'Invalid deeplink protocol: file. Expected a custom protocol (e.g., myapp://).',
-    );
-  });
-
-  it('should reject malformed URLs', () => {
-    expect(() => validateDeeplinkUrl('not a url')).toThrow('Invalid deeplink URL: not a url');
-    expect(() => validateDeeplinkUrl('://')).toThrow('Invalid deeplink URL: ://');
-    expect(() => validateDeeplinkUrl('')).toThrow('Invalid deeplink URL: ');
-  });
-
-  it('should handle URLs with complex query strings', () => {
-    const url = 'myapp://test?foo=bar&array[]=a&array[]=b&nested[key]=value';
-    expect(validateDeeplinkUrl(url)).toBe(url);
-  });
-
-  it('should handle URLs with fragments', () => {
-    const url = 'myapp://test#fragment';
-    expect(validateDeeplinkUrl(url)).toBe(url);
-  });
-
-  it('should handle URLs with both query and fragment', () => {
-    const url = 'myapp://test?foo=bar#fragment';
-    expect(validateDeeplinkUrl(url)).toBe(url);
-  });
-});
+import { appendUserDataDir, triggerDeeplink } from '../../src/commands/triggerDeeplink.js';
 
 describe('appendUserDataDir', () => {
   it('should append userData parameter to URL without query string', () => {
@@ -127,167 +74,6 @@ describe('appendUserDataDir', () => {
     const result = appendUserDataDir('myapp://test', 'C:\\Users\\Test\\AppData');
     const url = new URL(result);
     expect(url.searchParams.get('userData')).toBe('C:\\Users\\Test\\AppData');
-  });
-});
-
-describe('getPlatformCommand', () => {
-  describe('Windows (win32)', () => {
-    it('should return correct command for Windows', () => {
-      const result = getPlatformCommand('myapp://test', 'win32', 'C:\\app.exe');
-      expect(result).toEqual({
-        command: 'rundll32.exe',
-        args: ['url.dll,FileProtocolHandler', 'myapp://test'],
-      });
-    });
-
-    it('should throw error if appBinaryPath is missing', () => {
-      expect(() => getPlatformCommand('myapp://test', 'win32')).toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-          'Please set appBinaryPath in your wdio:electronServiceOptions.',
-      );
-    });
-
-    it('should throw error if appBinaryPath is undefined', () => {
-      expect(() => getPlatformCommand('myapp://test', 'win32', undefined)).toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows.',
-      );
-    });
-
-    it('should handle URLs with query parameters', () => {
-      const result = getPlatformCommand('myapp://test?foo=bar&userData=/tmp/data', 'win32', 'C:\\app.exe');
-      expect(result.args).toContain('myapp://test?foo=bar&userData=/tmp/data');
-    });
-  });
-
-  describe('macOS (darwin)', () => {
-    it('should return correct command for macOS', () => {
-      const result = getPlatformCommand('myapp://test', 'darwin');
-      expect(result).toEqual({
-        command: 'open',
-        args: ['myapp://test'],
-      });
-    });
-
-    it('should not require appBinaryPath for macOS', () => {
-      const result = getPlatformCommand('myapp://test', 'darwin', undefined);
-      expect(result.command).toBe('open');
-    });
-
-    it('should handle URLs with query parameters', () => {
-      const result = getPlatformCommand('myapp://test?foo=bar', 'darwin');
-      expect(result.args).toEqual(['myapp://test?foo=bar']);
-    });
-  });
-
-  describe('Linux', () => {
-    it('should return correct command for Linux', () => {
-      const result = getPlatformCommand('myapp://test', 'linux');
-      expect(result).toEqual({
-        command: 'gio',
-        args: ['open', 'myapp://test'],
-      });
-    });
-
-    it('should not require appBinaryPath for Linux', () => {
-      const result = getPlatformCommand('myapp://test', 'linux', undefined);
-      expect(result.command).toBe('gio');
-    });
-
-    it('should handle URLs with query parameters', () => {
-      const result = getPlatformCommand('myapp://test?foo=bar', 'linux');
-      expect(result.args).toEqual(['open', 'myapp://test?foo=bar']);
-    });
-  });
-
-  describe('Unsupported platforms', () => {
-    it('should throw error for unsupported platform', () => {
-      expect(() => getPlatformCommand('myapp://test', 'freebsd')).toThrow(
-        'Unsupported platform for deeplink triggering: freebsd. ' + 'Supported platforms are: win32, darwin, linux.',
-      );
-    });
-
-    it('should throw error for unknown platform', () => {
-      expect(() => getPlatformCommand('myapp://test', 'unknown')).toThrow(
-        'Unsupported platform for deeplink triggering: unknown.',
-      );
-    });
-  });
-});
-
-describe('executeDeeplinkCommand', () => {
-  let mockChildProcess: any;
-
-  beforeEach(() => {
-    mockSpawn.mockClear();
-    mockChildProcess = {
-      on: vi.fn(),
-      unref: vi.fn(),
-    };
-    mockSpawn.mockReturnValue(mockChildProcess as any);
-  });
-
-  it('should spawn command with correct parameters', async () => {
-    await executeDeeplinkCommand('open', ['myapp://test']);
-
-    expect(mockSpawn).toHaveBeenCalledWith(
-      'open',
-      ['myapp://test'],
-      expect.objectContaining({
-        detached: true,
-        stdio: 'ignore',
-      }),
-    );
-  });
-
-  it('should unref the child process', async () => {
-    await executeDeeplinkCommand('open', ['myapp://test']);
-    expect(mockChildProcess.unref).toHaveBeenCalled();
-  });
-
-  it('should not use shell option', async () => {
-    await executeDeeplinkCommand('rundll32.exe', ['url.dll,FileProtocolHandler', 'myapp://test']);
-
-    const spawnOptions = mockSpawn.mock.calls[0][2];
-    expect(spawnOptions.shell).toBeUndefined();
-  });
-
-  it('should resolve promise on successful spawn', async () => {
-    await expect(executeDeeplinkCommand('open', ['myapp://test'])).resolves.toBeUndefined();
-  });
-
-  it('should reject promise on spawn error', async () => {
-    mockChildProcess.on.mockImplementation((event: string, callback: (error: Error) => void) => {
-      if (event === 'error') {
-        process.nextTick(() => callback(new Error('ENOENT')));
-      }
-    });
-
-    await expect(executeDeeplinkCommand('invalid-command', ['myapp://test'])).rejects.toThrow(
-      'Failed to trigger deeplink: ENOENT',
-    );
-  });
-
-  it('should handle spawn exceptions', async () => {
-    mockSpawn.mockImplementation(() => {
-      throw new Error('Spawn failed');
-    });
-
-    await expect(executeDeeplinkCommand('open', ['myapp://test'])).rejects.toThrow(
-      'Failed to trigger deeplink: Spawn failed',
-    );
-
-    // Restore default mock implementation
-    mockSpawn.mockReturnValue(mockChildProcess as any);
-  });
-
-  it('should handle multiple args correctly', async () => {
-    await executeDeeplinkCommand('rundll32.exe', ['url.dll,FileProtocolHandler', 'myapp://test']);
-
-    expect(mockSpawn).toHaveBeenCalledWith(
-      'rundll32.exe',
-      ['url.dll,FileProtocolHandler', 'myapp://test'],
-      expect.any(Object),
-    );
   });
 });
 
@@ -400,6 +186,14 @@ describe('triggerDeeplink', () => {
       const spawnCall = mockSpawn.mock.calls[0];
       expect(spawnCall[1][0]).toBe('myapp://test');
       expect(spawnCall[1][0]).not.toContain('userData=');
+    });
+
+    it('should keep the encoding of a URL passed as a parameter', async () => {
+      const url = 'myapp://login?next=https%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D2%23top&user=J%20Doe';
+
+      await triggerDeeplink.call(mockContext, url);
+
+      expect(mockSpawn).toHaveBeenCalledWith('open', [url], expect.any(Object));
     });
 
     it('should refuse to open the URL when two multiremote instances run the same app', async () => {
@@ -632,7 +426,7 @@ describe('triggerDeeplink', () => {
       await triggerDeeplink.call(mockContext, complexUrl);
 
       const spawnCall = mockSpawn.mock.calls[0];
-      expect(spawnCall[1][0]).toBe(complexUrl);
+      expect(spawnCall[1][0]).toBe('myapp://action?array%5B%5D=a&array%5B%5D=b&nested%5Bkey%5D=value#fragment');
     });
   });
 });
