@@ -63,9 +63,9 @@ clear, and `C` for a cache or silent-pass trap. Each time one was seen is in
 
 ### F9: Android launcher dialog covers the app
 
-- **Signature:** `Error: element ("~counter") still not displayed after 30000ms`, and in the package test `✖ should find a native element via accessibility id`. Specs that only use `execute` or `mock` pass. Tell: in the `e2e-logs-react-native-*` artifact, `page-source.log` holds only a dialog that says `Pixel Launcher isn't responding`
+- **Signature:** `Error: element ("~counter") still not displayed after 30000ms`, and in the package test `✖ should find a native element via accessibility id`. Specs that only use `execute` or `mock` pass. Tell: in the `e2e-logs-react-native-*` artifact, `page-source.log` holds only a dialog that says `Pixel Launcher isn't responding`, or names another system app, such as `googlesdksetup`
 - **Jobs typically hit:** `E2E - React Native [Android] - standard` (either architecture)
-- **Status / fix:** **Fixed** in #1360, which turns these dialogs off. The emulator's launcher hangs, and Android's dialog stays on top of the app for the rest of the job, so spec retries fail too. If it comes back on a run with that fix, look again
+- **Status / fix:** Unfixed. The emulator's launcher hangs, and Android's dialog stays on top of the app for the rest of the job, so spec retries fail too. #1360 turns these dialogs off after the emulator boots, but #1367 hit one on a run with that change
 
 ### F10: Unit/integration suite hang (SIGINT/130)
 
@@ -172,8 +172,8 @@ Not the PR's fault, but not flakes either.
 
 Ranked by recurrence × fixability observed so far:
 
-1. **F9 (Android launcher dialog)** — was the most frequent. #1360 should have fixed it, so watch for it.
-2. **F2 (Electron Windows E2E teardown)** — recurs on every full-matrix run; no owner. Best next target.
+1. **F9 (Android launcher dialog)** — the most frequent: 13 of the 93 jobs that finished on 25–31 December. #1360 didn't stop it. Best next target.
+2. **F2 (Electron Windows E2E teardown)** — recurs on every full-matrix run; no owner.
 3. **C4 (inline docker false green)** — silent, actively hiding failures; cheap to fix.
 4. **F5 / F3 / F4** — lower-frequency transients, partly upstream (CEF, Docker distros).
 5. **E3 / E4 (deterministic)** — not flakes; fix when a docker fixture next trips them, don't retry.

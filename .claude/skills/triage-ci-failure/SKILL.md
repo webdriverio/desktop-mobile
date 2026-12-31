@@ -15,11 +15,12 @@ Get the run from the PR's checks, then list its failures in every attempt:
 
 ```sh
 R=webdriverio/desktop-mobile
-gh api "repos/$R/actions/runs/<run>/jobs?per_page=100&filter=all" --paginate --jq '.jobs[]
+gh api "repos/$R/actions/runs/<run>/jobs?per_page=50&filter=all" --paginate --jq '.jobs[]
   | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
-  | "attempt \(.run_attempt)  \(.id)  \(.conclusion)  \(.name)"'
+  | "attempt \(.run_attempt)  \(.started_at)  \(.id)  \(.conclusion)  \(.name)"'
 ```
 
+- **The same start time in two attempts is one result.** GitHub lists a job that wasn't rerun again under each new attempt.
 - **`CI Summary` only repeats the others.** The jobs it needs, in `ci-status` in `ci.yml`, are the required ones. A failure in any other job doesn't block the PR, but mention it.
 - **Cancelled jobs** usually mean that a newer push replaced the run. Triage the newest run instead. But a job that hits its `timeout-minutes` is also reported as `cancelled`, so check which it was:
 

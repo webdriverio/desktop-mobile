@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatHistory, type Job } from '../../scripts/ci-job-history.ts';
+import { formatHistory, type Job, withoutCopies } from '../../scripts/ci-job-history.ts';
 
 function job(conclusion: string | null, overrides: Partial<Job> = {}): Job {
   return {
@@ -14,6 +14,19 @@ function job(conclusion: string | null, overrides: Partial<Job> = {}): Job {
     ...overrides,
   };
 }
+
+describe('withoutCopies', () => {
+  it('should keep the first listing of a job that was not rerun', () => {
+    const original = job('success');
+    const copy = job('success', { id: 6, run_attempt: 2 });
+    expect(withoutCopies([copy, original])).toEqual([original]);
+  });
+
+  it('should keep every result of a job that was rerun', () => {
+    const jobs = [job('failure'), job('success', { id: 6, run_attempt: 2, started_at: '2026-12-28T11:00:00Z' })];
+    expect(withoutCopies(jobs)).toEqual(jobs);
+  });
+});
 
 describe('formatHistory', () => {
   it('should show how each job ended', () => {

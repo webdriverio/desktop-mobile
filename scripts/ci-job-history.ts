@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 const REPO = 'webdriverio/desktop-mobile';
 const PARALLEL_REQUESTS = 8;
+const ATTEMPTS = 3;
 
 const exec = promisify(execFile);
 
@@ -17,6 +18,19 @@ export interface Job {
   conclusion: string | null;
   started_at: string;
   completed_at: string;
+}
+
+// When only some jobs are rerun, GitHub lists the others again under the new attempt, with new ids.
+export function withoutCopies(jobs: Job[]): Job[] {
+  const originals = new Map<string, Job>();
+  for (const job of jobs) {
+    const key = `${job.run_id} ${job.started_at} ${job.name}`;
+    const known = originals.get(key);
+    if (!known || job.run_attempt < known.run_attempt) {
+      originals.set(key, job);
+    }
+  }
+  return [...originals.values()];
 }
 
 export function formatHistory(jobs: Job[], unreadRuns: number): string {
@@ -51,12 +65,25 @@ async function gh(args: string[]): Promise<string> {
 }
 
 async function fetchJobs(runId: string): Promise<Job[]> {
-  const path = `repos/${REPO}/actions/runs/${runId}/jobs?per_page=100&filter=all`;
+  // GitHub often answers 502 for runs with several attempts at 100 jobs a page.
+  const path = `repos/${REPO}/actions/runs/${runId}/jobs?per_page=50&filter=all`;
   const lines = await gh(['api', path, '--paginate', '--jq', '.jobs[] | @json']);
   return lines
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+}
+
+async function fetchJobsWithRetry(runId: string): Promise<Job[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchJobs(runId);
+    } catch (error) {
+      if (attempt === ATTEMPTS) {
+        throw error;
+      }
+    }
+  }
 }
 
 async function main(): Promise<void> {
@@ -74,7 +101,7 @@ async function main(): Promise<void> {
   const worker = async () => {
     for (let runId = queue.shift(); runId; runId = queue.shift()) {
       try {
-        jobs.push(...(await fetchJobs(runId)));
+        jobs.push(...(await fetchJobsWithRetry(runId)));
       } catch {
         unreadRuns++;
       }
@@ -82,7 +109,7 @@ async function main(): Promise<void> {
   };
   await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, worker));
 
-  const matching = jobs.filter(({ name }) => name.includes(jobName));
+  const matching = withoutCopies(jobs).filter(({ name }) => name.includes(jobName));
   matching.sort((a, b) => b.started_at.localeCompare(a.started_at));
   console.log(formatHistory(matching, unreadRuns));
 }
