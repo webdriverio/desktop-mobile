@@ -17,6 +17,8 @@ export interface HermesTargetOptions {
   deviceNames?: string[];
   /** Other workers' devices use the same Metro, so never fall back to an app on another device. */
   sharedMetro?: boolean;
+  /** Throw as soon as two devices have the same name, instead of on the last attempt. */
+  failOnNameClash?: boolean;
 }
 
 /**
@@ -60,7 +62,7 @@ const onSeveralDevices = (targets: MetroTarget[]): boolean => {
  * only used on the last attempt.
  */
 export const createHermesSelector =
-  ({ deviceNames = [], sharedMetro = false }: HermesTargetOptions = {}): SelectTarget =>
+  ({ deviceNames = [], sharedMetro = false, failOnNameClash = false }: HermesTargetOptions = {}): SelectTarget =>
   (targets: DebuggerList, isLastAttempt = false): Debugger | undefined => {
     const connectable: MetroTarget[] = targets.filter(isConnectable);
     const hinted = connectable.filter(looksLikeHermes);
@@ -85,7 +87,7 @@ export const createHermesSelector =
     const candidates = onDevice.length > 0 ? onDevice : pool;
     if (sharedMetro && onSeveralDevices(candidates)) {
       // One of them can be a closed connection that Metro still lists
-      if (!isLastAttempt) {
+      if (!isLastAttempt && !failOnNameClash) {
         return undefined;
       }
       throw new TargetSelectionError(

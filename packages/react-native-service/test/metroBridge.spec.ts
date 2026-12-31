@@ -104,18 +104,18 @@ describe('MetroBridge', () => {
     expect(getDeviceNames).toHaveBeenCalledTimes(2);
   });
 
-  it('should not wait again for a name clash that outlasted the retries', async () => {
+  it('should keep the retries but fail on the next name clash after one outlasted them', async () => {
     const metro = new MetroBridge({ platform: 'ios', connectionRetryCount: 60, getDeviceNames: async () => ['A'] });
     h.connect.mockRejectedValueOnce(new TargetSelectionError('clash'));
     await expect(metro.connect()).rejects.toThrow('clash');
-    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60 });
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: false });
 
     h.connect.mockRejectedValueOnce(new Error('not found'));
     await expect(metro.connect()).rejects.toThrow('not found');
-    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 0 });
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: true });
 
     await metro.connect();
-    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60 });
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: false });
   });
 
   it('should throw when the bridge is accessed before connect()', () => {

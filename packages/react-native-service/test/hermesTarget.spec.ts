@@ -102,6 +102,12 @@ describe('createHermesSelector', () => {
       expect(() => select(targets, true)).toThrow(TargetSelectionError);
     });
 
+    it('should throw at once for a repeated name clash, but still wait for an app that is missing', () => {
+      const select = createHermesSelector({ deviceNames: ['A'], sharedMetro: true, failOnNameClash: true });
+      expect(() => select([app('a1', 'A'), app('a2', 'A')], false)).toThrow(TargetSelectionError);
+      expect(select([app('b', 'B')], false)).toBeUndefined();
+    });
+
     it("should take the newest app when two devices have the same name and Metro isn't shared", () => {
       const select = createHermesSelector({ deviceNames: ['A'] });
       expect(select([app('a1', 'A'), app('a2', 'A')])?.id).toBe('a2');

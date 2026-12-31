@@ -19,7 +19,7 @@ const defaultAdbReverse: AdbReverse = async (port, udid) => {
   await execFileAsync('adb', [...(udid ? ['-s', udid] : []), 'reverse', `tcp:${port}`, `tcp:${port}`]);
 };
 
-export interface MetroBridgeOptions extends Omit<HermesBridgeOptions, 'deviceNames'> {
+export interface MetroBridgeOptions extends Omit<HermesBridgeOptions, 'deviceNames' | 'failOnNameClash'> {
   /** Reads the names React Native may give the worker's device. Called on each connect until it returns some. */
   getDeviceNames?: () => Promise<string[]>;
   /** Target platform; `android` triggers the best-effort `adb reverse` step. */
@@ -110,7 +110,7 @@ export class MetroBridge {
       ...this.#options,
       deviceNames: this.#deviceNames,
       // A clash that outlasted the retries once is real, so report it before the test times out
-      ...(this.#nameClash && { connectionRetryCount: 0 }),
+      failOnNameClash: this.#nameClash,
     });
     try {
       await bridge.connect();
