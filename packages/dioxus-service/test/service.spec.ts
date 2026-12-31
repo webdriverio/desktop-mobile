@@ -249,6 +249,25 @@ describe('DioxusWorkerService', () => {
     });
   });
 
+  describe('beforeHook()', () => {
+    it('should restore old mocks before beforeEach, and only clear the calls of the mocks it creates', async () => {
+      const browser = makeBrowser();
+      const service = new DioxusWorkerService({ restoreMocks: true }, {});
+      await service.before({}, [], browser);
+      const oldMock = fakeMock('dioxus.old');
+      mockStore.setMock(browser, oldMock);
+
+      await service.beforeHook({}, {}, 'beforeEach');
+      const newMock = fakeMock('dioxus.new');
+      mockStore.setMock(browser, newMock);
+      await service.beforeTest({}, {});
+
+      expect(oldMock.mockRestore).toHaveBeenCalledOnce();
+      expect(newMock.mockRestore).not.toHaveBeenCalled();
+      expect(newMock.mockClear).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('in multiremote', () => {
     type InstanceApi = Installed['dioxus'];
 

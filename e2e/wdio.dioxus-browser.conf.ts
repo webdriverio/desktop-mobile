@@ -57,6 +57,7 @@ export const config: WebdriverIO.Config = {
       browserName: 'dioxus',
       'wdio:dioxusServiceOptions': {
         mode: 'browser',
+        restoreMocks: true,
       },
     },
   ],

@@ -253,7 +253,7 @@ devServerUrl: 'http://localhost:8080';
 
 ### `clearMocks` (boolean, optional)
 
-If `true`, all mock call history is cleared before each test. Equivalent to calling `browser.dioxus.clearAllMocks()` in a `beforeEach`.
+If `true`, all mock call history is cleared before each test, including calls made in its `beforeEach` hooks.
 
 **Default:** `false`
 
@@ -261,7 +261,7 @@ If `true`, all mock call history is cleared before each test. Equivalent to call
 
 ### `resetMocks` (boolean, optional)
 
-If `true`, all mocks are reset (implementation + history) before each test. Equivalent to `browser.dioxus.resetAllMocks()` in a `beforeEach`.
+If `true`, all mocks are reset (implementation + history) before each test's `beforeEach` hooks. Mocks set up in those hooks keep their implementation, and their call history is cleared before the test.
 
 **Default:** `false`
 
@@ -269,9 +269,11 @@ If `true`, all mocks are reset (implementation + history) before each test. Equi
 
 ### `restoreMocks` (boolean, optional)
 
-If `true`, all mocks are restored to their original implementations before each test. Equivalent to `browser.dioxus.restoreAllMocks()` in a `beforeEach`.
+If `true`, all mocks are restored to their original implementations before each test's `beforeEach` hooks. Mocks created in those hooks stay in place, and their call history is cleared before the test.
 
 **Default:** `false`
+
+With `resetMocks` or `restoreMocks`, set up mocks in `beforeEach` or in the test. A mock set up in `before`, or in a root hook loaded through `mochaOpts.require`, is cleaned up before the first `beforeEach`.
 
 To limit one of these to some commands, call `browser.dioxus.clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 

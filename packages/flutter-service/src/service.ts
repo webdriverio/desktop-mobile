@@ -7,7 +7,7 @@ import {
   triggerDeeplink,
 } from '@wdio/native-mobile-core';
 import type { FlutterServiceAPI } from '@wdio/native-types';
-import { createLogger, isMultiremote } from '@wdio/native-utils';
+import { createLogger, isMultiremote, MockCleanup, type MockCleanupPhase, widestMockOp } from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -35,12 +35,15 @@ import { discoverVmServiceUrl } from './vmServiceDiscovery.js';
 
 const log = createLogger(SERVICE_NAME, 'service');
 
+const BULK_MOCK_OPS = { mockClear: clearAllMocks, mockReset: resetAllMocks, mockRestore: restoreAllMocks };
+
 export default class FlutterWorkerService {
   private options: FlutterServiceGlobalOptions;
   private client: VmServiceClient | undefined;
   private store: FlutterMockStore | undefined;
   private platform: 'android' | 'ios' | undefined;
   private browser: WebdriverIO.Browser | undefined;
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
   private vmServiceUrl: string | undefined;
 
   constructor(options: FlutterServiceGlobalOptions, capabilities: FlutterCapabilities) {
@@ -216,26 +219,28 @@ export default class FlutterWorkerService {
     }
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest(): Promise<void> {
-    const store = this.store;
-    const wantsLifecycle = this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks;
-    // Run the lifecycle even if the socket dropped mid-test: each op resolves the client lazily
-    // (reconnect-on-demand). No mocks → no-op (and no reconnect attempt).
-    if (!store || !wantsLifecycle || store.getMocks().length === 0) {
-      return;
-    }
-    const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
-    if (restoreMocks) {
-      await restoreAllMocks(store);
-    } else if (resetMocks) {
-      await resetAllMocks(store);
-    } else if (clearMocks) {
-      await clearAllMocks(store);
+    await this.mockCleanup.beforeTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
+    const op = widestMockOp(this.options, phase);
+    // With mocks to clean up, each op reconnects on demand if the socket dropped. With none, don't reconnect.
+    if (op && this.store && this.store.getMocks().length > 0) {
+      await BULK_MOCK_OPS[op](this.store);
     }
   }
 
   async afterTest(): Promise<void> {
+    this.mockCleanup.afterTest();
     if (!this.browser || !this.platform || !this.options.captureBackendLogs) {
       return;
     }

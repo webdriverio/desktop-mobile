@@ -158,24 +158,23 @@ export interface LogCaptureConfig {
 }
 
 /**
- * Options that clean up every mock before each test, in every service.
+ * Options that clean up every mock for each test, in every service.
  */
 export interface MockLifecycleConfig {
   /**
-   * If true, all mock call history will be cleared before each test.
-   * Equivalent to calling `clearAllMocks()` before each test.
+   * If true, all mock call history is cleared before each test, including calls made in its `beforeEach` hooks.
    * @default false
    */
   clearMocks?: boolean;
   /**
-   * If true, all mocks will be reset (implementation + history) before each test.
-   * Equivalent to calling `resetAllMocks()` before each test.
+   * If true, all mocks are reset (implementation + history) before each test's `beforeEach` hooks.
+   * Mocks set up in those hooks only have their call history cleared.
    * @default false
    */
   resetMocks?: boolean;
   /**
-   * If true, all mocks will be restored to their original implementations before each test.
-   * Equivalent to calling `restoreAllMocks()` before each test.
+   * If true, all mocks are restored to their original implementations before each test's `beforeEach` hooks.
+   * Mocks created in those hooks only have their call history cleared.
    * @default false
    */
   restoreMocks?: boolean;

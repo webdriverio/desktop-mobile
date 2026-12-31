@@ -1,6 +1,13 @@
 import { rejectMultiremote, triggerDeeplink } from '@wdio/native-mobile-core';
 import type { ReactNativeServiceAPI } from '@wdio/native-types';
-import { createLogger, isMultiremote } from '@wdio/native-utils';
+import {
+  createLogger,
+  isMultiremote,
+  MockCleanup,
+  type MockCleanupPhase,
+  type MockLifecycleOp,
+  widestMockOp,
+} from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -28,6 +35,8 @@ import type { ReactNativeCapabilities, ReactNativeServiceGlobalOptions } from '.
 
 const log = createLogger(SERVICE_NAME, 'service');
 
+const BULK_MOCK_OPS = { mockClear: clearAllMocks, mockReset: resetAllMocks, mockRestore: restoreAllMocks };
+
 export default class ReactNativeWorkerService {
   private options: ReactNativeServiceGlobalOptions;
   private metroBridge: MetroBridge | undefined;
@@ -35,6 +44,8 @@ export default class ReactNativeWorkerService {
   private stopJsLogs: (() => void) | undefined;
   private platform: 'android' | 'ios' | undefined;
   private browser: WebdriverIO.Browser | undefined;
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
+  private cleanupOnReconnect: MockLifecycleOp | undefined;
 
   constructor(options: ReactNativeServiceGlobalOptions, capabilities: ReactNativeCapabilities) {
     const capOptions = getServiceOptionsFromCapability(
@@ -126,6 +137,15 @@ export default class ReactNativeWorkerService {
           );
         }
       }
+      const op = this.cleanupOnReconnect;
+      this.cleanupOnReconnect = undefined;
+      if (op) {
+        try {
+          await BULK_MOCK_OPS[op](store);
+        } catch (error) {
+          log.warn(`Mock cleanup after reconnect failed: ${(error as Error).message}`);
+        }
+      }
     };
 
     const api: ReactNativeServiceAPI = {
@@ -192,29 +212,35 @@ export default class ReactNativeWorkerService {
     log.debug('browser.reactNative API installed');
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest(): Promise<void> {
-    if (!this.mockStore || !this.metroBridge?.connected) {
-      if (this.mockStore && (this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks)) {
-        log.warn(
-          'beforeTest: Hermes bridge is not connected — clearMocks/resetMocks/restoreMocks skipped. ' +
-            'Mock state from the previous test may bleed into this one if the app crashed or was backgrounded.',
-        );
-      }
+    await this.mockCleanup.beforeTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
+    const op = widestMockOp(this.options, phase);
+    if (!op || !this.mockStore || this.mockStore.getMocks().length === 0) {
       return;
     }
-    const store = this.mockStore;
-    const { clearMocks, resetMocks, restoreMocks } = this.options;
-    // Only one of these runs: restoring also resets and clears, and resetting also clears, so check them in this order.
-    if (restoreMocks) {
-      await restoreAllMocks(store);
-    } else if (resetMocks) {
-      await resetAllMocks(store);
-    } else if (clearMocks) {
-      await clearAllMocks(store);
+    if (this.metroBridge?.connected) {
+      await BULK_MOCK_OPS[op](this.mockStore);
+      return;
+    }
+    // Clearing calls mustn't replace a wider cleanup that's still waiting for the app.
+    if (phase !== 'calls' || !this.cleanupOnReconnect) {
+      this.cleanupOnReconnect = op;
     }
   }
 
   async afterTest(): Promise<void> {
+    this.mockCleanup.afterTest();
     // Per-test native device-log forwarding (the "backend" channel): browser.getLogs drains
     // everything since the last call, so collecting here (not in after(), which fires once per
     // spec file) keeps each test's logcat/syslog lines attributed to that test. Gated on

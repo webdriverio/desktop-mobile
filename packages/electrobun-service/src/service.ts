@@ -4,7 +4,15 @@ import { dirname } from 'node:path';
 import { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { forEachInstance, type InstanceContext } from '@wdio/native-core';
 import type { ElectrobunServiceAPI } from '@wdio/native-types';
-import { createLogger, errorMessage, isMultiremote, runBounded } from '@wdio/native-utils';
+import {
+  createLogger,
+  errorMessage,
+  isMultiremote,
+  MockCleanup,
+  type MockCleanupPhase,
+  mockCleanupSteps,
+  runBounded,
+} from '@wdio/native-utils';
 
 import { classifyTarget } from './cefClassifier.js';
 import { clearAllMocks, isMockFunction, resetAllMocks, restoreAllMocks, runOnMockStores } from './commands/allMocks.js';
@@ -19,12 +27,6 @@ import type { ElectrobunCapabilities, ElectrobunServiceOptions } from './types.j
 import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge } from './webdriverEval.js';
 
 const log = createLogger(SERVICE_NAME, 'service');
-
-const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
-] as const;
 
 interface MockOwner {
   name?: string;
@@ -58,6 +60,7 @@ export default class ElectrobunWorkerService {
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
   private warnedOptions = new Set<string>();
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
     const capOptions = (capabilities as { 'wdio:electrobunServiceOptions'?: ElectrobunServiceOptions })[
@@ -233,16 +236,32 @@ export default class ElectrobunWorkerService {
     return store;
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest(): Promise<void> {
+    await this.mockCleanup.beforeTest();
+  }
+
+  afterTest(): void {
+    this.mockCleanup.afterTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const targets = this.mockOwners.filter(({ options }) => options[option]);
+    for (const { options, command, op } of mockCleanupSteps(phase)) {
+      const targets = this.mockOwners.filter((owner) => options.some((option) => owner.options[option]));
       if (targets.length === 0) {
         continue;
       }
       try {
-        await runOnMockStores(commandName, targets, op);
+        await runOnMockStores(command, targets, op);
       } catch (error) {
         failures.push(error);
       }
