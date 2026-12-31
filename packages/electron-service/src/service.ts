@@ -301,8 +301,14 @@ const MOCK_OPTION_OPS = [
   ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
+interface LogCapture {
+  manager: LogCaptureManager;
+  options: ElectronServiceGlobalOptions;
+  instanceId?: string;
+}
+
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
-  #logCaptureManagers: LogCaptureManager[] = [];
+  #logCaptures = new Map<WebdriverIO.Browser, LogCapture>();
   #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
 
@@ -503,10 +509,10 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   after() {
-    for (const logCaptureManager of this.#logCaptureManagers) {
-      logCaptureManager.stopCapture();
+    for (const { manager } of this.#logCaptures.values()) {
+      manager.stopCapture();
     }
-    this.#logCaptureManagers = [];
+    this.#logCaptures.clear();
     clearPuppeteerSessions();
   }
 
@@ -518,20 +524,35 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       if (owner.sessionId !== newSessionId) {
         return;
       }
-      mockStore.clearOwner(owner);
-      clearClassMocks(owner);
+      const logCapture = this.#logCaptures.get(owner);
+      logCapture?.manager.stopCapture();
       const cdpBridge = this.#cdpBridges.get(owner);
-      if (!cdpBridge) {
-        return;
+      if (cdpBridge?.isOpen) {
+        // With appEntryPoint, the old app can outlive its session. It keeps its mocks and the debugger port.
+        log.warn('The old app is still running after the reload, so browser.electron controls it, not the new app');
+      } else {
+        mockStore.clearOwner(owner);
+        clearClassMocks(owner);
+        await this.reconnectCdpBridge(owner, cdpBridge);
       }
-      try {
-        // The new app listens on the same debugger port
-        await cdpBridge.connect();
-        await copyOriginalApi(owner);
-      } catch (error) {
-        log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
+      if (logCapture) {
+        const connected = cdpBridge?.isOpen ? cdpBridge : undefined;
+        await this.initializeLogCapture(connected, owner, logCapture.options, logCapture.instanceId);
       }
     });
+  }
+
+  private async reconnectCdpBridge(browser: WebdriverIO.Browser, cdpBridge: ElectronCdpBridge | undefined) {
+    if (!cdpBridge) {
+      return;
+    }
+    try {
+      // The new app listens on the same debugger port
+      await cdpBridge.connect();
+      await copyOriginalApi(browser);
+    } catch (error) {
+      log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
+    }
   }
 
   async afterSession() {
@@ -812,7 +833,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       };
 
       const logCaptureManager = new LogCaptureManager();
-      this.#logCaptureManagers.push(logCaptureManager);
+      this.#logCaptures.set(browser, { manager: logCaptureManager, options, instanceId });
 
       // Main process logs require CDP bridge
       if (logOptions.captureMainProcessLogs) {
