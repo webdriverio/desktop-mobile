@@ -18,13 +18,12 @@
 // into the inner recorder. update() reads the recorder's call history back and
 // syncs it ONE-WAY into the outer mock. clear/reset/restore apply to both sides.
 
-import type { MultiTargetCdpBridge as CdpBridge } from '@wdio/native-cdp-bridge';
 import { fn as vitestFn } from '@wdio/native-spy';
 import { parseCallData } from '@wdio/native-spy/interceptor';
 import type { AbstractFn, ElectrobunAPIs, ElectrobunMock } from '@wdio/native-types';
 import { createLogger, runThenSync } from '@wdio/native-utils';
 
-import { evaluateInActiveTarget, jsonLiteral } from './commands/execute.js';
+import { evaluateScript, jsonLiteral } from './commands/execute.js';
 import { SERVICE_NAME } from './constants.js';
 import {
   buildClearScript,
@@ -39,8 +38,11 @@ import {
 } from './innerRecorder.js';
 import type { ElectrobunMockStore } from './mockStore.js';
 import type { InnerMockSetterMethod } from './mockTypes.js';
+import type { ActiveMockWindow } from './mockWindow.js';
 
 const log = createLogger(SERVICE_NAME, 'mock');
+const WINDOW_CLOSED = Symbol('window closed');
+const reinstallers = new WeakMap<ElectrobunMock, () => Promise<unknown>>();
 
 /**
  * Source text of a user function, for evaluation in the page.
@@ -81,30 +83,29 @@ function valueLiteral(value: unknown, target: string): string {
 }
 
 /**
- * Create (and register) a mock over `window.<target>` in the active webview.
- * Injects the inner recorder up front, wires the outer mock's lifecycle to the
- * bridge, stores it in `store`, and returns it. If `target` is already mocked,
- * re-installs the recorder, resets the existing mock and returns it.
+ * Create (and register) a mock over `window.<target>` in the active window. The
+ * mock stays in that window: every later call for it runs there, whichever window
+ * is active by then. If `target` is already mocked in a window that's still open,
+ * re-installs the recorder there, resets the existing mock and returns it.
  */
 export async function createMock(
   target: string,
-  bridge: CdpBridge,
+  activeWindow: ActiveMockWindow,
   store: ElectrobunMockStore,
 ): Promise<ElectrobunMock> {
-  log.debug(`[${target}] createMock — installing inner recorder`);
-  // Threaded into every evaluation so in-page failures read as mock errors,
-  // not "browser.electrobun.execute failed".
-  const mockContext = `browser.electrobun.mock("${target}")`;
-
   const existing = store.getMock(target);
-  if (existing) {
-    // Re-install in case a page reload wiped the recorder; the script is idempotent, so it never double-wraps.
-    await evaluateInActiveTarget<void>(bridge, buildInstallScript(target), mockContext);
+  // Re-install in case a page reload wiped the recorder; the script is idempotent, so it never double-wraps.
+  if (existing && (await reinstallers.get(existing)?.()) !== WINDOW_CLOSED) {
     await existing.mockReset();
     return existing;
   }
 
-  await evaluateInActiveTarget<void>(bridge, buildInstallScript(target), mockContext);
+  log.debug(`[${target}] createMock — installing inner recorder`);
+  // Threaded into every evaluation so in-page failures read as mock errors,
+  // not "browser.electrobun.execute failed".
+  const mockContext = `browser.electrobun.mock("${target}")`;
+  const mockWindow = await activeWindow();
+  await evaluateScript<void>(mockWindow.bridge, buildInstallScript(target), mockContext);
 
   const outerMock = vitestFn();
   outerMock.mockName(`electrobun.${target}`);
@@ -116,17 +117,49 @@ export async function createMock(
 
   const originalMock = outerMock.mock;
 
+  // A closed window takes the recorder with it, so from then on syncing, clearing, resetting and restoring
+  // skip the app. The setters throw, as there's nothing left to configure.
+  let windowClosed = false;
+  const evaluateUnlessClosed = async <T>(script: string): Promise<T | typeof WINDOW_CLOSED> => {
+    if (windowClosed) {
+      return WINDOW_CLOSED;
+    }
+    try {
+      return await evaluateScript<T>(mockWindow.bridge, script, mockContext);
+    } catch (error) {
+      if (await mockWindow.isOpen().catch(() => true)) {
+        throw error;
+      }
+      log.debug(`[${target}] The mock's window has closed, so calls made in it since the last sync are lost`);
+      windowClosed = true;
+      forget();
+      return WINDOW_CLOSED;
+    }
+  };
+  const evaluate = async <T>(script: string): Promise<T> => {
+    const result = await evaluateUnlessClosed<T>(script);
+    if (result === WINDOW_CLOSED) {
+      throw new Error(`${mockContext}: the mock's window has closed. Switch to an open window and call mock() again.`);
+    }
+    return result;
+  };
+  // Once its window has closed, another mock may have taken this one's place in the store
+  const forget = () => {
+    if (store.getMock(target) === mock) {
+      store.deleteMock(target);
+    }
+  };
+
   const setValue = async (method: InnerMockSetterMethod, value: unknown): Promise<ElectrobunMock> => {
-    await evaluateInActiveTarget<void>(
-      bridge,
-      buildSetValueScript(target, method, valueLiteral(value, target)),
-      mockContext,
-    );
+    await evaluate<void>(buildSetValueScript(target, method, valueLiteral(value, target)));
     return mock;
   };
 
   mock.update = async () => {
-    const raw = await evaluateInActiveTarget<unknown>(bridge, buildReadCallDataScript(target), mockContext);
+    const raw = await evaluateUnlessClosed<unknown>(buildReadCallDataScript(target));
+    if (raw === WINDOW_CLOSED) {
+      return mock;
+    }
     const sync = parseCallData(raw);
 
     (originalMock.calls as unknown[][]).length = 0;
@@ -145,19 +178,13 @@ export async function createMock(
   };
 
   mock.mockImplementation = async (implFn: AbstractFn) => {
-    await evaluateInActiveTarget<void>(
-      bridge,
-      buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementation')),
-      mockContext,
-    );
+    await evaluate<void>(buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementation')));
     return mock;
   };
 
   mock.mockImplementationOnce = async (implFn: AbstractFn) => {
-    await evaluateInActiveTarget<void>(
-      bridge,
+    await evaluate<void>(
       buildSetImplementationScript(target, fnSource(implFn, target, 'mockImplementationOnce'), true),
-      mockContext,
     );
     return mock;
   };
@@ -170,7 +197,7 @@ export async function createMock(
   mock.mockRejectedValueOnce = (value: unknown) => setValue('mockRejectedValueOnce', value);
 
   mock.mockReturnThis = async () => {
-    await evaluateInActiveTarget<void>(bridge, buildReturnThisScript(target), mockContext);
+    await evaluate<void>(buildReturnThisScript(target));
     return mock;
   };
 
@@ -185,11 +212,7 @@ export async function createMock(
     );
     return runThenSync(mock, async (): Promise<Awaited<ReturnValue>> => {
       // JSON drops an undefined property, so `{}` means the callback returned undefined.
-      const envelope = await evaluateInActiveTarget<{ __wdio_value__?: Awaited<ReturnValue>; __wdio_error__?: string }>(
-        bridge,
-        script,
-        mockContext,
-      );
+      const envelope = await evaluate<{ __wdio_value__?: Awaited<ReturnValue>; __wdio_error__?: string }>(script);
       if (envelope && '__wdio_error__' in envelope) {
         throw new Error(String(envelope.__wdio_error__));
       }
@@ -209,14 +232,14 @@ export async function createMock(
     }
   };
   mock.mockClear = async () => {
-    await evaluateInActiveTarget<void>(bridge, buildClearScript(target), mockContext);
+    await evaluateUnlessClosed<void>(buildClearScript(target));
     outerMockClear();
     return mock;
   };
 
   mock.mockReset = async () => {
     const currentName = outerMock.getMockName();
-    await evaluateInActiveTarget<void>(bridge, buildResetScript(target), mockContext);
+    await evaluateUnlessClosed<void>(buildResetScript(target));
     resetOuter();
     outerMock.mockName(currentName);
     return mock;
@@ -224,14 +247,15 @@ export async function createMock(
 
   mock.mockRestore = async () => {
     try {
-      await evaluateInActiveTarget<void>(bridge, buildRestoreScript(target), mockContext);
+      await evaluateUnlessClosed<void>(buildRestoreScript(target));
     } finally {
       resetOuter();
-      store.deleteMock(target);
+      forget();
     }
     return mock;
   };
 
+  reinstallers.set(mock, () => evaluateUnlessClosed<void>(buildInstallScript(target)));
   store.setMock(target, mock);
   log.debug(`[${target}] mock ready`);
   return mock;
