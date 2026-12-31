@@ -66,7 +66,7 @@ describe('ReactNativeWorkerService.before', () => {
       platformName: 'iOS',
       'wdio:reactNativeServiceOptions': { devices: inCapability },
     } as ReactNativeCapabilities;
-    const browser = { execute: async () => ({ name: 'A' }) } as unknown as WebdriverIO.Browser;
+    const browser = { executeScript: async () => ({ name: 'A' }) } as unknown as WebdriverIO.Browser;
     await new ReactNativeWorkerService({ devices }, caps).before(caps, [], browser);
     expect(createBridge).toHaveBeenCalledWith(expect.objectContaining({ sharedMetro: shared, deviceNames: ['A'] }));
   });

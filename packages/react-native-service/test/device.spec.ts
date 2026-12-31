@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { deviceUdid, getDeviceNames } from '../src/device.js';
 
 const browser = (deviceInfo: () => unknown, capabilities: Record<string, unknown> = {}) =>
-  ({ capabilities, execute: async () => deviceInfo() }) as unknown as WebdriverIO.Browser;
+  ({ capabilities, executeScript: async () => deviceInfo() }) as unknown as WebdriverIO.Browser;
 
 describe('getDeviceNames', () => {
   it("should use the simulator's name on iOS", async () => {

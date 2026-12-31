@@ -29,7 +29,8 @@ export async function getDeviceNames(
   platform: 'android' | 'ios' | undefined,
 ): Promise<string[]> {
   try {
-    const info = (await browser.execute('mobile: deviceInfo')) as unknown as DeviceInfo;
+    // With WebDriver BiDi on, browser.execute doesn't send Appium commands
+    const info: DeviceInfo = await browser.executeScript('mobile: deviceInfo', []);
     if (platform === 'ios') {
       // An app with Apple's user-assigned-device-name entitlement gets the name that lockdown gives
       const names = [info.name, info.lockdownInfo?.DeviceName].filter((name) => name !== undefined);
