@@ -315,17 +315,10 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
 
 // External handles are opaque. Move the session before asking the plugin for the new window's label.
 async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
-  const handles = await browser.getWindowHandles();
-  try {
-    if (handles.includes(await browser.getWindowHandle())) {
-      return undefined;
-    }
-  } catch (error) {
-    if (!(error instanceof Error) || !/no such window/i.test(String(error))) {
-      throw error;
-    }
+  if (!(await sessionWindowClosed(browser))) {
+    return undefined;
   }
-  for (const handle of handles) {
+  for (const handle of await browser.getWindowHandles()) {
     try {
       await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
     } catch {

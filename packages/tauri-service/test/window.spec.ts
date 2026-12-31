@@ -740,6 +740,35 @@ describe('window management', () => {
         },
       );
 
+      it('should not count the recovery as a window the user chose', async () => {
+        const browser = createClosedWindowBrowser('external-internal-switch');
+        setSessionProvider(browser, 'external');
+        browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('main');
+        const internalSwitches: boolean[] = [];
+        vi.mocked(browser.switchToWindow).mockImplementation(async () => {
+          internalSwitches.push(isInternalWindowSwitch(browser));
+        });
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(internalSwitches).toEqual([true]);
+      });
+
+      it('should leave an external session in a window that is open but cannot answer', async () => {
+        const browser = createClosedWindowBrowser('external-open-but-denied');
+        setSessionProvider(browser, 'external');
+        setCurrentWindowLabel(browser, 'about');
+        browser.getWindowHandle = vi.fn().mockResolvedValue('uuid-about');
+        vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-main', 'uuid-about']);
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).not.toHaveBeenCalled();
+        expect(getCurrentWindowLabel(browser)).toBe('about');
+      });
+
       it('should read the window states from a window that is still open', async () => {
         const mockBrowser = createClosedWindowBrowser('closed-states');
         setCurrentWindowLabel(mockBrowser, 'splash');

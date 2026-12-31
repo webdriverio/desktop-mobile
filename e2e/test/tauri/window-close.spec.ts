@@ -7,10 +7,15 @@ describe('closing the window the session is in', () => {
     // Focus recovery takes the session to the only window shown
     await expect(browser).toHaveTitle('Transient Window');
 
+    const windowCount = (await browser.getWindowHandles()).length;
+    // The script runs in the window it closes, so it has to return first
     await browser.tauri.execute(
-      ({ core }) => core.invoke('close_transient_window'),
-      withExecuteOptions({ windowLabel: 'main' }),
+      ({ core }) => {
+        setTimeout(() => core.invoke('close_transient_window'), 100);
+      },
+      withExecuteOptions({ windowLabel: 'transient' }),
     );
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length < windowCount);
 
     await expect(browser).toHaveTitle('Tauri E2E Test App');
     await expect(browser.$('#counter')).toExist();
