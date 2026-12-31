@@ -8,7 +8,9 @@
 //! [`install`] registers each window from a [`Config::with_on_window`]
 //! callback. Dioxus keeps only one, so a later `with_on_window` call replaces
 //! the bridge's; an app that needs its own callback must call
-//! `wdio_dioxus::on_window` from it.
+//! `wdio_dioxus::on_window` from it. That hook registers the window, but
+//! does not call [`webview::attach`], which the embedded driver needs for
+//! screenshots.
 //!
 //! [`@wdio/dioxus-service`]: https://www.npmjs.com/package/@wdio/dioxus-service
 //! [`wdio-dioxus`]: https://docs.rs/wdio-dioxus
@@ -20,6 +22,7 @@ pub mod embedded;
 mod focus;
 pub mod invoke;
 pub mod log_bridge;
+pub mod webview;
 pub mod window_state;
 
 use std::sync::Arc;
@@ -136,13 +139,14 @@ fn head(bridge_url: &str, embedded: Option<(u16, &str)>) -> String {
   }
 }
 
-/// Registers a window with WDIO and, for the embedded driver, turns on focus emulation. Call it from
-/// your own `with_on_window` callback, which replaces the bridge's.
+/// Registers a window with WDIO and, for the embedded driver, turns on focus emulation and native webview
+/// access. Call it from your own `with_on_window` callback, which replaces the bridge's.
 pub fn on_window(window: &Arc<Window>, dom: &mut VirtualDom) {
   let label = window_state::register_window(window);
   tracing::debug!(label = %label, "wdio-dioxus-bridge: registered window");
   if embedded::is_active() {
     focus::emulate_page_focus(dom);
+    webview::attach(&label, dom);
   }
 }
 
