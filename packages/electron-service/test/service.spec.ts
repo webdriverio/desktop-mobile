@@ -77,6 +77,7 @@ vi.mock('../src/mockStore', () => {
         throw new Error('No mock registered for key');
       }),
       deleteMock: vi.fn(),
+      clearOwner: vi.fn(),
       clear: vi.fn(),
     },
   };
@@ -1310,6 +1311,64 @@ describe('Electron Worker Service', () => {
 
       expect(mockStopCapture).toHaveBeenCalled();
       expect(clearPuppeteerSessions).toHaveBeenCalled();
+    });
+  });
+
+  describe('onReload()', () => {
+    it('should reconnect the CDP bridge to the new app and copy its original api', async () => {
+      const { ElectronCdpBridge } = await import('../src/bridge.js');
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+      vi.mocked(ElectronCdpBridge.prototype.connect).mockClear();
+      vi.mocked(execute).mockClear();
+
+      await instance.onReload('old', browser.sessionId);
+
+      expect(ElectronCdpBridge.prototype.connect).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('should let the reload finish when the CDP bridge cannot reconnect', async () => {
+      const { ElectronCdpBridge } = await import('../src/bridge.js');
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+      vi.mocked(ElectronCdpBridge.prototype.connect).mockRejectedValueOnce(new Error('Connection refused'));
+
+      await expect(instance.onReload('old', browser.sessionId)).resolves.toBeUndefined();
+    });
+
+    it('should keep the mocks and the CDP bridge when the old app is still running', async () => {
+      const { ElectronCdpBridge } = await import('../src/bridge.js');
+      const { default: mockStore } = await import('../src/mockStore.js');
+      instance = new ElectronWorkerService({}, {});
+      await instance.before({}, [], browser);
+      Object.assign(vi.mocked(ElectronCdpBridge).mock.instances.at(-1) as object, { isOpen: true });
+      vi.mocked(ElectronCdpBridge.prototype.connect).mockClear();
+      vi.mocked(mockStore.clearOwner).mockClear();
+
+      await instance.onReload('old', browser.sessionId);
+
+      expect(ElectronCdpBridge.prototype.connect).not.toHaveBeenCalled();
+      expect(mockStore.clearOwner).not.toHaveBeenCalled();
+    });
+
+    it('should restart log capture', async () => {
+      const { LogCaptureManager } = await import('../src/logCapture.js');
+      const managers: { captureRendererLogs: Mock; stopCapture: Mock }[] = [];
+      vi.mocked(LogCaptureManager).mockImplementation(function () {
+        const manager = { captureMainProcessLogs: vi.fn(), captureRendererLogs: vi.fn(), stopCapture: vi.fn() };
+        managers.push(manager);
+        return manager as any;
+      });
+      instance = new ElectronWorkerService({ captureRendererLogs: true }, {});
+      await instance.before({}, [], browser);
+
+      await instance.onReload('old', browser.sessionId);
+
+      expect(managers).toHaveLength(2);
+      expect(managers[0].stopCapture).toHaveBeenCalledTimes(1);
+      expect(managers[1].captureRendererLogs).toHaveBeenCalledTimes(1);
+      expect(managers[1].stopCapture).not.toHaveBeenCalled();
     });
   });
 

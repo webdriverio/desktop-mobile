@@ -23,6 +23,7 @@ import {
 import type { Services } from '@wdio/types';
 import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
+import { clearClassMocks } from './classMock.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
@@ -292,8 +293,15 @@ const MOCK_OPTION_OPS = [
   ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
+interface LogCapture {
+  manager: LogCaptureManager;
+  options: ElectronServiceGlobalOptions;
+  instanceId?: string;
+}
+
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
-  #logCaptureManagers: LogCaptureManager[] = [];
+  #logCaptures = new Map<WebdriverIO.Browser, LogCapture>();
+  #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
 
   constructor(
@@ -342,6 +350,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         ? NO_BRIDGE
         : await initCdpBridge(this.cdpOptions, sessionCapabilities(capabilities));
       const cdpBridge = connectedBridge(bridge);
+      if (cdpBridge) {
+        this.#cdpBridges.set(this.browser, cdpBridge);
+      }
 
       // Initialize log capture if enabled
       // Note: Renderer logs work via Puppeteer and don't require CDP bridge
@@ -394,6 +405,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           log.info(`Initialising CDP bridge for instance: ${instance}`);
           const mrBridge = await initCdpBridge(this.cdpOptions, caps);
           const mrCdpBridge = connectedBridge(mrBridge);
+          if (mrCdpBridge) {
+            this.#cdpBridges.set(mrInstance, mrCdpBridge);
+          }
 
           if (this.shouldCaptureElectronLogs(options)) {
             stage = `initializeLogCapture:${instance}`;
@@ -491,11 +505,50 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   after() {
-    for (const logCaptureManager of this.#logCaptureManagers) {
-      logCaptureManager.stopCapture();
+    for (const { manager } of this.#logCaptures.values()) {
+      manager.stopCapture();
     }
-    this.#logCaptureManagers = [];
+    this.#logCaptures.clear();
     clearPuppeteerSessions();
+  }
+
+  async onReload(_oldSessionId: string, newSessionId: string) {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(this.browser, async (owner) => {
+      if (owner.sessionId !== newSessionId) {
+        return;
+      }
+      const logCapture = this.#logCaptures.get(owner);
+      logCapture?.manager.stopCapture();
+      const cdpBridge = this.#cdpBridges.get(owner);
+      if (cdpBridge?.isOpen) {
+        // With appEntryPoint, the old app can outlive its session. It keeps its mocks and the debugger port.
+        log.warn('The old app is still running after the reload, so browser.electron controls it, not the new app');
+      } else {
+        mockStore.clearOwner(owner);
+        clearClassMocks(owner);
+        await this.reconnectCdpBridge(owner, cdpBridge);
+      }
+      if (logCapture) {
+        const connected = cdpBridge?.isOpen ? cdpBridge : undefined;
+        await this.initializeLogCapture(connected, owner, logCapture.options, logCapture.instanceId);
+      }
+    });
+  }
+
+  private async reconnectCdpBridge(browser: WebdriverIO.Browser, cdpBridge: ElectronCdpBridge | undefined) {
+    if (!cdpBridge) {
+      return;
+    }
+    try {
+      // The new app listens on the same debugger port
+      await cdpBridge.connect();
+      await copyOriginalApi(browser);
+    } catch (error) {
+      log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
+    }
   }
 
   async afterSession() {
@@ -765,7 +818,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       };
 
       const logCaptureManager = new LogCaptureManager();
-      this.#logCaptureManagers.push(logCaptureManager);
+      this.#logCaptures.set(browser, { manager: logCaptureManager, options, instanceId });
 
       // Main process logs require CDP bridge
       if (logOptions.captureMainProcessLogs) {

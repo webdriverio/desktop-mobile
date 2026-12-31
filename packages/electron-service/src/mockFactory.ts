@@ -329,9 +329,11 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   let ownsApi = true;
+  const generation = mockStore.generation(browserToUse);
   mock.mockRestore = async () => {
-    // Mocks are installed by API path, so only the mock that owns the API may restore it.
-    if (!ownsApi) {
+    // Mocks are installed by API path, so only the mock that owns the API may restore it. After a reload, the new
+    // app never had this mock, so restoring it there would delete the real API.
+    if (!ownsApi || mockStore.generation(browserToUse) !== generation) {
       return mock;
     }
     let result: string | undefined;
