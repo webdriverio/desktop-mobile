@@ -27,7 +27,6 @@ gh api "repos/$R/actions/runs/<run>/jobs?per_page=100&filter=all" --paginate --j
   gh api "repos/$R/check-runs/<job>/annotations" --jq '.[].message'
   ```
 
-- **Failures in several jobs may be one problem.** Group those with the same error.
 
 ## 2. Find the first error
 
@@ -39,8 +38,7 @@ gh run download <run> -R $R -n <artifact> -D <folder>
 
 A job's log is available once that job ends, even if the run is still going.
 
-- Work back from the end of the log to the first thing that went wrong. Later errors often follow from it.
-- Many lines that say `Error` come from tests that expect one. Look for the failed test's name, the `Failed:` line from Turborepo, or the step that failed.
+- Passing tests log errors too. Look for the failed test's name, or Turborepo's `Failed:` line.
 - `Check Provider Results` in a Tauri job is only a summary. Find which provider's step failed.
 - **For an E2E failure, always open the artifact.** The job log says what the test couldn't find, and the artifact says why: the app's and driver's logs for each worker, and on mobile a `page-source.log` of what was on the screen.
 
@@ -49,19 +47,13 @@ A job's log is available once that job ends, even if the run is still going.
 Check all three, comparing the **cause**, not just the job or the test's name:
 
 1. **The flake log.** Match the signature. Statuses there can be out of date, so check the linked issue or PR.
-2. **Other runs of the same job,** on `main` and on unrelated PRs. This takes about half a minute for 60 runs. GitHub sometimes returns an error for a few of them, so give the count as a minimum:
+2. **Other runs of the same job,** on `main` and on unrelated PRs. This shows how it ended in the last 60 CI runs:
 
    ```sh
-   gh run list -R $R --workflow ci.yml --limit 60 --json databaseId -q '.[].databaseId' > runs.txt
-   cat > job-history.sh <<'SH'
-   gh api "repos/webdriverio/desktop-mobile/actions/runs/$1/jobs?per_page=100&filter=all" --paginate --jq ".jobs[]
-     | select(.name | contains(\"$JOB\")) | select(.conclusion != null and .conclusion != \"skipped\")
-     | \"$1  attempt \(.run_attempt)  \(.conclusion)  \(((.completed_at | fromdate) - (.started_at | fromdate)) / 60 | floor)m  \(.id)  \(.name)\""
-   SH
-   JOB='<job name>' xargs -P 8 -n1 sh job-history.sh < runs.txt
+   node scripts/ci-job-history.ts '<job name>'
    ```
 
-   Leave cancelled jobs out of the count, unless they ran for as long as the job's `timeout-minutes`. Those timed out.
+   It doesn't count cancelled jobs, but one that ran for as long as the job's `timeout-minutes` timed out.
 
 3. **Issues and PRs,** open and closed, for the error text.
 
@@ -105,4 +97,4 @@ Do this in a PR of its own, never in the one that failed. Collect several into o
 
 - **A new class, or a known one whose cause you found:** update its row, with the exact text to search for, the issue, and how to tell it from failures that look like it.
 - **A class that's fixed:** change its status, and link the fix.
-- **Each time it happened:** a row in the occurrence log. For something frequent, one row with the count is enough.
+- **Each time it happened:** a row in [docs/ci-flake-occurrences.md](../../../docs/ci-flake-occurrences.md), newest first. For something frequent, one row with the count is enough.
