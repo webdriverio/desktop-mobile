@@ -8,6 +8,7 @@
 //
 // The VM `evaluate` RPC exists (vmService.ts) but this command deliberately doesn't use it.
 
+import { assertSerialisableArgs } from '@wdio/native-utils';
 import type { VmServiceClient } from '../vmService.js';
 
 /** The `ext.wdio.invoke` response: a registered handler ran (`found`), else the registered names. */
@@ -29,6 +30,7 @@ export async function executeScript<ReturnValue = unknown>(
   name: string,
   args: unknown[] = [],
 ): Promise<ReturnValue> {
+  assertSerialisableArgs(args, 'browser.flutter.execute');
   const isolateId = await client.getMainIsolateId();
   const invoked = (await client.callServiceExtension('ext.wdio.invoke', {
     isolateId,

@@ -19,6 +19,14 @@ type CallRecord = {
   __error?: string;
 };
 
+type InnerMock = {
+  mock?: {
+    calls?: unknown[][];
+    results?: Array<{ type: 'return' | 'throw'; value: unknown }>;
+    invocationCallOrder?: number[];
+  };
+};
+
 export interface NativeMockReadTarget {
   id: string;
   accessor: MockAccessor;
@@ -110,20 +118,52 @@ export async function readNativeMocks(
     [Array<{ id: string; path: string[]; since?: number; existingCount?: number; lastCallOrder?: number }>, ExecuteOpts]
   >(
     async (electron, items) => {
-      // JSON has no undefined or Error, so mark them for parseCallData to restore.
-      const replacer = (_k: string, v: unknown) => {
-        if (v === undefined) {
-          return { __wdioUndefined: true };
-        }
-        if (v instanceof Error) {
-          return { __wdioError: true, name: v.name, message: v.message, stack: v.stack };
-        }
-        return v;
+      // Does the same as native-spy's CALL_DATA_SNAPSHOT, which explains the limits; keep the two in step.
+      const replacer = () => {
+        const seen = new WeakSet<object>();
+        const ancestors: unknown[] = [];
+        let repeats = 0;
+        let objects = 0;
+        return function (this: unknown, _k: string, v: unknown) {
+          while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+            ancestors.pop();
+          }
+          if (typeof v === 'function') {
+            return ancestors.length === 0 ? '[Function]' : v;
+          }
+          if (v === undefined) {
+            const marker = { __wdioUndefined: true };
+            ancestors.push(marker);
+            return marker;
+          }
+          if (v === null || typeof v !== 'object') {
+            return v;
+          }
+          if (ancestors.includes(v)) {
+            return '[Circular]';
+          }
+          if (++objects > 1e6) {
+            throw new Error('too many values to copy');
+          }
+          if (ancestors.length >= 100) {
+            return '[Too deep]';
+          }
+          if (seen.has(v)) {
+            repeats += 1 + Object.keys(v).length;
+            if (repeats > 1e5) {
+              return '[Repeated]';
+            }
+          }
+          seen.add(v);
+          const copied =
+            v instanceof Error ? { __wdioError: true, name: v.name, message: v.message, stack: v.stack } : v;
+          ancestors.push(copied);
+          return copied;
+        };
       };
-      // Copies each value as native-spy's buildCallDataReadScript does; keep the two in step.
       const copy = (v: unknown) => {
         try {
-          const json = JSON.stringify(v, replacer);
+          const json = JSON.stringify(v, replacer());
           return json === undefined ? undefined : JSON.parse(json);
         } catch (e) {
           return { __wdioUnserializable: true, message: e instanceof Error ? e.message : String(e) };
@@ -140,15 +180,7 @@ export async function readNativeMocks(
           const target = item.path.reduce<unknown>(
             (parent, key) => (parent as Record<string, unknown> | undefined)?.[key],
             electron,
-          ) as
-            | {
-                mock?: {
-                  calls?: unknown[][];
-                  results?: Array<{ type: 'return' | 'throw'; value: unknown }>;
-                  invocationCallOrder?: number[];
-                };
-              }
-            | undefined;
+          ) as InnerMock | undefined;
           // The app may have replaced the spy, so keep the calls already synced.
           if (!target?.mock) {
             out[id] = { calls: [], results: [], unchanged: true };

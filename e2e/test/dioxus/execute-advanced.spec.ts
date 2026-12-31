@@ -39,6 +39,8 @@ describe('Dioxus execute — advanced', () => {
 
   it('should handle null / undefined return', async () => {
     expect(await browser.dioxus.execute('return null')).toBeNull();
+    expect(await browser.dioxus.execute('return undefined')).toBeUndefined();
+    expect(await browser.dioxus.execute(() => undefined)).toBeUndefined();
   });
 
   it('should throw for bridge errors surfaced in functions', async () => {
@@ -47,5 +49,17 @@ describe('Dioxus execute — advanced', () => {
         throw new Error(msg as string);
       }, 'test-error'),
     ).rejects.toThrow('test-error');
+  });
+
+  it('should run later commands after a script that never settles times out', async () => {
+    const { script } = await browser.getTimeouts();
+    await browser.setTimeout({ script: 1000 });
+    try {
+      await expect(browser.dioxus.execute(() => new Promise(() => {}))).rejects.toThrow(/timed out/);
+
+      expect(await browser.dioxus.execute('return 42')).toBe(42);
+    } finally {
+      await browser.setTimeout({ script });
+    }
   });
 });

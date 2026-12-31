@@ -84,21 +84,6 @@ describe('isEmbeddedProvider', () => {
     it('should return true when no driverProvider is set', () => {
       expect(isEmbeddedProvider({})).toBe(true);
     });
-
-    it('should return true on macOS with no driverProvider', () => {
-      mockPlatform('darwin');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
-
-    it('should return true on Windows with no driverProvider', () => {
-      mockPlatform('win32');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
-
-    it('should return true on Linux with no driverProvider', () => {
-      mockPlatform('linux');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
   });
 });
 

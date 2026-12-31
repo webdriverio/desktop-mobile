@@ -29,6 +29,7 @@ export const ERROR_MESSAGE = {
   BRIDGE_CLOSED: 'CdpBridge is closed — create a new bridge to reconnect',
   TARGET_NOT_FOUND: 'No CDP target is registered for label:',
   NOT_CONNECTED: "WebSocket is not connected. Call 'connect()' before using this method",
+  NO_ACTIVE_TARGET: 'The active window has closed or disconnected. Switch to an open window first',
   CONNECTION_CLOSED: 'WebSocket connection has been closed',
   ERROR_PARSE_JSON: 'Failed to parse JSON response:',
   ERROR_INTERNAL: 'Connection closed due to error:',

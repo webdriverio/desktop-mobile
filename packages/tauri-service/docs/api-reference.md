@@ -13,7 +13,7 @@ Execute JavaScript code in the Tauri frontend context. Requires tauri-plugin-wdi
 **Parameters:**
 
 - `script` (Function | string) - JavaScript code to execute. If a function, it receives `{ core: { invoke } }` as the first parameter. `core.invoke` goes through any mocks set up in that window with `browser.tauri.mock()`.
-- `...args` (any[]) - Additional arguments passed to the script
+- `...args` (any[]) - Additional arguments passed to the script. A function or symbol throws, as neither can be sent to the app
 
 **Returns:** `Promise<Awaited<ReturnValue>>`
 

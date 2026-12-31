@@ -264,10 +264,10 @@ browser.electron.execute<T>(
 
 **Parameters:**
 
-| Parameter | Type                                     | Description                                                                     |
-| --------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `script`  | `(electron, ...args) => T \| Promise<T>` | Function to execute in main process. First arg is always the `electron` module. |
-| `...args` | `any[]`                                  | Additional arguments passed to the script function                              |
+| Parameter | Type                                     | Description                                                                                                        |
+| --------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `script`  | `(electron, ...args) => T \| Promise<T>` | Function to execute in main process. First arg is always the `electron` module.                                    |
+| `...args` | `any[]`                                  | Additional arguments passed to the script function. A function or symbol throws, as neither can be sent to the app |
 
 **Returns:**
 

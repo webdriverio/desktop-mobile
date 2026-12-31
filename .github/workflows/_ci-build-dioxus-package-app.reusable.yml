@@ -99,6 +99,8 @@ jobs:
         run: bash scripts/install-dx.sh
         shell: bash
         working-directory: fixtures/package-tests/dioxus-app
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Build Dioxus Package Test App
         run: pnpm run build

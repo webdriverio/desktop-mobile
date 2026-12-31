@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { executeDeeplinkCommand, getPlatformCommand, validateDeeplinkUrl } from '@wdio/native-core';
 import type { ElectronServiceGlobalOptions } from '@wdio/native-types';
 import { createLogger, isMultiremote } from '@wdio/native-utils';
 
@@ -13,39 +13,6 @@ interface ServiceContext {
   globalOptions: ElectronServiceGlobalOptions;
   userDataDir?: string;
   instancesShareApp?: boolean;
-}
-
-/**
- * Validates that the provided URL is a valid deeplink URL.
- * Rejects http/https/file protocols and ensures the URL is properly formatted.
- *
- * @param url - The URL to validate
- * @returns The validated URL
- * @throws Error if the URL is invalid or uses a disallowed protocol
- *
- * @example
- * ```ts
- * validateDeeplinkUrl('myapp://test'); // Returns 'myapp://test'
- * validateDeeplinkUrl('https://example.com'); // Throws error
- * ```
- */
-export function validateDeeplinkUrl(url: string): string {
-  // Parse the URL to validate its format
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-  } catch (_error) {
-    throw new Error(`Invalid deeplink URL: ${url}`);
-  }
-
-  // Reject http/https/file protocols
-  const disallowedProtocols = ['http:', 'https:', 'file:'];
-  if (disallowedProtocols.includes(parsedUrl.protocol)) {
-    const protocol = parsedUrl.protocol.slice(0, -1); // Remove trailing colon
-    throw new Error(`Invalid deeplink protocol: ${protocol}. Expected a custom protocol (e.g., myapp://).`);
-  }
-
-  return url;
 }
 
 /**
@@ -77,130 +44,6 @@ export function appendUserDataDir(url: string, userDataDir: string): string {
   parsedUrl.searchParams.set('userData', userDataDir);
 
   return parsedUrl.toString();
-}
-
-/**
- * Generates the platform-specific command to trigger the deeplink.
- *
- * @param url - The deeplink URL to trigger
- * @param platform - The platform (win32, darwin, linux)
- * @param appBinaryPath - The path to the app binary (required for Windows)
- * @returns Command and arguments for child_process.spawn
- * @throws Error if platform is unsupported or required parameters are missing
- *
- * @example
- * ```ts
- * // Windows
- * getPlatformCommand('myapp://test', 'win32', 'C:\\app.exe');
- * // Returns { command: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', 'myapp://test'] }
- *
- * // macOS
- * getPlatformCommand('myapp://test', 'darwin');
- * // Returns { command: 'open', args: ['myapp://test'] }
- *
- * // Linux
- * getPlatformCommand('myapp://test', 'linux');
- * // Returns { command: 'gio', args: ['open', 'myapp://test'] }
- * ```
- */
-export function getPlatformCommand(
-  url: string,
-  platform: string,
-  appBinaryPath?: string,
-): { command: string; args: string[] } {
-  switch (platform) {
-    case 'win32':
-      if (!appBinaryPath) {
-        throw new Error(
-          'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
-            'Please set appBinaryPath in your wdio:electronServiceOptions.',
-        );
-      }
-      // Windows: Use rundll32 to trigger the deeplink via ShellExecuteEx
-      // This avoids cmd.exe shell interpretation of URL metacharacters (e.g. &)
-      return {
-        command: 'rundll32.exe',
-        args: ['url.dll,FileProtocolHandler', url],
-      };
-
-    case 'darwin': {
-      // macOS: Use open command
-      // Decode the query string to prevent double-encoding by the 'open' command
-      // The 'open' command will re-encode it when passing to the protocol handler
-      let decodedUrl = url;
-      const queryIndex = url.indexOf('?');
-      if (queryIndex !== -1) {
-        const base = url.substring(0, queryIndex);
-        const queryAndFragment = url.substring(queryIndex + 1);
-        try {
-          const decodedQuery = decodeURIComponent(queryAndFragment);
-          decodedUrl = `${base}?${decodedQuery}`;
-        } catch (_error) {
-          // If decoding fails, use original URL
-          decodedUrl = url;
-        }
-      }
-      return {
-        command: 'open',
-        args: [decodedUrl],
-      };
-    }
-
-    case 'linux':
-      // Linux: Use gio open command
-      return {
-        command: 'gio',
-        args: ['open', url],
-      };
-
-    default:
-      throw new Error(
-        `Unsupported platform for deeplink triggering: ${platform}. ` +
-          'Supported platforms are: win32, darwin, linux.',
-      );
-  }
-}
-
-/**
- * Executes the deeplink command using child_process.spawn.
- * The process is detached and runs asynchronously in the background.
- *
- * @param command - The command to execute
- * @param args - The command arguments
- * @returns A promise that resolves when the command has been spawned successfully
- * @throws Error if the command fails to spawn
- *
- * @example
- * ```ts
- * await executeDeeplinkCommand('open', ['myapp://test']);
- * ```
- */
-export async function executeDeeplinkCommand(command: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    try {
-      // Spawn the command with detached process
-      const childProcess = spawn(command, args, {
-        detached: true,
-        stdio: 'ignore',
-      });
-
-      // Unref the child process to allow parent to exit
-      childProcess.unref();
-
-      // Handle spawn errors
-      childProcess.on('error', (error) => {
-        reject(new Error(`Failed to trigger deeplink: ${error.message}`));
-      });
-
-      // Resolve immediately after spawning - the process will continue in background
-      process.nextTick(() => {
-        log.debug('Deeplink command spawned successfully');
-        resolve();
-      });
-    } catch (error) {
-      reject(new Error(`Failed to trigger deeplink: ${error instanceof Error ? error.message : String(error)}`));
-    }
-  });
 }
 
 /**
@@ -260,7 +103,6 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
     }
   }
 
-  // Windows-specific configuration warnings
   let finalUrl = validatedUrl;
 
   if (platform === 'win32') {
@@ -268,6 +110,12 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
       log.warn(
         'Using appEntryPoint with protocol handlers on Windows may not work correctly for deeplink testing. ' +
           'Consider using appBinaryPath for protocol handler tests on Windows.',
+      );
+    }
+    if (!appBinaryPath) {
+      throw new Error(
+        'triggerDeeplink requires appBinaryPath to be configured on Windows. ' +
+          'Please set appBinaryPath in your wdio:electronServiceOptions.',
       );
     }
   }
@@ -287,7 +135,7 @@ export async function triggerDeeplink(this: ServiceContext, url: string): Promis
   }
 
   // Generate the OS-specific command to trigger the deeplink
-  const { command, args } = getPlatformCommand(finalUrl, platform, appBinaryPath);
+  const { command, args } = getPlatformCommand(finalUrl, platform);
   log.debug(`Executing deeplink command: ${command} ${args.join(' ')}`);
 
   // Execute the command (fire-and-forget, runs in background)

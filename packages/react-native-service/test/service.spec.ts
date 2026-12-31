@@ -72,6 +72,22 @@ describe('ReactNativeWorkerService.before', () => {
   });
 });
 
+describe('ReactNativeWorkerService in multiremote', () => {
+  it('should make browser.reactNative throw without connecting to Metro', async () => {
+    const connect = vi.spyOn(MetroBridge.prototype, 'connect');
+    const instance = {} as WebdriverIO.Browser;
+    const root = { isMultiremote: true, instances: ['phoneA'], getInstance: () => instance };
+    const browser = root as unknown as WebdriverIO.Browser;
+    const caps = {} as ReactNativeCapabilities;
+
+    await new ReactNativeWorkerService({}, caps).before(caps, [], browser);
+
+    expect(() => browser.reactNative).toThrow("doesn't support multiremote yet");
+    expect(() => instance.reactNative).toThrow("doesn't support multiremote yet");
+    expect(connect).not.toHaveBeenCalled();
+  });
+});
+
 describe('ReactNativeWorkerService reconnect rewiring', () => {
   afterEach(() => vi.restoreAllMocks());
 

@@ -11,8 +11,7 @@ const WINDOW_CLOSED = Symbol('window closed');
 const nativeRegistrations = new WeakMap<TauriMock, () => Promise<void>>();
 
 export type MockReadAccessor =
-  | { kind: 'native'; command: string; windowLabel?: string }
-  | { kind: 'browser'; command: string };
+  { kind: 'native'; command: string; windowLabel?: string } | { kind: 'browser'; command: string };
 
 export type MockApplyData = BatchCallDataSlice;
 

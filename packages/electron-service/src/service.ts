@@ -1,5 +1,5 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
-import { forEachInstance, runOnEachInstance } from '@wdio/native-core';
+import { forEachInstance, runOnEachInstance, validateDeeplinkUrl } from '@wdio/native-core';
 import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type {
   AbstractFn,
@@ -31,7 +31,7 @@ import { mock, multiremoteRootError } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
 import { resetAllMocks } from './commands/resetAllMocks.js';
 import { restoreAllMocks } from './commands/restoreAllMocks.js';
-import { triggerDeeplink, validateDeeplinkUrl } from './commands/triggerDeeplink.js';
+import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
@@ -39,7 +39,7 @@ import { createElectronBrowserModeMock } from './mock.js';
 import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
 import { getNativeReadCursor, readNativeMocks } from './nativeMockSync.js';
-import { ServiceConfig } from './serviceConfig.js';
+import { ServiceConfig, sessionCapabilities } from './serviceConfig.js';
 import { isInternalCommand } from './utils.js';
 import { clearPuppeteerSessions, ensureActiveWindowFocus, getActiveWindowHandle, getPuppeteer } from './window.js';
 
@@ -338,7 +338,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
 
       stage = 'initCdpBridge:root';
       log.info('Initialising CDP bridge...');
-      const bridge = isMultiremote(this.browser) ? NO_BRIDGE : await initCdpBridge(this.cdpOptions, capabilities);
+      const bridge = isMultiremote(this.browser)
+        ? NO_BRIDGE
+        : await initCdpBridge(this.cdpOptions, sessionCapabilities(capabilities));
       const cdpBridge = connectedBridge(bridge);
 
       // Initialize log capture if enabled

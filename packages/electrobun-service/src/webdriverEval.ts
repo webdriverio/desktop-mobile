@@ -23,8 +23,7 @@ import { SERVICE_NAME } from './constants.js';
 const log = createLogger(SERVICE_NAME, 'bridge');
 
 type EvalOutcome =
-  | { ok: true; value: unknown; undef?: boolean; unserializable?: string }
-  | { ok: false; error: string };
+  { ok: true; value: unknown; undef?: boolean; unserializable?: string } | { ok: false; error: string };
 
 export type ExecuteAsyncPoster = (script: string) => Promise<{ value: unknown }>;
 

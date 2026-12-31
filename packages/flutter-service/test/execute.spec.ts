@@ -30,6 +30,17 @@ describe('executeScript', () => {
     });
   });
 
+  it.each([
+    ['function', () => 1],
+    ['symbol', Symbol('s')],
+  ])('should reject a %s argument without calling the handler', async (type, arg) => {
+    const client = makeClient({ found: true, value: 5 });
+    await expect(executeScript(client, 'add', [2, arg])).rejects.toThrow(
+      `browser.flutter.execute argument at index 1 is not JSON-serialisable (a ${type}`,
+    );
+    expect(client.callServiceExtension).not.toHaveBeenCalled();
+  });
+
   it('should throw when a registered handler itself throws', async () => {
     const client = makeClient({ found: true, error: 'boom' });
     await expect(executeScript(client, 'bad')).rejects.toThrow(/threw: boom/);

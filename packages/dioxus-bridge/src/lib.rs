@@ -2,8 +2,8 @@
 //! to connect a Dioxus desktop app to [`@wdio/dioxus-service`]. It provides
 //! the `wdio://` IPC channel ([`invoke`]), log forwarding ([`log_bridge`]),
 //! the window registry behind `listWindows` / `switchWindow`
-//! ([`window_state`]), automation detection ([`automation`]) and a deeplink
-//! helper ([`deeplink`]).
+//! ([`window_state`]), automation detection ([`automation`]) and notes on
+//! handling deeplinks ([`deeplink`]).
 //!
 //! [`install`] registers each window from a [`Config::with_on_window`]
 //! callback. Dioxus keeps only one, so a later `with_on_window` call replaces

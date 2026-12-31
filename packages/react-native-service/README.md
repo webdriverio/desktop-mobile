@@ -140,11 +140,13 @@ Each of these applies only what you haven't set yourself.
 
 ### `browser.reactNative.execute(script, ...args)`
 
-Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function, or a string holding a function's source, receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression; it takes no `args`, and passing some throws.
+Runs a function or a string of code in the app's Hermes runtime and resolves with its result. A function, or a string holding a function's source, receives the runtime's global object, with `HermesInternal` and `nativeModuleProxy` on it, then `args`. It's serialised, so it can't read the test's variables. Any other string runs as a function body and returns the value of a single expression. It reads `args` from `arguments`, as in `browser.execute()`.
 
 ```ts
 const counter = await browser.reactNative.execute(() => globalThis.__appState__.counter);
 ```
+
+The code has to be synchronous. An `async` function throws, and a function that returns a promise resolves with the promise's internal state instead of its value.
 
 It throws if Metro's inspector proxy has no Hermes runtime for the app; see [Build Requirements](#build-requirements).
 
@@ -240,7 +242,7 @@ export const config = {
 };
 ```
 
-Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
+Each worker takes the next free device. If every device is in use, workers share them. Without `devices`, Appium uses whichever device is connected.
 
 All workers share one Metro, and the service finds each worker's app on it by the device's name. So the devices need different names:
 
@@ -274,7 +276,7 @@ The optional second argument takes the service options, as you'd pass them to th
 
 - `execute`, `mock` and frontend log capture need a debug build with Metro running.
 - Only JavaScript functions can be mocked, not code inside native modules.
-- Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
+- Multiremote isn't supported yet, so `browser.reactNative` throws in a multiremote run ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
 - Some options don't work as described yet; see [Service Options](#service-options).
 
 ## License

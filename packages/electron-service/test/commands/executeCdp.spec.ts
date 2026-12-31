@@ -87,6 +87,21 @@ describe('execute Command', () => {
     expect(callDeclaration(0, 1, 2, 3)).toBe(6);
   });
 
+  it.each([
+    ['function', () => 1],
+    ['symbol', Symbol('s')],
+  ])('should reject a %s argument without running the script', async (type, arg) => {
+    await expect(execute(globalThis.browser, client, 'return arguments[1]', 'ok', arg)).rejects.toThrow(
+      `browser.electron.execute argument at index 1 is not JSON-serialisable (a ${type}`,
+    );
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
+  it('should leave the arguments of internal commands alone', async () => {
+    await execute(globalThis.browser, client, '() => {}', () => 1, { internal: true });
+    expect(client.send).toHaveBeenCalledTimes(1);
+  });
+
   it('should return NaN as it is', async () => {
     vi.mocked(client.send).mockResolvedValueOnce({ result: { type: 'number', unserializableValue: 'NaN' } });
 
