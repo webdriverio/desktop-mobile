@@ -170,19 +170,11 @@ export async function startEmbeddedDriver(
     }
   }
 
-  const cleanup = (): void => {
-    for (const h of logHandlers) {
-      h.close();
-    }
-    child.kill('SIGTERM');
-  };
-
   const startTimeout = options.startTimeout ?? 60_000;
 
   let spawnErrorHandler: ((err: Error) => void) | undefined;
   const spawnErrorPromise = new Promise<never>((_, reject) => {
     spawnErrorHandler = (err) => {
-      cleanup();
       reject(
         new Error(
           `Failed to spawn Dioxus app "${appBinaryPath}": ${err.message}. ` +
@@ -219,15 +211,13 @@ export async function startEmbeddedDriver(
   try {
     await Promise.race([readyPromise, spawnErrorPromise, earlyExitPromise]);
   } catch (error) {
-    cleanup();
+    // The launcher only tracks apps that started, so nothing else would stop this one
+    await stopEmbeddedDriver({ proc: child, logHandlers });
     throw error;
   } finally {
     if (exitHandler) {
       child.removeListener('exit', exitHandler);
     }
-    // Without this, a post-startup `error` event (e.g. from a failed kill()
-    // during teardown) would fire the once() callback and tear the running
-    // app down via cleanup() before the long-lived handler below sees it.
     if (spawnErrorHandler) {
       child.removeListener('error', spawnErrorHandler);
     }
