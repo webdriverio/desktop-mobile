@@ -216,6 +216,7 @@ export async function execute(script: string, options?: ExecuteOptions, argsJson
 /**
  * Get the console forwarding setup code as a string
  * This can be injected into browser.execute() contexts
+ * @deprecated Importing the plugin already forwards the console.
  */
 export function getConsoleForwardingCode(): string {
   return `
@@ -285,36 +286,16 @@ export function getConsoleForwardingCode(): string {
 }
 
 /**
- * Forward console logs to Tauri log plugin or WDIO plugin's log_frontend command
- * This allows WebDriverIO to capture frontend console logs via the backend stdout
+ * Forward console calls to the log_frontend command, which prints them for the service to capture
  */
 function setupConsoleForwarding(): void {
   if (typeof window === 'undefined') {
     return;
   }
 
-  // Helper function to safely forward to Tauri log plugin or WDIO plugin
-  // Uses window.__TAURI__.log if available (requires tauri-plugin-log)
-  // Falls back to WDIO plugin's log_frontend command (writes directly to stderr)
+  // Always log_frontend, even when the app has tauri-plugin-log: its output doesn't always reach the service
   async function forwardToTauri(level: 'trace' | 'debug' | 'info' | 'warn' | 'error', message: string): Promise<void> {
-    try {
-      // Try Tauri log plugin first
-      if (window.__TAURI__?.log?.[level]) {
-        await window.__TAURI__.log[level](message);
-        return;
-      }
-
-      // Fallback to WDIO plugin's log_frontend command
-      // This writes directly to stderr with [WDIO-FRONTEND] prefix
-      if (window.__TAURI__?.core?.invoke) {
-        await window.__TAURI__.core.invoke('plugin:wdio|log_frontend', {
-          message,
-          level,
-        });
-      }
-    } catch {
-      // Silently ignore if neither log plugin is available
-    }
+    await window.__TAURI__?.core?.invoke?.('plugin:wdio|log_frontend', { message, level });
   }
 
   // Store original console methods
@@ -408,7 +389,7 @@ function setupConsoleForwarding(): void {
     });
   } catch (_error) {
     // If Object.defineProperty fails, console forwarding won't work
-    // Console logs will still work but won't be forwarded to Tauri log plugin
+    // Console logs will still work but won't be forwarded
   }
 }
 

@@ -34,7 +34,6 @@
   ],
   "scripts": {
     "build": "node ../../scripts/build-package.ts",
-    "build:console-wrapper": "node scripts/minify-console-wrapper.ts",
     "build:watch": "node ../../scripts/build-package.ts --watch",
     "clean": "shx rm -rf dist",
     "clean:dist": "shx rm -rf dist",
@@ -67,7 +66,6 @@
     "@wdio/types": "catalog:default",
     "recast": "^0.25.1",
     "shx": "^0.4.0",
-    "terser": "^5.51.4",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
     "webdriverio": "catalog:default"

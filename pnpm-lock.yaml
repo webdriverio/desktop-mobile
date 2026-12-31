@@ -1774,9 +1774,6 @@ importers:
       shx:
         specifier: ^0.4.0
         version: 0.4.0
-      terser:
-        specifier: ^5.51.4
-        version: 5.51.4
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

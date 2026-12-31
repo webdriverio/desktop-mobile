@@ -298,21 +298,10 @@
         "Cargo.toml"
       ]
     },
-    "@wdio/tauri-service#build:console-wrapper": {
-      "inputs": [
-        "src/scripts/console-wrapper.source.js",
-        "src/constants/logging.ts",
-        "scripts/minify-console-wrapper.ts"
-      ],
-      "outputs": [
-        "src/scripts/console-wrapper.ts"
-      ]
-    },
     "@wdio/tauri-service#build": {
       "dependsOn": [
         "^build",
-        "@wdio/tauri-plugin#build:js",
-        "@wdio/tauri-service#build:console-wrapper"
+        "@wdio/tauri-plugin#build:js"
       ],
       "outputs": [
         "dist/**"
