@@ -317,6 +317,8 @@ Key events go to the focused element, even one inside an open shadow root. Unles
 
 Key actions (`browser.keys()`) send keyboard events for every key but a carriage return. Element Send Keys (`setValue()`, `addValue()`) types plain text without them, so `keydown` handlers don't see it. It does send them for special keys, newlines, tabs and backspace characters, and for text typed while Control, Alt or Meta is held, so `addValue('x' + Key.Enter)` types `x`, then presses Enter. Element Send Keys types only into a text field or contenteditable, and refuses a file input. A text field it types into owes a `change` until focus leaves the field or Enter commits it, and fires it then if its value changed.
 
+On Windows, Escape, the arrow keys, Home, End, Page Up and Page Down are real key presses (`isTrusted: true`): Escape closes a modal `<dialog>`, and the others move the caret, scroll the page or step a control's value. On macOS and Linux, and inside an iframe on Windows, they only send their events. The arrow keys still check radio buttons there, and WebKit still closes a modal `<dialog>` on Escape.
+
 While Shift is held, a key sends and types the character Shift gives it on a US keyboard, as in Chrome: `browser.keys([Key.Shift, 'a', '1', ';'])` sends `key: 'A'`, `'!'` and `':'` and types `A!:`, and `addValue(Key.Shift + 'a1;')` types `A!:` too. The `code` and `keyCode` stay those of the key, and the numpad keys don't change.
 
 Unless a `keydown` handler cancels it, Enter acts as in Chrome, on the element focused after the `keydown`:
