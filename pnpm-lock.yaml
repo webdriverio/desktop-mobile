@@ -1627,6 +1627,9 @@ importers:
       '@wdio/logger':
         specifier: catalog:default
         version: 10.2.0
+      '@wdio/utils':
+        specifier: catalog:default
+        version: 10.2.0(supports-color@8.1.1)(yauzl@3.4.0)
       shx:
         specifier: ^0.4.0
         version: 0.4.0

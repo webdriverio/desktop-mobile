@@ -79,6 +79,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@wdio/bundler": "workspace:*",
     "@wdio/logger": "catalog:default",
+    "@wdio/utils": "catalog:default",
     "shx": "^0.4.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
