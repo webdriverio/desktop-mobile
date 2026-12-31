@@ -236,13 +236,13 @@ export function getConsoleForwardingCode(): string {
 
       // Helper to forward to Tauri log plugin
       // The log plugin outputs to stdout with target="frontend"
-      function forward(level, args) {
+      function forward(consoleMethod, level, args) {
         const message = Array.from(args).map(arg =>
           typeof arg === 'string' ? arg : JSON.stringify(arg)
         ).join(' ');
 
         // Call original console method
-        originalConsole[level === 'trace' ? 'log' : level](message);
+        originalConsole[consoleMethod](message);
 
         // Forward to Tauri log plugin
         if (window.__TAURI__.log[level]) {
@@ -253,27 +253,27 @@ export function getConsoleForwardingCode(): string {
       // Wrap console methods using Object.defineProperty (works on WebKit)
       try {
         Object.defineProperty(console, 'log', {
-          value: function() { forward('trace', arguments); },
+          value: function() { forward('log', 'info', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'debug', {
-          value: function() { forward('debug', arguments); },
+          value: function() { forward('debug', 'debug', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'info', {
-          value: function() { forward('info', arguments); },
+          value: function() { forward('info', 'info', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'warn', {
-          value: function() { forward('warn', arguments); },
+          value: function() { forward('warn', 'warn', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'error', {
-          value: function() { forward('error', arguments); },
+          value: function() { forward('error', 'error', arguments); },
           writable: true,
           configurable: true
         });
@@ -329,12 +329,12 @@ function setupConsoleForwarding(): void {
 
   // Use Object.defineProperty to override console methods (works on WebKit)
   try {
-    // Forward console.log to trace level
+    // Forward console.log to info level
     Object.defineProperty(console, 'log', {
       value: (...args: unknown[]) => {
         const message = args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' ');
         originalConsole.log(...args);
-        forwardToTauri('trace', message).catch(() => {
+        forwardToTauri('info', message).catch(() => {
           // Ignore errors
         });
       },
