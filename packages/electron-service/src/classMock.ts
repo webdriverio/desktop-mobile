@@ -241,9 +241,6 @@ export async function createClassMock(
   const mocks = [...methodNames.map((methodName) => stubInstance[methodName] as ElectronFunctionMock), constructorMock];
 
   stubInstance.mockRestore = async () => {
-    if (classMocks.get(browserToUse)?.get(className)?.classMock !== classMock) {
-      return;
-    }
     await runBulkMockOp(
       mocks.map((mock) => [mock.getMockName(), mock] as const),
       'mockRestore',

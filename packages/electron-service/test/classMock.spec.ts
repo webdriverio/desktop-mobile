@@ -429,6 +429,8 @@ describe('createClassMock()', () => {
       MockTray.prototype.setImage = realSetImage;
       mockExecute.mockImplementation(makeAppExecute({ Tray: MockTray }));
 
+      await mockTray.setImage.mockRestore();
+      expect(MockTray.prototype.setImage).toBe(realSetImage);
       await mockTray.mockRestore();
       expect(MockTray.prototype.setImage).toBe(realSetImage);
       const again = await createClassMock('Tray');

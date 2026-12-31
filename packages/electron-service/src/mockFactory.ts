@@ -333,9 +333,11 @@ export async function buildMockMethods(mock: ElectronFunctionMock, opts: BuildMo
   };
 
   let ownsApi = true;
+  const { sessionId } = browserToUse;
   mock.mockRestore = async () => {
-    // Mocks are installed by API path, so only the mock that owns the API may restore it.
-    if (!ownsApi) {
+    // Mocks are installed by API path, so only the mock that owns the API may restore it. A reloaded session's app
+    // never had this mock, so restoring it there would delete the real API.
+    if (!ownsApi || browserToUse.sessionId !== sessionId) {
       return mock;
     }
     let result: string | undefined;
