@@ -5,12 +5,10 @@
 //! ([`window_state`]), automation detection ([`automation`]) and a deeplink
 //! helper ([`deeplink`]).
 //!
-//! [`install`] registers each window from a [`Config::with_on_window`]
-//! callback and injects the guest-js bundle via [`Config::with_custom_head`].
-//! Dioxus keeps only one of each, so a later call replaces the bridge's;
-//! an app that needs its own callback or custom head must call
-//! `wdio_dioxus::on_window` from it or start it with
-//! `wdio_dioxus::custom_head`.
+//! [`install`] registers windows through [`Config::with_on_window`] and injects
+//! the guest-js bundle through [`Config::with_custom_head`]. Dioxus keeps only
+//! one of each, so apps that set their own must include
+//! `wdio_dioxus::on_window` or `wdio_dioxus::custom_head`.
 //!
 //! [`@wdio/dioxus-service`]: https://www.npmjs.com/package/@wdio/dioxus-service
 //! [`wdio-dioxus`]: https://docs.rs/wdio-dioxus
@@ -42,26 +40,22 @@ const EMBEDDED_PORT_ENV_VAR: &str = "WDIO_EMBEDDED_PORT";
 /// `pnpm --filter @wdio/dioxus-bridge build` after editing `guest-js/`.
 const GUEST_JS_BUNDLE: &str = include_str!(concat!(env!("OUT_DIR"), "/guest_js_bundle.js"));
 
-/// Returns the `<head>` `<script>` snippet that [`install`] injects into the
-/// webview so apps that call [`Config::with_custom_head`] after [`install`]
-/// can put it before their own head HTML.
+/// Returns the `<head>` scripts that [`install`] injects.
 #[must_use]
 pub fn custom_head() -> String {
   head(bridge_url(), None)
 }
 
-/// Like [`custom_head`], but for the embedded driver: it includes the port that
-/// starts the polling loop, and runs `page_js` in its own `<script>` element
-/// before the guest-js module script, so `page_js` mustn't contain `</script`.
+/// Returns the `<head>` scripts that [`install_with_embedded_port_registry_and_page_js`] injects.
+/// `page_js` mustn't contain `</script`.
 #[must_use]
 pub fn custom_head_with_embedded_port_and_page_js(port: u16, page_js: &str) -> String {
   head(bridge_url(), Some((port, page_js)))
 }
 
 fn bridge_url() -> &'static str {
-  // On Windows, Wry serves custom protocols as `http://{scheme}.*`, and
-  // WebView2 rejects a `fetch('wdio://invoke')`, so guest-js reads the URL
-  // from `window.__WDIO_BRIDGE_URL__`.
+  // On Windows, Wry serves custom protocols as `http://{scheme}.*`, and WebView2 rejects a
+  // `fetch('wdio://invoke')`.
   if cfg!(target_os = "windows") {
     "http://wdio.invoke/"
   } else {

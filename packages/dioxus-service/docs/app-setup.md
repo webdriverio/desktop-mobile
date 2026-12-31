@@ -36,7 +36,7 @@ wdio-dioxus = "2"
 
 ### Step 2: Call `install()` in `main.rs`
 
-Call `wdio_dioxus::install(config)` inside a `#[cfg(debug_assertions)]` block. Call it last in your `Config` chain: a later `with_on_window` or `with_custom_head` call replaces the ones `install()` sets. If your app sets its own `with_on_window` callback or `with_custom_head`, see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback) and [Apps With Their Own Custom Head](#apps-with-their-own-custom-head).
+Call `wdio_dioxus::install(config)` inside a `#[cfg(debug_assertions)]` block. Call it last in your `Config` chain: a later `with_on_window` or `with_custom_head` call replaces the ones `install()` sets. If your app sets either itself, see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback) or [Apps With Their Own Custom Head](#apps-with-their-own-custom-head).
 
 ```rust
 use dioxus::prelude::*;
@@ -142,9 +142,9 @@ Without it, the service never sees the app's windows, and startup fails with "th
 
 ## Apps With Their Own Custom Head
 
-`install()` injects the bridge `<script>` via `with_custom_head`, and Dioxus keeps only one custom head string. Where possible, load stylesheets and head elements from a component with `document::Stylesheet { href: asset!("/assets/main.css") }` or `document::Link`, which don't use `with_custom_head`.
+Dioxus keeps only one custom head. Under test, `install()` uses it to inject the bridge's scripts, replacing any head your app set before it. Where you can, load stylesheets from a component with `document::Stylesheet { href: asset!("/assets/main.css") }` instead, which doesn't use the custom head.
 
-If your app needs `with_custom_head`, set it after `install()` and start it with `wdio_dioxus::custom_head()`, which is empty unless `@wdio/dioxus-service` launched the app. Put it before your own HTML, so the driver's focus listeners run before any that your scripts add:
+If your app still needs `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, which is empty unless `@wdio/dioxus-service` launched the app. It goes first so that the driver's focus listeners run before your own:
 
 ```rust
 #[cfg(debug_assertions)]
@@ -155,10 +155,7 @@ If your app needs `with_custom_head`, set it after `install()` and start it with
 let mut head = String::new();
 #[cfg(debug_assertions)]
 head.push_str(&wdio_dioxus::custom_head());
-head.push_str(&format!(
-    r#"<link rel="stylesheet" href="{}">"#,
-    dioxus::prelude::asset!("/assets/main.css"),
-));
+head.push_str("<!-- your head HTML -->");
 
 config = config.with_custom_head(head);
 ```

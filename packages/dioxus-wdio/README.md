@@ -38,18 +38,7 @@ config = config.with_on_window(|window, dom| {
 });
 ```
 
-`install()` also injects the bridge `<script>` into the page `<head>` with `with_custom_head`. Prefer loading stylesheets and links from components with `document::Stylesheet` or `document::Link`, which don't use `with_custom_head`. If your app must call `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, which is empty outside WDIO test runs. Put it before your own HTML, so the driver's focus listeners run before any that your scripts add:
-
-```rust,ignore
-let mut head = String::new();
-#[cfg(debug_assertions)]
-head.push_str(&wdio_dioxus::custom_head());
-head.push_str(&format!(
-    r#"<link rel="stylesheet" href="{}">"#,
-    dioxus::prelude::asset!("/assets/main.css"),
-));
-config = config.with_custom_head(head);
-```
+`install()` also sets `with_custom_head`, replacing any head your app set before it. Load stylesheets with `document::Stylesheet` instead where you can. If you still need `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, as shown in [Apps With Their Own Custom Head](https://github.com/webdriverio/desktop-mobile/blob/main/packages/dioxus-service/docs/app-setup.md#apps-with-their-own-custom-head).
 
 ## What `install()` Does
 

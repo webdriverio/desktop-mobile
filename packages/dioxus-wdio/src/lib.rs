@@ -76,21 +76,17 @@ pub fn on_window(window: &Arc<Window>, dom: &mut VirtualDom) {
   }
 }
 
-/// Returns the `<head>` `<script>` snippet that [`install`] injects when
-/// `@wdio/dioxus-service` launched the app, or an empty string otherwise.
+/// For apps with their own `with_custom_head`: returns the `<head>` scripts that
+/// [`install`] injects. Empty unless `@wdio/dioxus-service` launched the app.
 ///
-/// For apps that set their own [`Config::with_custom_head`]: call it after
-/// [`install`], whose head it replaces, and put this snippet before your own
-/// HTML, so the driver's focus listeners run before any that your scripts add:
+/// Set your head after [`install`], as it replaces the bridge's. Put these
+/// scripts first, so the driver's focus listeners run before your own:
 ///
 /// ```ignore
 /// let mut head = String::new();
 /// #[cfg(debug_assertions)]
 /// head.push_str(&wdio_dioxus::custom_head());
-/// head.push_str(&format!(
-///     r#"<link rel="stylesheet" href="{}">"#,
-///     dioxus::prelude::asset!("/assets/main.css"),
-/// ));
+/// head.push_str("<!-- the app's own head HTML -->");
 /// config = config.with_custom_head(head);
 /// ```
 #[must_use]
@@ -181,7 +177,7 @@ mod tests {
     assert!(!head.contains("window.__WDIO_EMBEDDED_PORT="));
   }
 
-  // The only test here that reads or sets the environment, which is process-wide.
+  // Tests run in parallel and share the environment, so keep all environment checks in this test.
   #[cfg(feature = "embedded")]
   #[test]
   fn custom_head_uses_the_service_port_in_embedded_mode() {

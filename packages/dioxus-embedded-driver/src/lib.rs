@@ -100,8 +100,8 @@ pub fn install_with_commands<F: FnOnce(&wdio_dioxus_bridge::CommandRegistry)>(
   config
 }
 
-/// Returns the `<head>` `<script>` snippet that [`install`] injects when
-/// automation is active, or an empty string otherwise.
+/// Returns the `<head>` scripts that [`install`] injects. Empty unless
+/// `@wdio/dioxus-service` launched the app.
 #[must_use]
 pub fn custom_head() -> String {
   if !automation::is_requested() {
