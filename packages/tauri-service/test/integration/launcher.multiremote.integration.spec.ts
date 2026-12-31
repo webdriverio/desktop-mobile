@@ -25,7 +25,6 @@ vi.mock('../../src/crabnebulaBackend.js', () => ({
 // Mock driver discovery
 vi.mock('../../src/driverManager.js', () => ({
   ensureTauriDriver: vi.fn(),
-  findTestRunnerBackend: vi.fn().mockReturnValue('/mock/test-runner-backend'),
   ensureWebKitWebDriver: vi.fn().mockResolvedValue({
     ok: true,
     value: { path: '/usr/bin/WebKitWebDriver' },
