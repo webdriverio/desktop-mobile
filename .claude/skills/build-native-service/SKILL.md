@@ -75,7 +75,7 @@ For each feature in the PR, in every mode and on every platform the plan lists:
 
 Every option in the types has to do something. Add an option to the types in the PR that makes it work, not before.
 
-**When upstream blocks a feature,** follow the [file-upstream-gap skill](../file-upstream-gap/SKILL.md): keep its issue open, and add a test that asserts today's broken behaviour, so that it fails when the fix arrives. Throw a clear error if a user calls it, and list it in the README.
+**When upstream blocks a feature,** follow the [file-upstream-gap skill](../file-upstream-gap/SKILL.md).
 
 **When you find a bug in the service you copied from,** it's probably still there. Fix it in its own PR, or open an issue.
 

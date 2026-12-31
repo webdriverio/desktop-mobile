@@ -35,13 +35,7 @@ Search open and closed issues **and PRs,** for the symptom, the function names a
 
 Read the project's contributing guide, issue template and any AI policy **now**, since they change. Some projects close PRs that look generated, don't allow AI-written replies to reviewers, or prefer issues to PRs. Tell the user what applies. If a project wants AI use disclosed, the user decides what to say.
 
-Keep it short. Our reports that were fixed within a day, such as tauri-apps/tauri#16214, gave the exact cause and a repro that anyone could run. Include only:
-
-1. What goes wrong, in a sentence that makes sense to someone who has never heard of our services.
-2. The smallest repro, as code or commands that you have run, with what you expected and what you got. If it can be a test in their suite, better still.
-3. Versions and platforms, including the ones where it works.
-4. The cause, with links to the source, and a fix if it's small.
-5. For a feature: what a test tool needs, and what we do without it. State it as one maintainer to another, not as a request for permission.
+Keep it short: the exact cause, with links to the source, and a repro you've run that needs none of our code. Our reports like that, such as tauri-apps/tauri#16214, were fixed within a day. For a feature, say what a test tool needs and what we do without it, as one maintainer to another rather than as a request for permission.
 
 - **One issue per fix,** so that each can be closed. For three or more in one project, add a short umbrella issue that links them, including those other people opened.
 - **Send a PR** only if it's small, the project takes them, and the user wants to see it through review.
@@ -53,7 +47,7 @@ Keep it short. Our reports that were fixed within a day, such as tauri-apps/taur
 **The issue.** Search first, and add to one that covers it. Otherwise open one, labelled `status:blocked` and with its `scope:`. Keep it open until everything it lists is done. It needs:
 
 - what a user can't do, and on which platforms, providers or versions
-- the cause, and each upstream issue as `owner/repo#N` or a full link, since the command in step 5 misses a bare `#N`; or "not reported yet"
+- the cause, and each upstream issue as `owner/repo#N` or a full link, since the script in step 5 misses a bare `#N`; or "not reported yet"
 - **when it's fixed:** every test to flip, and every workaround, guard, CI exclusion and docs line to remove, by file
 
 **The test.** Assert today's broken behaviour, only where it's broken, in a job that CI requires:
@@ -75,19 +69,13 @@ if (process.platform === 'linux') {
 
 ## 5. Check for a fix
 
-Do this when a test from step 4 fails, when the dependency is bumped, and before an audit, a plan or a 1.0 release. This lists every upstream issue that our blocked issues and our code mention, but not those only in Markdown files:
+Do this when a test from step 4 fails, when the dependency is bumped, and before an audit, a plan or a 1.0 release. This lists the closed upstream issues that our code and blocked issues mention, and where, but not those only in Markdown files:
 
 ```sh
-R=webdriverio/desktop-mobile
-{
-  gh issue list -R $R --label status:blocked --limit 100 --json body,comments --jq '.[] | .body, .comments[].body'
-  git grep -hIE '#[0-9]|/(issues|pull)/[0-9]' -- ':!*.md' ':!*lock*'
-} | sed -E 's,github\.com/([^/]+/[^/]+)/(issues|pull)/,\1#,g' |
-  grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' | grep -v "^$R#" | sort -u |
-  xargs -P 8 -I{} sh -c 'gh api "repos/${1%#*}/issues/${1#*#}" --jq "[.state, (.closed_at // \"-\")[0:10], \"$1\", .title] | @tsv"' _ {} | sort
+node scripts/check-upstream-fixes.ts
 ```
 
-Some are only background. `git grep` the number of a closed one to see whether anything waits on it.
+Some are only background, so check whether anything waits on each one.
 
 **Closed doesn't mean fixed for us.** For each closed one that something waits on:
 
