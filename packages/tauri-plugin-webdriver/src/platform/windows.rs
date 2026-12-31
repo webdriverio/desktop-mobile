@@ -215,8 +215,6 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     }
   }
 
-  /// Call a Chrome DevTools Protocol method against the `WebView2` (e.g. `Input.dispatchKeyEvent`),
-  /// serialized on `ScriptExecutionLocks` like `evaluate_js`.
   async fn call_cdp_method(
     &self,
     method: &str,
@@ -405,8 +403,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
   }
 
   // =========================================================================
-  // Keyboard input: trusted CDP events for Escape, which Blink needs to close a <dialog>, and the
-  // navigation keys. Frames always use JS, as Input.dispatchKeyEvent takes no frame parameter.
+  // Keyboard
   // =========================================================================
 
   async fn dispatch_key_event(
@@ -416,6 +413,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     modifiers: &ModifierState,
   ) -> Result<(), WebDriverErrorResponse> {
     match crate::platform::key_input::cdp_key_event(key, is_down, modifiers) {
+      // Input.dispatchKeyEvent can't target a frame.
       Some(params) if self.frame_context.is_empty() => {
         self.call_cdp_method("Input.dispatchKeyEvent", &params.to_string()).await
       }

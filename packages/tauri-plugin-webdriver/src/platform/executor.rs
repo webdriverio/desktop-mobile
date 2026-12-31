@@ -1250,7 +1250,7 @@ pub trait PlatformExecutor<R: Runtime>: Send + Sync {
     self.dispatch_key_event_js(key, is_down, modifiers).await
   }
 
-  /// Dispatch a keyboard event as a synthetic (untrusted) JS `KeyboardEvent`.
+  /// Dispatch a keyboard event from JavaScript, which makes it untrusted
   async fn dispatch_key_event_js(
     &self,
     key: &str,

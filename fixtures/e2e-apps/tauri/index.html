@@ -221,8 +221,6 @@
         updateCounter();
       });
 
-      // __dialogEvents records keydown/keyup/cancel with isTrusted so a spec can assert not just
-      // that the dialog closed but that a trusted key reached the page.
       const openDialogButton = document.getElementById('open-dialog');
       const testDialog = document.getElementById('test-dialog');
       const dialogCloseButton = document.getElementById('dialog-close');

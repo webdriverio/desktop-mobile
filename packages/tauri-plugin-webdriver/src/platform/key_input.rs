@@ -845,8 +845,8 @@ pub fn build_insert_run_script(run: &str) -> String {
   ))
 }
 
-/// The `Input.dispatchKeyEvent` parameters for a key Windows presses for real, or `None` for one that
-/// stays in JS. Typing and committing keys stay there, as Chrome fires no `change` for JS-typed text.
+/// `Input.dispatchKeyEvent` parameters for the keys sent as real presses on Windows. Keys that type or
+/// commit text aren't among them, because Chrome fires no `change` for text typed by JavaScript.
 #[cfg(any(target_os = "windows", test))]
 pub fn cdp_key_event(
   key: &str,
