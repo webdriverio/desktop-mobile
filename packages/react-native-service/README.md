@@ -135,6 +135,7 @@ Each of these applies only what you haven't set yourself.
 - **`autoInstallDriver: true`** installs the platform's Appium driver, `uiautomator2` or `xcuitest`, if it's missing, at a version that works with your Appium. It's off by default, as CI usually installs drivers itself. It needs `appium`, which `@wdio/appium-service` brings.
 - **`doctor`** checks the setup before the run: that `@wdio/appium-service` is in `services`, that Metro answers on its port, and on iOS that the Xcode toolchain is ready. By default it logs what's wrong and carries on. `{ strict: true }` stops the run on an error, and `false` turns the checks off.
 - **iOS launch capabilities.** On iOS, the service sets generous `appium:wdaLaunchTimeout` and `appium:simulatorStartupTimeout` values, and `appium:isHeadless` in CI. When you give `appium:deviceName` but no `appium:udid`, it looks up the simulator's UDID, choosing the newest runtime, so Appium doesn't boot a second simulator with the same name. On Android it sets `appium:autoGrantPermissions`.
+- **Idle timeout.** The service sets `appium:newCommandTimeout` to 240 seconds, so Appium doesn't end the session while a worker waits for its app to connect to Metro.
 
 ## API
 

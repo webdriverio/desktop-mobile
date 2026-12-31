@@ -21,3 +21,6 @@ export const DEFAULT_METRO_PORT = 8081;
  */
 export const HERMES_CONNECT_RETRIES = 60;
 export const HERMES_CONNECT_INTERVAL_MS = 1000;
+
+/** How long Appium keeps a session with no commands. Must outlast the Hermes connection retries, which send none. */
+export const NEW_COMMAND_TIMEOUT_S = 240;
