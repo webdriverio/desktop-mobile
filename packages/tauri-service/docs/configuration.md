@@ -320,7 +320,7 @@ logDir: './test-logs';
 
 ### `statusPollTimeout` (number, optional)
 
-Timeout in milliseconds for each `/status` request to the embedded WebDriver server: both the startup poll and the health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The worker health check runs only when `maxInstances: 1` or in multiremote. A multiremote worker that starts while others are running checks only the apps whose process has exited, so it doesn't restart a busy one.
+Timeout in milliseconds for each `/status` request to the embedded WebDriver server: both the startup poll and the health check at the start of each worker, which restarts a server that doesn't answer in time. Raise it on slow CI runners where a busy server misses the deadline and is restarted needlessly. The worker health check runs only when `maxInstances: 1` or in multiremote.
 
 **Example:**
 
