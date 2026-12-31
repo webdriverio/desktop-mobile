@@ -75,19 +75,21 @@ if (process.platform === 'linux') {
 
 ## 5. Check for a fix
 
-Do this when a test from step 4 fails, when the dependency is bumped, and before an audit, a plan or a 1.0 release. This lists every upstream issue that our blocked issues and workarounds mention:
+Do this when a test from step 4 fails, when the dependency is bumped, and before an audit, a plan or a 1.0 release. This lists every upstream issue that our blocked issues and our code mention, but not those only in Markdown files:
 
 ```sh
 R=webdriverio/desktop-mobile
 {
   gh issue list -R $R --label status:blocked --limit 100 --json body,comments --jq '.[] | .body, .comments[].body'
-  git grep -h 'Workaround for' -- packages e2e fixtures scripts .github ':!*CHANGELOG.md'
+  git grep -hIE '#[0-9]|/(issues|pull)/[0-9]' -- ':!*.md' ':!*lock*'
 } | sed -E 's,github\.com/([^/]+/[^/]+)/(issues|pull)/,\1#,g' |
   grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' | grep -v "^$R#" | sort -u |
   xargs -P 8 -I{} sh -c 'gh api "repos/${1%#*}/issues/${1#*#}" --jq "[.state, (.closed_at // \"-\")[0:10], \"$1\", .title] | @tsv"' _ {} | sort
 ```
 
-**Closed doesn't mean fixed for us.** For each closed one:
+Some are only background. `git grep` the number of a closed one to see whether anything waits on it.
+
+**Closed doesn't mean fixed for us.** For each closed one that something waits on:
 
 1. Find the first release with the fix, and compare it with the version our fixtures use.
 2. Read the change. It may fix part of what we need, or a different case.
