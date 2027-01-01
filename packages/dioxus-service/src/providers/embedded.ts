@@ -211,7 +211,6 @@ export async function startEmbeddedDriver(
   try {
     await Promise.race([readyPromise, spawnErrorPromise, earlyExitPromise]);
   } catch (error) {
-    // The launcher only tracks apps that started, so nothing else would stop this one
     await stopEmbeddedDriver({ proc: child, logHandlers });
     throw error;
   } finally {
