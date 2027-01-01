@@ -290,10 +290,12 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
 }
 
 // External handles are opaque. Move the session before asking the plugin for the new window's label.
+// Returns undefined when the session's window is still open, and no states when it closed and no window can answer.
 async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
   if (!(await sessionWindowClosed(browser))) {
     return undefined;
   }
+  let firstAnswer: { handle: string; states: WindowState[] } | undefined;
   for (const handle of await browser.getWindowHandles()) {
     try {
       await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
@@ -302,12 +304,23 @@ async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<Wind
     }
     await followSessionWindow(browser, handle);
     try {
-      return await readWindowStates(browser);
+      const states = await readWindowStates(browser);
+      if (findActiveWindow(states)?.label === getCurrentWindowLabel(browser)) {
+        return states;
+      }
+      firstAnswer ??= { handle, states };
     } catch {
       // This window can't answer either (for example, it is still loading); try the next one.
     }
   }
-  return undefined;
+  if (!firstAnswer) {
+    log.warn("The session's window has closed, and no open window could report the window states");
+    return [];
+  }
+  const { handle, states } = firstAnswer;
+  await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
+  await followSessionWindow(browser, handle);
+  return states;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {

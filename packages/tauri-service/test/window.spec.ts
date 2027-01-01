@@ -649,6 +649,69 @@ describe('window management', () => {
         expect(getCurrentWindowLabel(browser)).toBe('main');
       });
 
+      // Each window has an opaque handle, and its document.title differs from its native title
+      function createClosedExternalSession(openLabels: string[], { denied = [] as string[] } = {}) {
+        const states = [
+          { label: 'settings', title: 'Settings', is_visible: false, is_focused: false },
+          { label: 'main', title: 'My App', is_visible: true, is_focused: true },
+        ];
+        let current: string | undefined;
+        const browser = {
+          sessionId: 'closed-external-session',
+          tauri: {
+            execute: vi.fn(async () => {
+              if (current === undefined || denied.includes(current)) {
+                throw new Error('no answer');
+              }
+              return states;
+            }),
+          },
+          executeAsyncScript: vi.fn(async () => current),
+          getTitle: vi.fn(async () => `${current} page`),
+          getWindowHandle: vi.fn(async () => {
+            if (current === undefined) {
+              throw new Error('no such window');
+            }
+            return `uuid-${current}`;
+          }),
+          getWindowHandles: vi.fn(async () => openLabels.map((label) => `uuid-${label}`)),
+          switchToWindow: vi.fn(async (handle: string) => {
+            current = handle.replace('uuid-', '');
+          }),
+        } as unknown as WebdriverIO.Browser;
+        setSessionProvider(browser, 'external');
+        setCurrentWindowLabel(browser, 'splash');
+        return browser;
+      }
+
+      it('should recover to the active window when another window answers first', async () => {
+        const browser = createClosedExternalSession(['settings', 'main']);
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(await browser.getWindowHandle()).toBe('uuid-main');
+        expect(getCurrentWindowLabel(browser)).toBe('main');
+      });
+
+      it('should recover to the first window that answers when the active window cannot', async () => {
+        const browser = createClosedExternalSession(['settings', 'main'], { denied: ['main'] });
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(await browser.getWindowHandle()).toBe('uuid-settings');
+        expect(getCurrentWindowLabel(browser)).toBe('settings');
+      });
+
+      it('should not send a closed window a script with CrabNebula on macOS when no other window is open', async () => {
+        mockPlatform('darwin');
+        const browser = createClosedExternalSession([]);
+        setSessionProvider(browser, 'crabnebula');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(execute).not.toHaveBeenCalled();
+      });
+
       it('should not count the recovery as a window the user chose', async () => {
         const browser = createClosedWindowBrowser('external-internal-switch');
         setSessionProvider(browser, 'external');
