@@ -81,6 +81,26 @@ describe('createMobileSession init', () => {
     expect(remoteMock).toHaveBeenCalledWith(expect.objectContaining({ hostname: 'localhost', port: 4723, path: '/' }));
   });
 
+  it("should run the worker's onReload hook when the session is reloaded", async () => {
+    resetMocks();
+    const onReload = vi.fn(async () => {});
+    const session = createMobileSession<Record<string, unknown>, TestCapability>({
+      LauncherClass: FakeLauncher as never,
+      WorkerClass: class extends FakeWorker {
+        onReload = onReload;
+      } as never,
+      capabilityKey: 'wdio:testServiceOptions',
+      apiName: 'test',
+      logNamespace: 'test-service',
+    });
+
+    await session.init({ platformName: 'Android' });
+    const [hook] = remoteMock.mock.calls[0][0].onReload;
+    await hook('old', 'new');
+
+    expect(onReload).toHaveBeenCalledWith('old', 'new');
+  });
+
   it('should let the caller override the connection', async () => {
     resetMocks();
     await makeSession().init({ platformName: 'Android' }, { port: 4444, path: '/wd/hub' });

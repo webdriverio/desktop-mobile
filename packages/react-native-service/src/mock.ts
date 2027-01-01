@@ -71,16 +71,18 @@ export async function createMock(
   target: string,
   bridge: CdpBridge,
   store: ReactNativeMockStore,
-  options: { resetExisting?: boolean } = {},
+  options: { install?: boolean; resetExisting?: boolean } = {},
 ): Promise<ReactNativeMock> {
-  const { resetExisting = true } = options;
+  const { install = true, resetExisting = true } = options;
   log.debug(`[${target}] createMock — installing inner recorder`);
   const mockContext = `browser.reactNative.mock("${target}")`;
 
   // Reinstall the inner spy on the current bridge, then rewire all closures.
   // Re-mocking resets the existing mock afterwards; ensureHermes reconnect passes
   // resetExisting: false so re-attaching a fresh CdpBridge keeps the test's mocks intact.
-  await evaluateInRealm<void>(bridge, buildInstallScript(target), mockContext);
+  if (install) {
+    await evaluateInRealm<void>(bridge, buildInstallScript(target), mockContext);
+  }
 
   const existing = store.getMock(target);
 

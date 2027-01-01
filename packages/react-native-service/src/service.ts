@@ -33,6 +33,7 @@ export default class ReactNativeWorkerService {
   private metroBridge: MetroBridge | undefined;
   private mockStore: ReactNativeMockStore | undefined;
   private stopJsLogs: (() => void) | undefined;
+  private reconnectAfterReload: (() => Promise<void>) | undefined;
   private platform: 'android' | 'ios' | undefined;
   private browser: WebdriverIO.Browser | undefined;
 
@@ -76,24 +77,55 @@ export default class ReactNativeWorkerService {
     this.platform = platform;
     this.browser = browser;
 
-    // Best-effort warm-up so JS log forwarding starts capturing from launch. Non-fatal:
-    // the inspector target often isn't registered yet at `before` time, so the commands
-    // below lazily (re)connect on first use via ensureHermes().
-    try {
-      await bridge.connect();
-      log.info(`Connected to Hermes inspector at ${host}:${port}`);
+    let reloaded = false;
+    const onConnected = async (): Promise<void> => {
       // Forward JS console.* (Runtime.consoleAPICalled) — the "frontend" channel, gated on
       // captureFrontendLogs (default off) and filtered by frontendLogLevel. Device logcat/syslog
       // is the separate "backend" channel (captureBackendLogs), forwarded in afterTest below.
       if (this.options.captureFrontendLogs) {
+        this.stopJsLogs?.();
         this.stopJsLogs = await startJsLogForwarding(bridge.bridge, this.options.frontendLogLevel ?? 'info');
       }
-    } catch (error) {
-      log.warn(
-        `Hermes inspector not ready at ${host}:${port} yet (${(error as Error).message}); ` +
-          'will connect on first execute/mock.',
-      );
-    }
+      // Rewire existing mocks to the new bridge — best-effort per entry so a failed
+      // reinstall on one target (e.g. the module no longer exists after a bundle reload)
+      // doesn't leave every other mock broken or mask the connection-error path below.
+      for (const [target] of store.getMocks()) {
+        try {
+          const mock = await createMock(target, bridge.bridge, store, { install: !reloaded, resetExisting: false });
+          if (reloaded) {
+            // Also puts the real function back if the app kept running
+            await mock.mockRestore();
+          }
+        } catch (error) {
+          log.warn(
+            `Failed to rewire mock '${target}' after reconnect — it will throw on next use: ${(error as Error).message}`,
+          );
+        }
+      }
+      reloaded = false;
+    };
+
+    // Best-effort warm-up so JS log forwarding starts capturing from launch. Non-fatal:
+    // the inspector target often isn't registered yet at `before` time, so the commands
+    // below lazily (re)connect on first use via ensureHermes().
+    const warmUp = async (): Promise<void> => {
+      try {
+        await bridge.connect();
+        log.info(`Connected to Hermes inspector at ${host}:${port}`);
+        await onConnected();
+      } catch (error) {
+        log.warn(
+          `Hermes inspector not ready at ${host}:${port} yet (${(error as Error).message}); ` +
+            'will connect on first execute/mock.',
+        );
+      }
+    };
+    await warmUp();
+    this.reconnectAfterReload = async () => {
+      reloaded = true;
+      await bridge.close();
+      await warmUp();
+    };
 
     // Connect on demand: the eager warm-up above races Hermes' registration, so the first
     // execute/mock/emitEvent may be the point at which the target finally exists. Retries
@@ -110,22 +142,7 @@ export default class ReactNativeWorkerService {
             `(${(error as Error).message}). Ensure Metro is running and the app is in the foreground.`,
         );
       }
-      if (this.options.captureFrontendLogs) {
-        this.stopJsLogs?.();
-        this.stopJsLogs = await startJsLogForwarding(bridge.bridge, this.options.frontendLogLevel ?? 'info');
-      }
-      // Rewire existing mocks to the new bridge — best-effort per entry so a failed
-      // reinstall on one target (e.g. the module no longer exists after a bundle reload)
-      // doesn't leave every other mock broken or mask the connection-error path above.
-      for (const [target] of store.getMocks()) {
-        try {
-          await createMock(target, bridge.bridge, store, { resetExisting: false });
-        } catch (error) {
-          log.warn(
-            `ensureHermes: failed to rewire mock '${target}' after reconnect — it will throw on next use: ${(error as Error).message}`,
-          );
-        }
-      }
+      await onConnected();
     };
 
     const api: ReactNativeServiceAPI = {
@@ -192,6 +209,10 @@ export default class ReactNativeWorkerService {
     log.debug('browser.reactNative API installed');
   }
 
+  async onReload(): Promise<void> {
+    await this.reconnectAfterReload?.();
+  }
+
   async beforeTest(): Promise<void> {
     if (!this.mockStore || !this.metroBridge?.connected) {
       if (this.mockStore && (this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks)) {
@@ -229,6 +250,7 @@ export default class ReactNativeWorkerService {
   async after(): Promise<void> {
     this.stopJsLogs?.();
     this.stopJsLogs = undefined;
+    this.reconnectAfterReload = undefined;
     this.mockStore?.clear();
     await this.metroBridge?.close();
     this.metroBridge = undefined;
