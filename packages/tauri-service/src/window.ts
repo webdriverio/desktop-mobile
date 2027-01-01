@@ -335,6 +335,13 @@ async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<Wind
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
+  // CrabNebula's macOS driver hangs on a script for a closed window instead of failing it, so check for one first
+  if (getSessionProvider(browser) === 'crabnebula' && process.platform === 'darwin') {
+    const states = await recoverExternalWindow(browser);
+    if (states) {
+      return states;
+    }
+  }
   try {
     return await readWindowStates(browser);
   } catch (error) {

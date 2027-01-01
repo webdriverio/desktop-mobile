@@ -1,3 +1,4 @@
+import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execute } from '../src/commands/execute.js';
 import * as pluginCacheModule from '../src/pluginCache.js';
@@ -681,6 +682,11 @@ describe('window management', () => {
     describe("when the label's window can't answer", () => {
       beforeEach(() => {
         vi.mocked(execute).mockClear();
+        mockPlatform('linux');
+      });
+
+      afterEach(() => {
+        restorePlatform();
       });
 
       function createClosedWindowBrowser(sessionId: string) {
@@ -739,6 +745,26 @@ describe('window management', () => {
           expect(getCurrentWindowLabel(browser)).toBe('editor');
         },
       );
+
+      it('should leave a closed window before sending it a script with CrabNebula on macOS', async () => {
+        mockPlatform('darwin');
+        const browser = createClosedWindowBrowser('crabnebula-macos');
+        setSessionProvider(browser, 'crabnebula');
+        setCurrentWindowLabel(browser, 'splash');
+        browser.getWindowHandle = vi.fn().mockResolvedValue('splash');
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('main');
+        vi.mocked(browser.tauri.execute)
+          .mockReset()
+          .mockResolvedValue([{ label: 'main', title: 'Main Window', is_visible: true, is_focused: true }]);
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).toHaveBeenCalledExactlyOnceWith('main');
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(browser.switchToWindow).toHaveBeenCalledBefore(vi.mocked(execute));
+        expect(getCurrentWindowLabel(browser)).toBe('main');
+      });
 
       it('should not count the recovery as a window the user chose', async () => {
         const browser = createClosedWindowBrowser('external-internal-switch');
