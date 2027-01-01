@@ -1008,7 +1008,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test-type: [ "standard", "multiremote" ]
+        test-type: [ "standard", "multiremote", "standalone" ]
     uses: ./.github/workflows/_ci-e2e-electrobun-all-providers.reusable.yml
     secrets: inherit
     with:
