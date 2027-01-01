@@ -77,6 +77,10 @@ export async function execWithEnv(
   });
 }
 
+export function quoteShellArg(arg: string): string {
+  return process.platform === 'win32' ? `"${arg.replaceAll('"', '\\"')}"` : `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
 /**
  * Execute WDIO command with retry logic for xvfb failures on Linux
  */
