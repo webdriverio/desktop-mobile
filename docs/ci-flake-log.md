@@ -109,6 +109,12 @@ clear, and `C` for a cache or silent-pass trap. Each time one was seen is in
 - **Jobs typically hit:** `Unit [macOS-Intel]`
 - **Status / fix:** **Fixed** #1311: at most two test tasks run at once there. A rerun of an older run still fails, as it doesn't have the fix. If the log shows `--concurrency=2`, it's something else
 
+### F17: Flutter iOS event not shown yet
+
+- **Signature:** `✖ should emit an event the app reflects into the UI` — `Expected: "greeting:\"hi\""`, `Received: ""`, in all three spec retries
+- **Jobs typically hit:** `E2E - Flutter [iOS] - standard`
+- **Status / fix:** Unfixed, seen once. Likely a race in the test: `emitEvent.spec.ts` reads the text once, about 10 ms after the event, which may be before Flutter redraws. Fix candidate: wait for the text to change
+
 **Allow-listed (expected red, not counted against pass rate):**
 
 - **WebView2 150 elevated-host regression (#542 / WebView2Feedback #5645)** — runner Edge
