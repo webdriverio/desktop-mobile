@@ -2,22 +2,20 @@ import { browser, expect } from '@wdio/globals';
 import { withExecuteOptions } from '@wdio/tauri-service';
 
 describe('closing the window the session is in', () => {
-  before(function () {
-    // Workaround for #1247; drop once the external providers recover
-    if (process.env.DRIVER_PROVIDER !== 'embedded') {
-      this.skip();
-    }
-  });
-
   it('should move the session and its scripts to a window still open', async () => {
     await browser.tauri.execute(({ core }) => core.invoke('open_transient_window'));
     // Focus recovery takes the session to the only window shown
     await expect(browser).toHaveTitle('Transient Window');
 
+    const windowCount = (await browser.getWindowHandles()).length;
+    // The script runs in the window it closes, so it has to return first
     await browser.tauri.execute(
-      ({ core }) => core.invoke('close_transient_window'),
-      withExecuteOptions({ windowLabel: 'main' }),
+      ({ core }) => {
+        setTimeout(() => core.invoke('close_transient_window'), 100);
+      },
+      withExecuteOptions({ windowLabel: 'transient' }),
     );
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length < windowCount);
 
     await expect(browser).toHaveTitle('Tauri E2E Test App');
     await expect(browser.$('#counter')).toExist();

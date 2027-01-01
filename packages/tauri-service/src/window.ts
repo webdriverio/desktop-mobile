@@ -289,22 +289,52 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
   return execute<Promise<WindowState[]>, [TauriExecuteOptions]>(browser, read, options);
 }
 
-// Other windows to ask when the label's window can't answer. Embedded only, where a handle is a label.
-async function otherOpenWindows(browser: WebdriverIO.Browser): Promise<string[]> {
-  if (getSessionProvider(browser) !== 'embedded') {
-    return [];
+// External handles are opaque. Move the session before asking the plugin for the new window's label.
+async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
+  if (!(await sessionWindowClosed(browser))) {
+    return undefined;
   }
-  const label = getCurrentWindowLabel(browser);
-  return (await browser.getWindowHandles()).filter((handle) => handle !== label);
+  for (const handle of await browser.getWindowHandles()) {
+    try {
+      await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
+    } catch {
+      continue;
+    }
+    await followSessionWindow(browser, handle);
+    try {
+      return await readWindowStates(browser);
+    } catch {
+      // This window can't answer either (for example, it is still loading); try the next one.
+    }
+  }
+  return undefined;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
+  // CrabNebula's macOS driver hangs on a script for a closed window instead of failing it, so check for one first
+  if (getSessionProvider(browser) === 'crabnebula' && process.platform === 'darwin') {
+    const states = await recoverExternalWindow(browser);
+    if (states) {
+      return states;
+    }
+  }
   try {
     return await readWindowStates(browser);
   } catch (error) {
+    if (getSessionProvider(browser) !== 'embedded') {
+      const states = await recoverExternalWindow(browser);
+      if (states) {
+        return states;
+      }
+      throw error;
+    }
     let lastError = error;
     // A window can't answer when it has closed, is still loading or is outside the app's capabilities
-    for (const openWindow of await otherOpenWindows(browser).catch(() => [])) {
+    const label = getCurrentWindowLabel(browser);
+    for (const openWindow of await browser.getWindowHandles().catch(() => [])) {
+      if (openWindow === label) {
+        continue;
+      }
       try {
         return await readWindowStates(browser, openWindow);
       } catch (retryError) {

@@ -1,3 +1,4 @@
+import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execute } from '../src/commands/execute.js';
 import * as pluginCacheModule from '../src/pluginCache.js';
@@ -564,6 +565,11 @@ describe('window management', () => {
     describe("when the label's window can't answer", () => {
       beforeEach(() => {
         vi.mocked(execute).mockClear();
+        mockPlatform('linux');
+      });
+
+      afterEach(() => {
+        restorePlatform();
       });
 
       function createClosedWindowBrowser(sessionId: string) {
@@ -580,6 +586,97 @@ describe('window management', () => {
           switchToWindow: vi.fn().mockResolvedValue(undefined),
         } as unknown as WebdriverIO.Browser;
       }
+
+      it.each(['external', 'crabnebula'] as const)('should recover a closed session window on %s', async (provider) => {
+        const browser = createClosedWindowBrowser(provider);
+        setSessionProvider(browser, provider);
+        setCurrentWindowLabel(browser, 'splash');
+        browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('editor');
+        vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-stale', 'uuid-editor']);
+        vi.mocked(browser.switchToWindow).mockRejectedValueOnce(new Error('no such window'));
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).toHaveBeenLastCalledWith('uuid-editor');
+        expect(getCurrentWindowLabel(browser)).toBe('editor');
+        expect(browser.tauri.execute).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(['external', 'crabnebula'] as const)(
+        'should keep trying handles when a window on %s cannot answer',
+        async (provider) => {
+          const browser = createClosedWindowBrowser(provider);
+          setSessionProvider(browser, provider);
+          setCurrentWindowLabel(browser, 'splash');
+          browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+          browser.executeAsyncScript = vi.fn().mockResolvedValue('editor');
+          vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-denied', 'uuid-editor']);
+          vi.mocked(browser.switchToWindow).mockResolvedValue(undefined);
+          vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+          vi.mocked(browser.tauri.execute)
+            .mockReset()
+            .mockRejectedValueOnce(new Error("Window 'splash' not found. Available: [main]"))
+            .mockRejectedValueOnce(new Error('wdio.get_window_states not allowed on this window'))
+            .mockResolvedValue([{ label: 'editor', title: 'Main Window', is_visible: true, is_focused: true }]);
+
+          await ensureActiveWindowFocus(browser, 'getTitle');
+
+          expect(browser.switchToWindow).toHaveBeenNthCalledWith(1, 'uuid-denied');
+          expect(browser.switchToWindow).toHaveBeenLastCalledWith('uuid-editor');
+          expect(getCurrentWindowLabel(browser)).toBe('editor');
+        },
+      );
+
+      it('should leave a closed window before sending it a script with CrabNebula on macOS', async () => {
+        mockPlatform('darwin');
+        const browser = createClosedWindowBrowser('crabnebula-macos');
+        setSessionProvider(browser, 'crabnebula');
+        setCurrentWindowLabel(browser, 'splash');
+        browser.getWindowHandle = vi.fn().mockResolvedValue('splash');
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('main');
+        vi.mocked(browser.tauri.execute)
+          .mockReset()
+          .mockResolvedValue([{ label: 'main', title: 'Main Window', is_visible: true, is_focused: true }]);
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).toHaveBeenCalledExactlyOnceWith('main');
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(browser.switchToWindow).toHaveBeenCalledBefore(vi.mocked(execute));
+        expect(getCurrentWindowLabel(browser)).toBe('main');
+      });
+
+      it('should not count the recovery as a window the user chose', async () => {
+        const browser = createClosedWindowBrowser('external-internal-switch');
+        setSessionProvider(browser, 'external');
+        browser.getWindowHandle = vi.fn().mockRejectedValue(new Error('no such window'));
+        browser.executeAsyncScript = vi.fn().mockResolvedValue('main');
+        const internalSwitches: boolean[] = [];
+        vi.mocked(browser.switchToWindow).mockImplementation(async () => {
+          internalSwitches.push(isInternalWindowSwitch(browser));
+        });
+        vi.mocked(browser.getTitle).mockReset().mockResolvedValue('Main Window');
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(internalSwitches).toEqual([true]);
+      });
+
+      it('should leave an external session in a window that is open but cannot answer', async () => {
+        const browser = createClosedWindowBrowser('external-open-but-denied');
+        setSessionProvider(browser, 'external');
+        setCurrentWindowLabel(browser, 'about');
+        browser.getWindowHandle = vi.fn().mockResolvedValue('uuid-about');
+        vi.mocked(browser.getWindowHandles).mockResolvedValue(['uuid-main', 'uuid-about']);
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(browser.switchToWindow).not.toHaveBeenCalled();
+        expect(getCurrentWindowLabel(browser)).toBe('about');
+      });
 
       it('should read the window states from a window that is still open', async () => {
         const mockBrowser = createClosedWindowBrowser('closed-states');
