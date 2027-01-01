@@ -3,7 +3,6 @@ import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  checkEmbeddedServerAlive,
   DEFAULT_EMBEDDED_PORT,
   EMBEDDED_PORT_ENV_VAR,
   type EmbeddedDriverInfo,
@@ -19,10 +18,9 @@ class FakeChildProcess extends EventEmitter {
   signalCode: string | null = null;
   stdout = new EventEmitter() as unknown as NodeJS.ReadableStream;
   stderr = new EventEmitter() as unknown as NodeJS.ReadableStream;
-  /** Whether kill() should emit an 'exit' event (set false for spawn-error tests). */
-  killEmitsExit = true;
+  ignoresSigterm = false;
   kill = vi.fn((signal?: string) => {
-    if (this.killEmitsExit && (signal === 'SIGTERM' || signal === 'SIGKILL')) {
+    if (signal === 'SIGKILL' || (signal === 'SIGTERM' && !this.ignoresSigterm)) {
       this.exitCode = 0;
       this.emit('exit', 0, null);
     }
@@ -66,31 +64,6 @@ describe('getEmbeddedPort', () => {
   });
 });
 
-describe('checkEmbeddedServerAlive', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it('should return true when /status reports ready', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue({ value: { ready: true } }),
-      }),
-    );
-    expect(await checkEmbeddedServerAlive(4444)).toBe(true);
-  });
-
-  it('should return false when the request fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    expect(await checkEmbeddedServerAlive(4444)).toBe(false);
-  });
-
-  it('should return false when the response is not ok', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    expect(await checkEmbeddedServerAlive(4444)).toBe(false);
-  });
-});
-
 describe('startEmbeddedDriver', () => {
   let fakeChild: FakeChildProcess;
 
@@ -120,7 +93,7 @@ describe('startEmbeddedDriver', () => {
 
   it('should reject when spawn fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    fakeChild.killEmitsExit = false; // kill() is called during cleanup; don't let it race with the error
+    fakeChild.pid = undefined as unknown as number;
 
     const promise = startEmbeddedDriver('/bad/path', 4444, {
       startTimeout: 200,
@@ -130,6 +103,26 @@ describe('startEmbeddedDriver', () => {
 
     await expect(promise).rejects.toThrow(/Failed to spawn Dioxus app/);
     await expect(promise).rejects.toThrow(/dx build --desktop/);
+  });
+
+  it('should kill an app that never becomes ready and ignores SIGTERM before rejecting', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+      fakeChild.ignoresSigterm = true;
+
+      const promise = startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 200 } as DioxusServiceOptions);
+      const exitedWhenRejected = promise.then(
+        () => undefined,
+        () => fakeChild.exitCode !== null,
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(await exitedWhenRejected).toBe(true);
+      expect(fakeChild.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should say the server never started when nothing answers', async () => {
@@ -174,6 +167,35 @@ describe('startEmbeddedDriver', () => {
     const info = await startEmbeddedDriver('/app/dioxus-app', 4444, {} as DioxusServiceOptions);
     expect(info.proc).toBe(fakeChild);
     expect(info.logHandlers).toBeInstanceOf(Array);
+  });
+
+  it('should give up on a status request after statusPollTimeout and send another', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      )
+      .mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ value: { ready: true } }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 3000, statusPollTimeout: 50 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('should stop waiting for a stalled status request when startTimeout runs out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, { signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      ),
+    );
+
+    await expect(
+      startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 200, statusPollTimeout: 60_000 }),
+    ).rejects.toThrow(/did not become ready on port 4444/);
   });
 
   it('should pass the port to the app in WDIO_EMBEDDED_PORT', async () => {

@@ -1140,6 +1140,9 @@ pub trait PlatformExecutor<R: Runtime>: Send + Sync {
 
                 {deserialize_arg_js}
 
+                // Set first, so a poll that finds nothing means a new page replaced this one
+                window['{result_var}'] = {{ __wd_pending: true }};
+
                 // Start async execution (fire and forget)
                 (async function() {{
                     try {{
@@ -1179,6 +1182,13 @@ pub trait PlatformExecutor<R: Runtime>: Send + Sync {
         let _ = self.evaluate_js(&cleanup_script).await;
 
         return extract_script_result_from_inner(&inner);
+      }
+
+      if inner.is_null() {
+        return Err(WebDriverErrorResponse::javascript_error(
+          "The page navigated before the script's result was read",
+          None,
+        ));
       }
 
       if start.elapsed() > timeout {
@@ -1232,6 +1242,16 @@ pub trait PlatformExecutor<R: Runtime>: Send + Sync {
 
   /// Dispatch a keyboard event with modifier state
   async fn dispatch_key_event(
+    &self,
+    key: &str,
+    is_down: bool,
+    modifiers: &ModifierState,
+  ) -> Result<(), WebDriverErrorResponse> {
+    self.dispatch_key_event_js(key, is_down, modifiers).await
+  }
+
+  /// Dispatch a keyboard event from JavaScript, which makes it untrusted
+  async fn dispatch_key_event_js(
     &self,
     key: &str,
     is_down: bool,

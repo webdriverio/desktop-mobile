@@ -158,11 +158,6 @@ async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
   if (launcher) {
     const service = activeServices.get(browser);
     try {
-      await service?.after();
-    } catch (e: unknown) {
-      log.warn(`service.after() failed during cleanup: ${errorMessage(e)}`);
-    }
-    try {
       await service?.afterSession();
     } catch (e: unknown) {
       log.warn(`service.afterSession() failed during cleanup: ${errorMessage(e)}`);
@@ -179,10 +174,7 @@ async function cleanupSession(browser: WebdriverIO.Browser): Promise<void> {
 }
 
 type DioxusGlobalOnlyOption =
-  | 'dioxusDriverPath'
-  | 'dioxusDriverPort'
-  | 'autoInstallDioxusDriver'
-  | 'autoDownloadEdgeDriver';
+  'dioxusDriverPath' | 'dioxusDriverPort' | 'autoInstallDioxusDriver' | 'autoDownloadEdgeDriver';
 
 /**
  * Build a capability for `startWdioSession()` or a WebdriverIO config.

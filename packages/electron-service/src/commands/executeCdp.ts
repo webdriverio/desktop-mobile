@@ -1,10 +1,16 @@
 import * as babelParser from '@babel/parser';
+import { remoteObjectValue } from '@wdio/native-cdp-bridge';
 import { runOnEachInstance } from '@wdio/native-core';
 import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
 
 const log = createLogger('electron-service', 'service');
 
-import { isFunctionSource, startsWithFunctionKeyword, wrapStringScriptBody } from '@wdio/native-utils';
+import {
+  assertSerialisableArgs,
+  isFunctionSource,
+  startsWithFunctionKeyword,
+  wrapStringScriptBody,
+} from '@wdio/native-utils';
 import { parse, print } from 'recast';
 import type { ElectronCdpBridge } from '../bridge';
 import mockStore from '../mockStore.js';
@@ -33,6 +39,11 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
 
   if (isMultiremote(browser)) {
     return await runOnEachInstance(browser, 'execute', (instance) => instance.electron.execute(script, ...args));
+  }
+
+  // Internal commands are the service's own scripts, such as the mock setters
+  if (!isInternalCommand(args)) {
+    assertSerialisableArgs(args, 'browser.electron.execute');
   }
 
   if (!cdpBridge) {
@@ -86,7 +97,7 @@ export async function execute<ReturnValue, InnerArguments extends unknown[]>(
 
   await syncMockStatus(browser, args);
 
-  return result.result.value as ReturnValue;
+  return remoteObjectValue(result.result) as ReturnValue;
 }
 
 function wrapStringScriptForCdp(script: string): string {
@@ -131,6 +142,7 @@ function stripElectronParameter(funcStr: string): string {
         babelParser.parse(source, {
           sourceType: 'module',
           plugins: ['typescript'],
+          tokens: true,
         }),
     },
   });

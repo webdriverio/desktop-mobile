@@ -664,6 +664,81 @@ describe('ElectrobunLaunchService', () => {
       expect(cap['goog:chromeOptions']).toBeDefined();
     });
 
+    it('should launch each worker with its own capability appBinaryPath instead of the first app', async () => {
+      const appA = {
+        binaryPath: '/apps/AppA.app/Contents/MacOS/AppA',
+        bundlePath: '/apps/AppA.app',
+        resourcesDir: '/apps/AppA.app/Contents/Resources',
+        buildJsonPath: '/apps/AppA.app/Contents/Resources/build.json',
+        identifier: 'com.example.a',
+      };
+      const appB = {
+        binaryPath: '/apps/AppB.app/Contents/MacOS/AppB',
+        bundlePath: '/apps/AppB.app',
+        resourcesDir: '/apps/AppB.app/Contents/Resources',
+        buildJsonPath: '/apps/AppB.app/Contents/Resources/build.json',
+        identifier: 'com.example.b',
+      };
+      vi.mocked(resolveElectrobunApp).mockImplementation((p) => (p === '/apps/AppB.app' ? appB : appA));
+
+      const launcher = makeLauncher({});
+      const capA: ElectrobunCapabilities = { 'wdio:electrobunServiceOptions': { appBinaryPath: '/apps/AppA.app' } };
+      const capB: ElectrobunCapabilities = { 'wdio:electrobunServiceOptions': { appBinaryPath: '/apps/AppB.app' } };
+      await launcher.onPrepare(baseConfig, [capA, capB]);
+
+      await launcher.onWorkerStart('0-0', [capA]);
+      await launcher.onWorkerStart('0-1', [capB]);
+
+      expect(vi.mocked(spawnElectrobunApp)).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(spawnElectrobunApp).mock.calls[0][0].app.bundlePath).toBe('/apps/AppA.app');
+      expect(vi.mocked(spawnElectrobunApp).mock.calls[1][0].app.bundlePath).toBe('/apps/AppB.app');
+    });
+
+    it('should clone the matching capability bundle per worker on Linux/W3C', async () => {
+      mockPlatform('linux');
+      const appA = {
+        binaryPath: '/apps/AppA/bin/launcher',
+        bundlePath: '/apps/AppA',
+        resourcesDir: '/apps/AppA/Resources',
+        buildJsonPath: '/apps/AppA/Resources/build.json',
+        identifier: 'com.example.a',
+        renderer: 'native',
+      };
+      const appB = {
+        binaryPath: '/apps/AppB/bin/launcher',
+        bundlePath: '/apps/AppB',
+        resourcesDir: '/apps/AppB/Resources',
+        buildJsonPath: '/apps/AppB/Resources/build.json',
+        identifier: 'com.example.b',
+        renderer: 'native',
+      };
+      vi.mocked(resolveElectrobunApp).mockImplementation((p) => (p === '/apps/AppB/bin/launcher' ? appB : appA));
+      vi.mocked(cloneAppBundle).mockImplementation((bundlePath) => ({
+        cloneParentDir: `/tmp/clone-${bundlePath.split('/').pop()}`,
+        clonedBundlePath: `/tmp/clone-${bundlePath.split('/').pop()}/${bundlePath.split('/').pop()}`,
+      }));
+
+      const launcher = makeLauncher({});
+      const capA: ElectrobunCapabilities = {
+        'wdio:electrobunServiceOptions': { appBinaryPath: '/apps/AppA/bin/launcher' },
+      };
+      const capB: ElectrobunCapabilities = {
+        'wdio:electrobunServiceOptions': { appBinaryPath: '/apps/AppB/bin/launcher' },
+      };
+      await launcher.onPrepare(baseConfig, [capA, capB]);
+
+      await launcher.onWorkerStart('0-0', [capA]);
+      await launcher.onWorkerStart('0-1', [capB]);
+
+      expect(vi.mocked(cloneAppBundle).mock.calls.map(([p]) => p)).toEqual(['/apps/AppA', '/apps/AppB']);
+      expect(((capA as Record<string, unknown>)['webkitgtk:browserOptions'] as { binary: string }).binary).toBe(
+        '/tmp/clone-AppA/AppA/bin/launcher',
+      );
+      expect(((capB as Record<string, unknown>)['webkitgtk:browserOptions'] as { binary: string }).binary).toBe(
+        '/tmp/clone-AppB/AppB/bin/launcher',
+      );
+    });
+
     it('should throw SevereServiceError when no app was resolved (onPrepare skipped)', async () => {
       const launcher = makeLauncher({ appBinaryPath: '/apps/Demo.app' });
       await expect(launcher.onWorkerStart('0-0', [{}])).rejects.toThrow(/no resolved Electrobun app/);

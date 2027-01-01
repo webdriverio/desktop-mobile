@@ -116,7 +116,7 @@ jobs:
         # setup-dart also performs the OIDC token exchange for `dart pub publish` (this job grants
         # id-token: write), which is how automated pub.dev publishing authenticates.
         if: ${{ contains(inputs.scope, 'flutter') || inputs.scope == 'all' }}
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
 
       - name: Install GTK development libraries
         if: ${{ contains(inputs.scope, 'tauri') || contains(inputs.scope, 'dioxus') || inputs.scope == 'all' }}
@@ -265,7 +265,7 @@ jobs:
       - name: Run ReleaseKit
         id: releasekit
         if: ${{ inputs.standing_pr_number == '' }}
-        uses: goosewobbler/releasekit@4159ca786791b44d8ab52a93641393115af65d14 # v0.49.0
+        uses: goosewobbler/releasekit@b740c5688b38a27bc9ad362e85d7c67eac980b81 # v0.50.0
         with:
           mode: release
           node-version: "24"

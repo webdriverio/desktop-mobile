@@ -82,6 +82,7 @@ async function initSession(
   const browser = await remote({
     capabilities,
     ...standaloneRequestTimeout(globalOptions),
+    onReload: [service.onReload.bind(service)],
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);

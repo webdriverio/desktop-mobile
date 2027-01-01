@@ -226,6 +226,7 @@ Each file describes a pattern that recurs across the services.
 
 | Reference                                                 | Covers                                                               |
 | --------------------------------------------------------- | -------------------------------------------------------------------- |
+| [service-features](./service-features.md)                 | The features and API that every service provides                     |
 | [service-architecture](./service-architecture.md)         | Launcher/worker service split and WDIO hook responsibilities         |
 | [package-structure](./package-structure.md)               | Package layout, naming, `package.json` and entry points              |
 | [binary-discovery](./binary-discovery.md)                 | Binary discovery chain, auto-install, and the `Result` type pattern  |

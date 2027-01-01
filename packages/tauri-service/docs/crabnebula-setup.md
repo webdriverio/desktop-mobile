@@ -414,7 +414,7 @@ services: [
 
 ### Manual Backend Management (macOS)
 
-This doesn't work yet: the service starts its own backend even with `crabnebulaManageBackend: false`, and first stops whatever holds the backend's port, including a backend you started ([#937](https://github.com/webdriverio/desktop-mobile/issues/937)). Once that's fixed, you'll manage the backend yourself like this:
+Set `crabnebulaManageBackend: false` to start and stop `test-runner-backend` yourself:
 
 ```typescript
 services: [
@@ -422,7 +422,7 @@ services: [
     '@wdio/tauri-service',
     {
       driverProvider: 'crabnebula',
-      crabnebulaManageBackend: false, // You'll start/stop it manually
+      crabnebulaManageBackend: false,
     },
   ],
 ];

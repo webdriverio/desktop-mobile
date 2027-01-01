@@ -3,7 +3,7 @@
  * Provides execute and mocking interfaces for testing
  */
 
-import type { InvokeArgs } from '@tauri-apps/api/core';
+import type { InvokeArgs, InvokeOptions } from '@tauri-apps/api/core';
 import * as nativeSpy from '@wdio/native-spy';
 import { isFunctionSource, wrapStringScriptBody } from '@wdio/native-utils/script-detect';
 
@@ -48,7 +48,7 @@ declare global {
   interface Window {
     __TAURI__?: {
       core?: {
-        invoke?: (cmd: string, args?: InvokeArgs) => Promise<unknown>;
+        invoke?: (cmd: string, args?: InvokeArgs, options?: InvokeOptions) => Promise<unknown>;
       };
       log?: {
         trace?: (message: string) => Promise<void>;
@@ -172,12 +172,12 @@ export async function execute(script: string, options?: ExecuteOptions, argsJson
         __wdio_invoke_real = coreRef.invoke.bind(coreRef);
       }
 
-      const __wdio_invoke = async function(cmd, invokeArgs) {
+      const __wdio_invoke = async function(cmd, invokeArgs, options) {
         const mocks = window.__wdio_mocks__;
         if (mocks && typeof mocks[cmd] === 'function') {
           return mocks[cmd](invokeArgs);
         }
-        return __wdio_invoke_real(cmd, invokeArgs);
+        return __wdio_invoke_real(cmd, invokeArgs, options);
       };
 
       // Plain object — no spreading of window.__TAURI__ to avoid Proxy invariant issues.
@@ -236,13 +236,13 @@ export function getConsoleForwardingCode(): string {
 
       // Helper to forward to Tauri log plugin
       // The log plugin outputs to stdout with target="frontend"
-      function forward(level, args) {
+      function forward(consoleMethod, level, args) {
         const message = Array.from(args).map(arg =>
           typeof arg === 'string' ? arg : JSON.stringify(arg)
         ).join(' ');
 
         // Call original console method
-        originalConsole[level === 'trace' ? 'log' : level](message);
+        originalConsole[consoleMethod](message);
 
         // Forward to Tauri log plugin
         if (window.__TAURI__.log[level]) {
@@ -253,27 +253,27 @@ export function getConsoleForwardingCode(): string {
       // Wrap console methods using Object.defineProperty (works on WebKit)
       try {
         Object.defineProperty(console, 'log', {
-          value: function() { forward('trace', arguments); },
+          value: function() { forward('log', 'info', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'debug', {
-          value: function() { forward('debug', arguments); },
+          value: function() { forward('debug', 'debug', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'info', {
-          value: function() { forward('info', arguments); },
+          value: function() { forward('info', 'info', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'warn', {
-          value: function() { forward('warn', arguments); },
+          value: function() { forward('warn', 'warn', arguments); },
           writable: true,
           configurable: true
         });
         Object.defineProperty(console, 'error', {
-          value: function() { forward('error', arguments); },
+          value: function() { forward('error', 'error', arguments); },
           writable: true,
           configurable: true
         });
@@ -329,12 +329,12 @@ function setupConsoleForwarding(): void {
 
   // Use Object.defineProperty to override console methods (works on WebKit)
   try {
-    // Forward console.log to trace level
+    // Forward console.log to info level
     Object.defineProperty(console, 'log', {
       value: (...args: unknown[]) => {
         const message = args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' ');
         originalConsole.log(...args);
-        forwardToTauri('trace', message).catch(() => {
+        forwardToTauri('info', message).catch(() => {
           // Ignore errors
         });
       },

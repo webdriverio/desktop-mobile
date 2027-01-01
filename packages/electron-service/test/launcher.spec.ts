@@ -5,6 +5,7 @@ import type { Capabilities, Options } from '@wdio/types';
 import getPort from 'get-port';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { applyApparmorWorkaround } from '../src/apparmor.js';
 import ElectronLaunchService from '../src/launcher.js';
 import { createElectronCapabilities } from '../src/session.js';
 import { mockProcessProperty, revertProcessProperty } from './helpers.js';
@@ -67,6 +68,7 @@ vi.mock('@wdio/native-utils', async () => {
 vi.mock('../src/appBuildInfo.js', () => ({ getAppBuildInfo: vi.fn() }));
 vi.mock('../src/binaryPath.js', () => ({ getBinaryPath: vi.fn() }));
 vi.mock('../src/electronVersion.js', () => ({ getElectronVersion: vi.fn() }));
+vi.mock('../src/apparmor.js', () => ({ applyApparmorWorkaround: vi.fn() }));
 vi.mock('../src/binaryProbe.js', () => ({ probeChromiumVersion: vi.fn() }));
 
 vi.mock('get-port', async () => {
@@ -202,6 +204,20 @@ describe('Electron Launch Service', () => {
           services: [['electron', options]],
         } as Options.Testrunner,
       );
+    });
+
+    it("should apply each capability's apparmorAutoInstall to its own binary only", async () => {
+      const cap = (appBinaryPath: string, apparmorAutoInstall?: boolean | 'sudo') => ({
+        browserName: 'electron',
+        browserVersion: '32.0.1',
+        'wdio:electronServiceOptions': { appBinaryPath, apparmorAutoInstall },
+      });
+
+      await instance?.onPrepare({} as never, [cap('/apps/a', 'sudo'), cap('/apps/b', false), cap('/apps/c')]);
+
+      expect(applyApparmorWorkaround).toHaveBeenCalledWith(['/apps/a'], 'sudo');
+      expect(applyApparmorWorkaround).toHaveBeenCalledWith(['/apps/b'], false);
+      expect(applyApparmorWorkaround).toHaveBeenCalledWith(['/apps/c'], undefined);
     });
 
     it('should throw an error when there is no electron browser in capabilities', async () => {

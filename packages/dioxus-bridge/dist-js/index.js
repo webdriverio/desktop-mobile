@@ -42,6 +42,30 @@ if (!window[CONSOLE_INSTALLED_KEY]) {
   wrapConsoleMethod("debug", "debug");
   window[CONSOLE_INSTALLED_KEY] = true;
 }
+async function runEmbeddedCommand(cmd) {
+  let result = null;
+  let error = null;
+  try {
+    const AsyncFunction = (async () => {
+    }).constructor;
+    const fn = new AsyncFunction(...cmd.args.map((_, i) => `__arg${i}`), cmd.script);
+    result = await fn(...cmd.args);
+  } catch (e) {
+    error = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  }
+  try {
+    await invoke("__embedded_result", { id: cmd.id, result: result ?? null, error });
+  } catch {
+    try {
+      await invoke("__embedded_result", {
+        id: cmd.id,
+        result: null,
+        error: "IPC error during result delivery"
+      });
+    } catch {
+    }
+  }
+}
 if (typeof window.__WDIO_EMBEDDED_PORT === "number" && !window.__WDIO_EMBEDDED_RUNNING__) {
   window.__WDIO_EMBEDDED_RUNNING__ = true;
   void (async function embeddedDriverLoop() {
@@ -49,28 +73,7 @@ if (typeof window.__WDIO_EMBEDDED_PORT === "number" && !window.__WDIO_EMBEDDED_R
       try {
         const cmd = await invoke("__embedded_poll");
         if (cmd !== null) {
-          let result = null;
-          let error = null;
-          try {
-            const AsyncFunction = (async () => {
-            }).constructor;
-            const fn = new AsyncFunction(...cmd.args.map((_, i) => `__arg${i}`), cmd.script);
-            result = await fn(...cmd.args);
-          } catch (e) {
-            error = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-          }
-          try {
-            await invoke("__embedded_result", { id: cmd.id, result: result ?? null, error });
-          } catch {
-            try {
-              await invoke("__embedded_result", {
-                id: cmd.id,
-                result: null,
-                error: "IPC error during result delivery"
-              });
-            } catch {
-            }
-          }
+          void runEmbeddedCommand(cmd);
         } else {
           await new Promise((r) => setTimeout(r, 10));
         }

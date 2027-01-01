@@ -203,63 +203,6 @@ export async function resolveTargetEdgeVersion(
 }
 
 /**
- * Detect Microsoft Edge version from Windows registry
- */
-export async function detectEdgeVersion(): Promise<string | undefined> {
-  if (process.platform !== 'win32') {
-    return undefined;
-  }
-
-  try {
-    // Try multiple registry paths for Edge
-    const registryPaths = [
-      // Stable Edge
-      'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}',
-      'HKLM\\SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}',
-      // Current user
-      'HKCU\\SOFTWARE\\Microsoft\\Edge\\BLBeacon',
-    ];
-
-    for (const regPath of registryPaths) {
-      try {
-        const { stdout } = await execAsync(`reg query "${regPath}" /v pv 2>nul`, {
-          encoding: 'utf8',
-        });
-
-        const match = stdout.match(/pv\s+REG_SZ\s+([\d.]+)/);
-        if (match) {
-          log.debug(`Found Edge version ${match[1]} at ${regPath}`);
-          return match[1];
-        }
-      } catch {
-        // Try next path
-      }
-    }
-
-    // Fallback: Try to get version from msedge.exe
-    try {
-      const { stdout } = await execAsync(
-        `wmic datafile where name="C:\\\\Program Files (x86)\\\\Microsoft\\\\Edge\\\\Application\\\\msedge.exe" get Version /value`,
-        { encoding: 'utf8' },
-      );
-      const match = stdout.match(/Version=([\d.]+)/);
-      if (match) {
-        log.debug(`Found Edge version ${match[1]} from msedge.exe`);
-        return match[1];
-      }
-    } catch {
-      // Ignore
-    }
-
-    log.warn('Could not detect Edge version from registry or executable');
-    return undefined;
-  } catch (error) {
-    log.error('Error detecting Edge version:', error);
-    return undefined;
-  }
-}
-
-/**
  * Extract major version from version string (e.g., "143.0.3650.139" -> "143")
  */
 export function getMajorVersion(version: string): string {

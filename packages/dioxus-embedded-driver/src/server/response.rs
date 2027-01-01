@@ -95,6 +95,15 @@ impl WebDriverErrorResponse {
     )
   }
 
+  pub fn detached_shadow_root() -> Self {
+    Self::new(
+      StatusCode::NOT_FOUND,
+      "detached shadow root",
+      "Shadow root's host is no longer attached to the DOM",
+      None,
+    )
+  }
+
   pub fn no_such_cookie(name: &str) -> Self {
     Self::new(StatusCode::NOT_FOUND, "no such cookie", &format!("Cookie '{name}' not found"), None)
   }

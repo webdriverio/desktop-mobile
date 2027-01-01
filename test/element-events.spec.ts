@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // jsdom has no delegatesFocus, so the E2E specs cover shadow hosts that keep focus.
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI_COPY = 'packages/tauri-plugin-webdriver/src/platform/element-events.js';
 const DIOXUS_COPY = 'packages/dioxus-embedded-driver/src/server/handlers/element-events.js';
 
@@ -157,6 +157,17 @@ describe('pending change', () => {
     $('#a').focus();
     $('#a').blur();
     expect(log).toEqual(['change a=x', 'blur a=x', 'focus a=x', 'blur a=x']);
+  });
+
+  it('should owe none once the browser fires its own', () => {
+    // jsdom fires a trusted change only for a click on a checkbox or radio button.
+    render('<input type="checkbox" id="a">');
+    $('#a').focus();
+    events.wdioRecordPendingChange($('#a'), '');
+    log = [];
+    $('#a').click();
+    $('#a').blur();
+    expect(log).toEqual(['input a=on', 'change a=on', 'blur a=on']);
   });
 
   it('should fire it on focusout when no blur arrives, as can happen in a WebKitGTK window without focus', () => {

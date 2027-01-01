@@ -42,6 +42,7 @@ export {
   wrapStringScriptBody,
 } from './script-detect.js';
 export { selectExecutable, validateBinaryPaths } from './selectExecutable.js';
+export { assertSerialisable, assertSerialisableArgs } from './serialisable.js';
 export { standaloneRequestTimeout, standaloneServiceOptions } from './standalone.js';
 export {
   BENIGN_TEARDOWN_ERROR_PATTERNS,

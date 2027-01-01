@@ -1,12 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  isTestRunnerBackendHealthy,
-  startTestRunnerBackend,
-  stopTestRunnerBackend,
-  waitTestRunnerBackendReady,
-} from '../src/crabnebulaBackend.js';
+import { startTestRunnerBackend, stopTestRunnerBackend, waitTestRunnerBackendReady } from '../src/crabnebulaBackend.js';
 import * as driverManager from '../src/driverManager.js';
 
 vi.mock('node:child_process', () => ({
@@ -371,22 +366,6 @@ describe('CrabNebula Backend', () => {
       expect(connectAttempts).toBeGreaterThanOrEqual(3);
 
       vi.useRealTimers();
-    });
-  });
-
-  describe('isTestRunnerBackendHealthy', () => {
-    it('should return true when backend is accepting connections', async () => {
-      onConnect = (socket) => setImmediate(() => socket.emit('connect'));
-
-      const healthy = await isTestRunnerBackendHealthy('127.0.0.1', 3000);
-      expect(healthy).toBe(true);
-    });
-
-    it('should return false when backend is not accepting connections', async () => {
-      onConnect = (socket) => setImmediate(() => socket.emit('error', new Error('ECONNREFUSED')));
-
-      const healthy = await isTestRunnerBackendHealthy('127.0.0.1', 1);
-      expect(healthy).toBe(false);
     });
   });
 });

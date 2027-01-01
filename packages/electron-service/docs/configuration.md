@@ -223,7 +223,7 @@ To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMock
 
 ### `cdpBridgeTimeout`:
 
-Timeout in milliseconds for the node debugger port to open, and for each request to the debugger.
+Timeout in milliseconds for the node debugger port to open, and for each request to the debugger. `0` keeps the default.
 
 Type: `number`
 Default: `10000` (10 seconds)

@@ -155,7 +155,7 @@ Each of these applies only what you haven't set yourself.
 
 ### `browser.flutter.execute(name, ...args)`
 
-Calls a Dart handler the app registered with `wdio_flutter`, by name, with the arguments you pass, and resolves with its result. Unlike the JavaScript services' `execute`, it doesn't run code you pass in, so register a handler for each thing you want a test to do:
+Calls a Dart handler the app registered with `wdio_flutter`, by name, with the arguments you pass, and resolves with its result. Passing a function or symbol as an argument throws, as neither can be sent to the app. Unlike the JavaScript services' `execute`, it doesn't run code you pass in, so register a handler for each thing you want a test to do:
 
 ```dart
 // in the app, next to enableWdioMocking()
@@ -184,7 +184,7 @@ expect(track.mock.calls).toHaveLength(1);
 Calling `mock(target)` again returns the same mock, reset: its calls and its stubbed value are cleared. Set the return value in `beforeEach`, after `mock()`, rather than in `beforeAll`.
 
 - You can mock only the functions the app routes through the registry, not any function in the app.
-- There's no `mockImplementation`, because a JavaScript function can't run in Dart. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON.
+- There's no `mockImplementation`, `mockImplementationOnce`, `withImplementation` or `mockReturnThis`, because a mock's result is sent to the app as JSON. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON. For a result that depends on the arguments, register an `execute` handler that swaps in a fake inside the app.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.
 
 ### `clearAllMocks(target?)`, `resetAllMocks(target?)`, `restoreAllMocks(target?)`, `isMockFunction(targetOrFn)`
@@ -229,7 +229,7 @@ export const config = {
 };
 ```
 
-Workers take the devices in turn. Without `devices`, Appium uses whichever device is connected.
+Each worker takes the next free device. If every device is in use, workers share them. Without `devices`, Appium uses whichever device is connected.
 
 ## Standalone Sessions
 
@@ -255,9 +255,8 @@ The optional second argument takes the service options, as you'd pass them to th
 ## Known Limitations
 
 - `execute` and `mock` need a debug or profile build, and the app's cooperation through `wdio_flutter`.
-- There's no `mockImplementation`.
 - There's no frontend log capture ([#942](https://github.com/webdriverio/desktop-mobile/issues/942)).
-- Multiremote isn't supported yet ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
+- Multiremote isn't supported yet, so `browser.flutter` throws in a multiremote run ([#446](https://github.com/webdriverio/desktop-mobile/issues/446)).
 - Some options don't work as described yet; see [Service Options](#service-options).
 
 ## License

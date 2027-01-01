@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 // moment a real runtime export lands — at which point either restore types-only, or remove
 // native-types from TYPES_ONLY_PACKAGES so its changes run the full matrix again.
 
-const SRC = new URL('../../packages/native-types/src', import.meta.url).pathname;
+const SRC = new URL('../packages/native-types/src', import.meta.url).pathname;
 const ALLOWED_RUNTIME_EXPORTS = new Set(['__nativeTypesVersion']);
 
 /**

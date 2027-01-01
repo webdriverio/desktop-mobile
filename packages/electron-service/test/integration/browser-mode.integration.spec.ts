@@ -147,22 +147,6 @@ describe('browser mode — MockUpdateScheduler', () => {
     // After all settle, click 3's batch ran exactly once.
     expect(fake.update).toHaveBeenCalledTimes(3);
   });
-
-  it('should route updates to the per-instance scheduler when the override fires with this.browser set', async () => {
-    // Simulate the multiremote case: the override is registered on `browser`
-    // (the "root"), but a click fires with `this.browser` = a per-instance
-    // session that owns its own mocks.
-    const instanceBrowser = createFakeBrowser();
-    const fake = createFakeMock('electron.instance-channel');
-    mockStore.setMock(instanceBrowser as unknown as WebdriverIO.Browser, fake.mock);
-
-    // Trigger the override registered on `browser` but pass instanceBrowser as
-    // the per-instance owner — the override should route through the
-    // instance's scheduler so the per-instance mock key matches.
-    await browser.triggerCommand('click', instanceBrowser as unknown as WebdriverIO.Browser);
-
-    expect(fake.update).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('browser mode — registration gate', () => {
@@ -482,6 +466,19 @@ describe('browser mode — multiremote mocks', () => {
     }
     expect(root.execute).not.toHaveBeenCalledWith(inApp(interceptor.buildRegistrationScript('get-user')));
     expect(await electronOf('browserA').mock('get-user')).toBe(mockA);
+  });
+
+  it("should sync only the clicked instance's mocks", async () => {
+    await setUp();
+    const fakeA = createFakeMock('electron.get-user');
+    const fakeB = createFakeMock('electron.get-user');
+    mockStore.setMock(instance('browserA') as unknown as WebdriverIO.Browser, fakeA.mock);
+    mockStore.setMock(instance('browserB') as unknown as WebdriverIO.Browser, fakeB.mock);
+
+    await instance('browserA').triggerCommand('click');
+
+    expect(fakeA.update).toHaveBeenCalledTimes(1);
+    expect(fakeB.update).not.toHaveBeenCalled();
   });
 
   it("should leave the other instance's mocks alone when one instance restores", async () => {

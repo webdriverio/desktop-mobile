@@ -1,3 +1,4 @@
+import { remoteObjectValue } from '@wdio/native-cdp-bridge';
 import { describe, expect, it, vi } from 'vitest';
 
 const logSpies = vi.hoisted(() => ({
@@ -24,6 +25,25 @@ describe('WebDriverEvalBridge', () => {
   it('should preserve a genuine undefined (undef flag) rather than null', async () => {
     const b = bridge(vi.fn().mockResolvedValue({ value: { ok: true, undef: true } }));
     expect(await b.send('Runtime.evaluate', { expression: '1' })).toEqual({ result: { value: undefined } });
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['-Infinity', Number.NEGATIVE_INFINITY],
+    ['-0', -0],
+    ['10n', 10n],
+    ['0', 0],
+    ["'NaN'", 'NaN'],
+  ])('should return %s as it is', async (expression, expected) => {
+    const postAsJson = (script: string) =>
+      new Promise<{ value: unknown }>((resolve) =>
+        new Function(script)((outcome: unknown) => resolve(JSON.parse(JSON.stringify({ value: outcome })))),
+      );
+
+    const { result } = await bridge(postAsJson).send('Runtime.evaluate', { expression });
+
+    expect(remoteObjectValue(result ?? {})).toBe(expected);
   });
 
   it('should map a caught page error to exceptionDetails carrying the message', async () => {

@@ -13,6 +13,7 @@ import { mock } from './commands/mock.js';
 import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { CUSTOM_CAPABILITY_NAME, DEFAULT_REMOTE_DEBUGGING_PORT, SERVICE_NAME } from './constants.js';
 import { ElectrobunMockStore } from './mockStore.js';
+import { cdpMockWindow, w3cMockWindow } from './mockWindow.js';
 import { getServiceOptionsFromCapability, mergeServiceOptions } from './serviceConfig.js';
 import type { ElectrobunCapabilities, ElectrobunServiceOptions } from './types.js';
 import { createWebDriverEvalBridge, installConsoleShim, type WebDriverEvalBridge } from './webdriverEval.js';
@@ -85,13 +86,16 @@ export default class ElectrobunWorkerService {
     );
 
     let attached = false;
+    let sawBrowserMode = false;
     await forEachInstance(
       browser,
       (instance, context) => {
         // Browser mode runs the frontend in plain Chrome, with no CDP side-channel or in-app target to attach to.
         // Keyed on `mode`, as the launcher is, so a stray devServerUrl can't skip a native launch's attach.
         if (this.instanceOptions(context).mode === 'browser') {
+          sawBrowserMode = true;
           log.info('Browser mode — skipping CDP bridge attach');
+          installBrowserModeApi(instance);
           return this.openDevServer(instance, context.name, context.caps);
         }
         attached = true;
@@ -99,9 +103,12 @@ export default class ElectrobunWorkerService {
       },
       capabilities,
     );
-    if (attached && isMultiremote(browser)) {
-      // In browser mode no instance attached, so there's no per-instance API for the root's stub to point at
-      installRootMultiremoteGuard(browser);
+    if (isMultiremote(browser)) {
+      if (attached) {
+        installRootMultiremoteGuard(browser);
+      } else if (sawBrowserMode) {
+        installBrowserModeApi(browser);
+      }
     }
   }
 
@@ -338,6 +345,41 @@ function installRootMultiremoteGuard(mrBrowser: WebdriverIO.MultiRemoteBrowser):
   (mrBrowser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = guard as unknown as ElectrobunServiceAPI;
 }
 
+const BROWSER_MODE_MESSAGES: Record<keyof ElectrobunServiceAPI, string> = {
+  execute: 'browser.electrobun.execute() is not supported in browser mode. Use browser.execute() for frontend code.',
+  switchWindow:
+    'browser.electrobun.switchWindow() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+  listWindows:
+    'browser.electrobun.listWindows() is not supported in browser mode. Multi-window is unavailable in browser mode.',
+  mock: 'browser.electrobun.mock() is not supported in browser mode.',
+  isMockFunction: 'browser.electrobun.isMockFunction() is not supported in browser mode.',
+  clearAllMocks: 'browser.electrobun.clearAllMocks() is not supported in browser mode.',
+  resetAllMocks: 'browser.electrobun.resetAllMocks() is not supported in browser mode.',
+  restoreAllMocks: 'browser.electrobun.restoreAllMocks() is not supported in browser mode.',
+  triggerDeeplink: 'browser.electrobun.triggerDeeplink() is not supported in browser mode.',
+};
+
+function installBrowserModeApi(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser): void {
+  const rejectWith = (method: keyof ElectrobunServiceAPI) => async (): Promise<never> => {
+    throw new Error(BROWSER_MODE_MESSAGES[method]);
+  };
+  const electrobun: ElectrobunServiceAPI = {
+    execute: rejectWith('execute'),
+    switchWindow: rejectWith('switchWindow'),
+    listWindows: rejectWith('listWindows'),
+    mock: rejectWith('mock'),
+    isMockFunction: (() => {
+      throw new Error(BROWSER_MODE_MESSAGES.isMockFunction);
+    }) as unknown as ElectrobunServiceAPI['isMockFunction'],
+    clearAllMocks: rejectWith('clearAllMocks'),
+    resetAllMocks: rejectWith('resetAllMocks'),
+    restoreAllMocks: rejectWith('restoreAllMocks'),
+    triggerDeeplink: rejectWith('triggerDeeplink'),
+  };
+  (browser as unknown as { electrobun: ElectrobunServiceAPI }).electrobun = electrobun;
+  log.debug('Installed browser-mode browser.electrobun.* guard');
+}
+
 /**
  * Align the WebDriver session window with the CdpBridge's active target. Chromedriver,
  * attaching to the CEF debug port, makes its session window whatever page CEF lists
@@ -394,17 +436,19 @@ async function syncWebDriverWindow(browser: WebdriverIO.Browser, bridge: CdpBrid
  */
 function installApi(browser: WebdriverIO.Browser, bridge: CdpBridge, mockStore: ElectrobunMockStore): void {
   const resolveStashedNodes = stashedNodeResolver(browser);
+  const activeWindow = cdpMockWindow(bridge);
   const electrobun: ElectrobunServiceAPI = {
     execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
       execute<R, A>(bridge, resolveStashedNodes, script, ...args),
     switchWindow: async (label: string) => {
+      await bridge.refresh();
       await bridge.switchTarget(label);
       // Move the WebDriver session window too — $/click must follow the switch, not
       // just execute/mock (which use the bridge's active target).
       await syncWebDriverWindow(browser, bridge);
     },
-    listWindows: async () => bridge.listWindows(),
-    mock: (target: string) => mock(target, bridge, mockStore),
+    listWindows: async () => (await bridge.refresh()).map((target) => target.label),
+    mock: (target: string) => mock(target, activeWindow, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
     clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),
@@ -433,6 +477,7 @@ function installApiW3C(
   // Safe cast: execute and mock only call `send('Runtime.evaluate', …)`, which WebDriverEvalBridge implements.
   const bridge = evalBridge as unknown as CdpBridge;
   const resolveStashedNodes = stashedNodeResolver(browser);
+  const activeWindow = w3cMockWindow(browser, bridge);
   const electrobun: ElectrobunServiceAPI = {
     execute: <R, A extends unknown[]>(script: Parameters<typeof execute<R, A>>[2], ...args: A): Promise<Awaited<R>> =>
       execute<R, A>(bridge, resolveStashedNodes, script, ...args),
@@ -456,7 +501,7 @@ function installApiW3C(
       const handles = await browser.getWindowHandles();
       return handles.map((_, i) => (i === 0 ? 'main' : `window-${i}`));
     },
-    mock: (target: string) => mock(target, bridge, mockStore),
+    mock: (target: string) => mock(target, activeWindow, mockStore),
     isMockFunction: ((targetOrFn: unknown) =>
       isMockFunction(targetOrFn, mockStore)) as ElectrobunServiceAPI['isMockFunction'],
     clearAllMocks: (target?: string) => clearAllMocks(mockStore, target),

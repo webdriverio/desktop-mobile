@@ -1,6 +1,6 @@
 import type { CdpBridgeOptions } from '@wdio/native-cdp-bridge';
-import { forEachInstance, runOnEachInstance } from '@wdio/native-core';
-import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
+import { forEachInstance, runOnEachInstance, validateDeeplinkUrl } from '@wdio/native-core';
+import { type BatchCallDataTarget, createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type {
   AbstractFn,
   ElectronFunctionMock,
@@ -23,6 +23,7 @@ import {
 import type { Services } from '@wdio/types';
 import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
+import { clearClassMocks } from './classMock.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
@@ -31,15 +32,15 @@ import { mock, multiremoteRootError } from './commands/mock.js';
 import { mockAll } from './commands/mockAll.js';
 import { resetAllMocks } from './commands/resetAllMocks.js';
 import { restoreAllMocks } from './commands/restoreAllMocks.js';
-import { triggerDeeplink, validateDeeplinkUrl } from './commands/triggerDeeplink.js';
+import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { CUSTOM_CAPABILITY_NAME } from './constants.js';
 import { checkInspectFuse } from './fuses.js';
 import { LogCaptureManager, type LogCaptureOptions } from './logCapture.js';
 import { createElectronBrowserModeMock } from './mock.js';
 import { getMockSyncHooks } from './mockFactory.js';
 import mockStore from './mockStore.js';
-import { readNativeMocks } from './nativeMockSync.js';
-import { ServiceConfig } from './serviceConfig.js';
+import { getNativeReadCursor, readNativeMocks } from './nativeMockSync.js';
+import { ServiceConfig, sessionCapabilities } from './serviceConfig.js';
 import { isInternalCommand } from './utils.js';
 import { clearPuppeteerSessions, ensureActiveWindowFocus, getActiveWindowHandle, getPuppeteer } from './window.js';
 
@@ -200,11 +201,11 @@ async function batchUpdateNativeMocks(
 ): Promise<void> {
   const hooked = entries.flatMap(([id, m]) => {
     const hooks = getMockSyncHooks(m);
-    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, accessor: hooks.accessor, hooks }] : [];
+    return hooks && hooks.accessor.kind !== 'browser' ? [{ id, mock: m, accessor: hooks.accessor, hooks }] : [];
   });
   const records = await readNativeMocks(
     browser,
-    hooked.map(({ id, accessor }) => [id, accessor]),
+    hooked.map(({ id, mock: m, accessor }) => ({ id, accessor, ...getNativeReadCursor(m) })),
   );
   const failures: Error[] = [];
   for (const { id, hooks } of hooked) {
@@ -220,7 +221,6 @@ async function batchUpdateNativeMocks(
   }
 }
 
-// Ids and scripts go in as WebDriver args, never spliced into the script source
 async function batchUpdateBrowserModeMocks(
   browser: WebdriverIO.Browser,
   entries: Array<[string, ElectronMock]>,
@@ -228,46 +228,39 @@ async function batchUpdateBrowserModeMocks(
   if (entries.length === 0) {
     return;
   }
-  const ids = entries.map(([id]) => id);
-  const channels = entries.map(([, m]) => {
-    const accessor = getMockSyncHooks(m)?.accessor;
-    return accessor?.kind === 'browser' ? accessor.channel : '';
+  const hooked = entries.flatMap(([id, m]) => {
+    const hooks = getMockSyncHooks(m);
+    return hooks && hooks.accessor.kind === 'browser' ? [{ id, mock: m, accessor: hooks.accessor, hooks }] : [];
   });
-  // The script each mock's own update() runs, so both paths serialise errors alike
-  const perChannelScripts = channels.map((ch) => browserInterceptor.buildCallDataReadScript(ch));
-
-  const raw = (await browser.execute(
-    (innerIds: string[], innerScripts: string[]) => {
-      const out: Record<string, unknown> = {};
-      for (let i = 0; i < innerScripts.length; i++) {
-        try {
-          const reader = new Function(`return (${innerScripts[i]});`)() as (...a: unknown[]) => unknown;
-          out[innerIds[i]] = reader();
-        } catch (e) {
-          // Report one channel's failure without losing the others' reads
-          out[innerIds[i]] = {
-            calls: [],
-            results: [],
-            invocationCallOrder: [],
-            __error: e instanceof Error ? e.message : String(e),
-          };
-        }
-      }
-      return out;
-    },
-    ids,
-    perChannelScripts,
-  )) as Record<string, unknown> | null;
+  if (hooked.length === 0) {
+    return;
+  }
+  const targets: BatchCallDataTarget[] = hooked.map(({ mock: m, accessor }) => {
+    const calls = m.mock?.calls;
+    if (!Array.isArray(calls)) {
+      return { name: accessor.channel };
+    }
+    const since = calls.length;
+    const order = m.mock.invocationCallOrder;
+    const lastCallOrder = since > 0 && Array.isArray(order) && order.length >= since ? order[since - 1] : undefined;
+    return {
+      name: accessor.channel,
+      since,
+      ...(lastCallOrder !== undefined ? { lastCallOrder } : {}),
+    };
+  });
+  const script = browserInterceptor.buildBatchCallDataReadScript(targets);
+  const raw = await browser.execute(`return (${script})()`);
+  const parsed = browserInterceptor.parseBatchCallData(raw);
   const failures: Error[] = [];
-  for (const [id, m] of entries) {
-    const slice = raw?.[id] as { __error?: string } | undefined;
+  for (const { id, accessor, hooks } of hooked) {
+    const slice = Object.hasOwn(parsed, accessor.channel) ? parsed[accessor.channel] : undefined;
     if (!slice || slice.__error) {
       const reason = slice?.__error ?? 'the page sent no call data for it';
       failures.push(new Error(`Browser-mode read failed for mock "${id}": ${reason}`));
       continue;
     }
-    const parsed = browserInterceptor.parseCallData(slice);
-    getMockSyncHooks(m)?.applyCalls(parsed);
+    hooks.applyCalls(slice);
   }
   if (failures.length > 0) {
     throw new MockReadErrors(failures);
@@ -300,8 +293,15 @@ const MOCK_OPTION_OPS = [
   ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
 ] as const;
 
+interface LogCapture {
+  manager: LogCaptureManager;
+  options: ElectronServiceGlobalOptions;
+  instanceId?: string;
+}
+
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
-  #logCaptureManagers: LogCaptureManager[] = [];
+  #logCaptures = new Map<WebdriverIO.Browser, LogCapture>();
+  #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
 
   constructor(
@@ -346,8 +346,13 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
 
       stage = 'initCdpBridge:root';
       log.info('Initialising CDP bridge...');
-      const bridge = isMultiremote(this.browser) ? NO_BRIDGE : await initCdpBridge(this.cdpOptions, capabilities);
+      const bridge = isMultiremote(this.browser)
+        ? NO_BRIDGE
+        : await initCdpBridge(this.cdpOptions, sessionCapabilities(capabilities));
       const cdpBridge = connectedBridge(bridge);
+      if (cdpBridge) {
+        this.#cdpBridges.set(this.browser, cdpBridge);
+      }
 
       // Initialize log capture if enabled
       // Note: Renderer logs work via Puppeteer and don't require CDP bridge
@@ -400,6 +405,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           log.info(`Initialising CDP bridge for instance: ${instance}`);
           const mrBridge = await initCdpBridge(this.cdpOptions, caps);
           const mrCdpBridge = connectedBridge(mrBridge);
+          if (mrCdpBridge) {
+            this.#cdpBridges.set(mrInstance, mrCdpBridge);
+          }
 
           if (this.shouldCaptureElectronLogs(options)) {
             stage = `initializeLogCapture:${instance}`;
@@ -427,6 +435,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           const hasElectronApiForMrInstance = isElectronApiAvailable(mrInstance, mrCdpBridge);
 
           if (hasElectronApiForMrInstance) {
+            stage = `installCommandOverrides:${instance}`;
+            this.installCommandOverrides(mrInstance);
             stage = `copyOriginalApi:${instance}`;
             await copyOriginalApi(mrInstance);
           }
@@ -495,11 +505,50 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   after() {
-    for (const logCaptureManager of this.#logCaptureManagers) {
-      logCaptureManager.stopCapture();
+    for (const { manager } of this.#logCaptures.values()) {
+      manager.stopCapture();
     }
-    this.#logCaptureManagers = [];
+    this.#logCaptures.clear();
     clearPuppeteerSessions();
+  }
+
+  async onReload(_oldSessionId: string, newSessionId: string) {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(this.browser, async (owner) => {
+      if (owner.sessionId !== newSessionId) {
+        return;
+      }
+      const logCapture = this.#logCaptures.get(owner);
+      logCapture?.manager.stopCapture();
+      const cdpBridge = this.#cdpBridges.get(owner);
+      if (cdpBridge?.isOpen) {
+        // With appEntryPoint, the old app can outlive its session. It keeps its mocks and the debugger port.
+        log.warn('The old app is still running after the reload, so browser.electron controls it, not the new app');
+      } else {
+        mockStore.clearOwner(owner);
+        clearClassMocks(owner);
+        await this.reconnectCdpBridge(owner, cdpBridge);
+      }
+      if (logCapture) {
+        const connected = cdpBridge?.isOpen ? cdpBridge : undefined;
+        await this.initializeLogCapture(connected, owner, logCapture.options, logCapture.instanceId);
+      }
+    });
+  }
+
+  private async reconnectCdpBridge(browser: WebdriverIO.Browser, cdpBridge: ElectronCdpBridge | undefined) {
+    if (!cdpBridge) {
+      return;
+    }
+    try {
+      // The new app listens on the same debugger port
+      await cdpBridge.connect();
+      await copyOriginalApi(browser);
+    } catch (error) {
+      log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
+    }
   }
 
   async afterSession() {
@@ -536,16 +585,11 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         await instance.execute(injectionScript);
         (instance as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
         instance.electron = this.getElectronBrowserModeAPI(instance);
+        this.installCommandOverrides(instance);
       }
 
-      // WDIO's multiremote overwriteCommand wrapper forwards the call to origOverwriteCommand
-      // with all per-instance browsers as the `instances` argument. The underlying implementation
-      // then registers the override on every instance's __elementOverrides__ directly, so both
-      // mrBrowser.$('btn').click() and mrBrowser.getInstance('a').$('btn').click() go through
-      // the override. Calling it on each instance separately would double-wrap element commands.
       browser.electron = this.getElectronBrowserModeAPI<'root'>(browser);
       this.patchBrowserUrl(browser, injectionScript);
-      this.installCommandOverrides(browser as unknown as WebdriverIO.Browser);
     } else {
       const devServerUrl = this.globalOptions.devServerUrl;
       if (!devServerUrl) {
@@ -708,7 +752,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   /**
-   * Install command overrides to trigger mock updates after DOM interactions
+   * Install command overrides to trigger mock updates after DOM interactions. In multiremote each instance needs its
+   * own, as mocks belong to an instance; clicks through the root run on the instances' elements, so it reaches them too.
    */
   private installCommandOverrides(targetBrowser?: WebdriverIO.Browser) {
     const commandsToOverride = ['click', 'doubleClick', 'setValue', 'clearValue'];
@@ -723,14 +768,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   private overrideElementCommand(commandName: ElementCommands, targetBrowser?: WebdriverIO.Browser) {
     const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser;
     try {
-      // In multiremote, the override is registered on the root but fires per
-      // instance — element.browser is the per-instance owning session. Route
-      // through that browser's scheduler so per-instance mock keys match;
-      // otherwise the root scheduler filters everything out.
-      installMockSyncOverride(browser, commandName, (element) => {
-        const ownerBrowser = (element as { browser?: WebdriverIO.Browser }).browser ?? browser;
-        return getMockUpdateScheduler(ownerBrowser).schedule();
-      });
+      installMockSyncOverride(browser, commandName, () => getMockUpdateScheduler(browser).schedule());
     } catch (error) {
       log.warn(`Failed to override element command '${commandName}':`, error);
     }
@@ -780,7 +818,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       };
 
       const logCaptureManager = new LogCaptureManager();
-      this.#logCaptureManagers.push(logCaptureManager);
+      this.#logCaptures.set(browser, { manager: logCaptureManager, options, instanceId });
 
       // Main process logs require CDP bridge
       if (logOptions.captureMainProcessLogs) {

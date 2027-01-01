@@ -3,7 +3,7 @@ import { parse as parseToml } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 
 // A published crate missing from crate-drift.yml's matrix is never built against fresh dependencies.
 const workflow = parse(readFileSync(new URL('.github/workflows/crate-drift.yml', REPO_ROOT), 'utf8'));

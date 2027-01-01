@@ -84,21 +84,6 @@ describe('isEmbeddedProvider', () => {
     it('should return true when no driverProvider is set', () => {
       expect(isEmbeddedProvider({})).toBe(true);
     });
-
-    it('should return true on macOS with no driverProvider', () => {
-      mockPlatform('darwin');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
-
-    it('should return true on Windows with no driverProvider', () => {
-      mockPlatform('win32');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
-
-    it('should return true on Linux with no driverProvider', () => {
-      mockPlatform('linux');
-      expect(isEmbeddedProvider({})).toBe(true);
-    });
   });
 });
 
@@ -367,7 +352,7 @@ describe('embedded lifecycle races', () => {
     return requests;
   }
 
-  it('enforces startTimeout even while the HTTP request is stalled', async () => {
+  it('should enforce startTimeout even while the HTTP request is stalled', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     const requests = stallFetch();
     const result = startEmbeddedDriver('/app', [], 4445, { startTimeout: 20 }).catch((error: unknown) => error);
@@ -377,7 +362,37 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('stops polling immediately when the child exits during startup', async () => {
+  it.each([
+    { statusPollTimeout: 1200, expectedMs: 1200 },
+    { statusPollTimeout: 8000, expectedMs: 8000 },
+    { statusPollTimeout: undefined, expectedMs: 5000 },
+  ])(
+    'should abort a stalled startup /status request after $expectedMs ms when statusPollTimeout is $statusPollTimeout',
+    async ({ statusPollTimeout, expectedMs }) => {
+      const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
+      let firstSignal: AbortSignal | undefined;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementationOnce((_url, { signal }: { signal: AbortSignal }) => {
+          firstSignal = signal;
+          return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          });
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ value: { ready: true } }) });
+
+      const result = startEmbeddedDriver('/app', [], 4445, { statusPollTimeout });
+      await vi.advanceTimersByTimeAsync(expectedMs - 1);
+      expect(firstSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(firstSignal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(500);
+      await result;
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('should stop polling immediately when the child exits during startup', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     const requests = stallFetch();
     const result = startEmbeddedDriver('/app', [], 4445, {});
@@ -389,7 +404,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('preserves both a startup failure and a cleanup failure', async () => {
+  it('should preserve both a startup failure and a cleanup failure', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     stallFetch();
     const cleanup = new Error('permission denied');
@@ -406,7 +421,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('removes startup listeners and timers when ready', async () => {
+  it('should remove startup listeners and timers when ready', async () => {
     const { startEmbeddedDriver } = await import('../src/embeddedProvider.js');
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ value: { ready: true } }) });
     await startEmbeddedDriver('/app', [], 4445, {});
@@ -416,7 +431,7 @@ describe('embedded lifecycle races', () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  it('rejects if a child still has not exited after SIGKILL and removes its waiters', async () => {
+  it('should reject if a child still has not exited after SIGKILL and remove its waiters', async () => {
     const { stopEmbeddedDriver } = await import('../src/embeddedProvider.js');
     vi.mocked(child.kill).mockReturnValue(false);
     const stopped = stopEmbeddedDriver({ proc: child, logHandlers: [] }).catch((error: unknown) => error);
@@ -429,7 +444,7 @@ describe('embedded lifecycle races', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('waits for exit after SIGKILL instead of returning when the signal is sent', async () => {
+  it('should wait for exit after SIGKILL instead of returning when the signal is sent', async () => {
     const { stopEmbeddedDriver } = await import('../src/embeddedProvider.js');
     vi.mocked(child.kill).mockReturnValue(true);
     let stopped = false;

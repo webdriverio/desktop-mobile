@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = new URL('../../', import.meta.url);
+const REPO_ROOT = new URL('../', import.meta.url);
 const TAURI_COPY = 'packages/tauri-plugin-webdriver/src/platform/key_input.rs';
 const DIOXUS_COPIES = {
   'packages/dioxus-embedded-driver/src/server/handlers/actions.rs': [
@@ -65,6 +65,9 @@ const SESSION_ITEMS = [
   'ActionState::pressed_keys',
   'ActionState::take_presses_to_release',
   'ActionState::forget_button_press',
+  'ActionState::forget_presses',
+  'ActionState::keep_new_presses',
+  'ActionState::forget_failed_perform',
 ];
 const SHARED_ITEMS = [
   ...Object.entries(DIOXUS_COPIES).flatMap(([dioxusCopy, items]) =>

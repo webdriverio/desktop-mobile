@@ -79,8 +79,7 @@ export interface ElectrobunMock<TArgs extends unknown[] = unknown[], TReturns = 
 /**
  * Public `browser.electrobun.*` surface installed by `@wdio/electrobun-service`.
  *
- * Matches the shared cross-service surface (see the convergence standard in
- * AGENTS.md / the add-native-service skill). `emitEvent` is omitted in 0.x —
+ * Matches the shared cross-service surface (see docs/architecture/service-features.md). `emitEvent` is omitted in 0.x —
  * Electrobun's event bus lives in the Bun backend, which is not reachable over
  * CDP (routable in principle via the in-webview RPC socket; deferred).
  * `mockAll`/class-mock are Electron-only (no enumerable main-process API).

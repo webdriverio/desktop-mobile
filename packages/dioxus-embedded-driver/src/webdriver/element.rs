@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 /// Key used in WebDriver element references.
 pub const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
-const SHADOW_KEY: &str = "shadow-6066-11e4-a52e-4f735466cecf";
+pub const SHADOW_KEY: &str = "shadow-6066-11e4-a52e-4f735466cecf";
 
 /// A script result keeps each element's node on `window` under this prefix and its ID without hyphens.
 /// Find Element and Find Elements use the prefix too, with variable names of their own.

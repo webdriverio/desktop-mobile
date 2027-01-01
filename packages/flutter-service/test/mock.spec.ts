@@ -123,11 +123,17 @@ describe('createFlutterMock', () => {
     expect(store.getMock('Svc.m')).toBeDefined();
   });
 
-  it('mockImplementation should reject (documented Tier-2 boundary)', async () => {
-    const { client } = makeClient();
-    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
-    await expect(mock.mockImplementation(() => undefined)).rejects.toThrow(/not supported/);
-  });
+  it.each(['mockImplementation', 'mockImplementationOnce', 'mockReturnThis', 'withImplementation'])(
+    'should reject %s without running a callback',
+    async (method) => {
+      const { client } = makeClient();
+      const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
+      const callback = vi.fn();
+      const unsupported = mock as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      await expect(unsupported[method](() => undefined, callback)).rejects.toThrow(/not supported/);
+      expect(callback).not.toHaveBeenCalled();
+    },
+  );
 
   it('mockRestore should remove the mock from the store', async () => {
     const { client } = makeClient();
@@ -160,12 +166,6 @@ describe('createFlutterMock', () => {
     const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
     await mock.mockReset();
     expect(calls.some(([method]) => method === 'ext.wdio.resetMock')).toBe(true);
-  });
-
-  it('mockReturnThis should reject (documented boundary)', async () => {
-    const { client } = makeClient();
-    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
-    await expect(mock.mockReturnThis()).rejects.toThrow(/not supported/);
   });
 
   it('should re-wire an existing mock onto a new connection (reconnect)', async () => {
