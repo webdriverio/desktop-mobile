@@ -39,40 +39,34 @@ export async function validateFilePath(filePath: string, pathType: string): Prom
   }
 }
 
-/**
- * Find the Electron binary itself, as chromedriver stops only the process it starts. The npm wrapper in
- * `node_modules/.bin` runs the app in a child process, which would outlive the session.
- */
-function resolveElectronBinary(pkgPath: string): string {
+// chromedriver stops only the process it starts, and the wrapper in node_modules/.bin runs the app in a child process
+function resolveElectronBinary({ packageJson, path: pkgPath }: NormalizedReadResult): string {
   const projectDir = path.dirname(path.normalize(pkgPath));
-  // Walks node_modules because `require('electron')` also searches NODE_PATH, which can hold an unrelated Electron
-  for (let dir = projectDir; ; dir = path.dirname(dir)) {
-    for (const pkgName of [PKG_NAME_ELECTRON.STABLE, PKG_NAME_ELECTRON.NIGHTLY]) {
+  const { STABLE, NIGHTLY } = PKG_NAME_ELECTRON;
+  const declared = { ...packageJson.dependencies, ...packageJson.devDependencies };
+  // A nightly project can have `electron` installed too, as npm adds it when a dependency has it as a peer
+  const pkgNames = declared[NIGHTLY] && !declared[STABLE] ? [NIGHTLY, STABLE] : [STABLE, NIGHTLY];
+  // require('electron') would also search NODE_PATH, which can hold an unrelated Electron
+  for (const pkgName of pkgNames) {
+    for (let dir = projectDir; ; dir = path.dirname(dir)) {
       const electronDir = path.join(dir, 'node_modules', pkgName);
       if (existsSync(path.join(electronDir, 'package.json'))) {
         return createRequire(pkgPath)(electronDir) as string;
       }
-    }
-    if (dir === path.dirname(dir)) {
-      break;
+      if (dir === path.dirname(dir)) {
+        break;
+      }
     }
   }
   return path.join(projectDir, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.CMD' : 'electron');
 }
 
-/**
- * Configure app to use entry point (development mode with electron binary)
- * @param appEntryPoint - Path to the app entry point
- * @param pkg - Package information
- * @param existingAppArgs - Existing app arguments to prepend to
- * @returns Configuration object with binary path and arguments
- */
 function configureEntryPoint(
   appEntryPoint: string,
   pkg: NormalizedReadResult,
   existingAppArgs: string[],
 ): { appBinaryPath: string; appArgs: string[] } {
-  const appBinaryPath = resolveElectronBinary(pkg.path);
+  const appBinaryPath = resolveElectronBinary(pkg);
   const appArgs = [`--app=${appEntryPoint}`, ...existingAppArgs];
   return { appBinaryPath, appArgs };
 }

@@ -123,6 +123,17 @@ describe('pathResolver', () => {
           },
         );
 
+        it.each(['electron', 'electron-nightly'])(
+          'should start %s when the project declares only that and both are installed',
+          async (name) => {
+            mockPkg.packageJson.devDependencies = { [name]: '*' };
+            install('electron', "module.exports = '/dist/electron'");
+            install('electron-nightly', "module.exports = '/dist/electron-nightly'");
+
+            expect(await resolveFrom()).toBe(`/dist/${name}`);
+          },
+        );
+
         it('should find Electron hoisted to a parent directory', async () => {
           install('electron', "module.exports = '/dist/electron-binary'");
 
