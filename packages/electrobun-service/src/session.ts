@@ -61,8 +61,14 @@ export async function init(
   }
 
   const service = new ElectrobunWorkerService(serviceOptions, capabilities);
+  // On Linux, the launcher writes the driver's address to the capabilities, but remote() reads it only from its options
+  const { hostname, port, ...sessionCapabilities } = capabilities as ElectrobunCapabilities & {
+    hostname?: string;
+    port?: number;
+  };
   const browser = await remote({
-    capabilities: capabilities as WebdriverIO.Capabilities,
+    capabilities: sessionCapabilities as WebdriverIO.Capabilities,
+    ...(port !== undefined && { hostname, port }),
     ...standaloneRequestTimeout(globalOptions),
     onReload: [service.onReload.bind(service)],
   }).catch((error: unknown) => {

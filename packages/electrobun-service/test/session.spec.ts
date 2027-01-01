@@ -95,6 +95,27 @@ describe('session', () => {
       expect(browser).toBeDefined();
     });
 
+    it("should connect to the driver at the launcher's address", async () => {
+      onWorkerStartMock.mockImplementationOnce(async (_cid: string, [cap]: [Record<string, unknown>]) => {
+        Object.assign(cap, { hostname: '127.0.0.1', port: 9333 });
+      });
+
+      await init(createElectrobunCapabilities({ appBinaryPath: '/apps/Demo/bin/launcher' }));
+
+      const options = remoteMock.mock.calls[0][0];
+      expect(options).toMatchObject({ hostname: '127.0.0.1', port: 9333 });
+      expect(options.capabilities).not.toHaveProperty('hostname');
+      expect(options.capabilities).not.toHaveProperty('port');
+    });
+
+    it('should let WebdriverIO start the driver when the launcher sets no address', async () => {
+      await init(createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' }));
+
+      const options = remoteMock.mock.calls[0][0];
+      expect(options).not.toHaveProperty('hostname');
+      expect(options).not.toHaveProperty('port');
+    });
+
     it('should tell the worker about a reload', async () => {
       await init(createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' }));
 
