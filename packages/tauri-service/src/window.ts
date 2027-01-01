@@ -59,8 +59,8 @@ function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
   setCurrentWindowLabel(browser, label);
 }
 
-/** Point the service's window label at the window the session moved to. Returns undefined if it can't be read. */
-export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<string | undefined> {
+/** Point the service's window label at the window the session moved to. */
+export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
   // The embedded driver's handles are window labels
   const label =
     getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser).catch(() => null);
@@ -68,10 +68,9 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
     // On the external providers the default label runs scripts in the session's own window
     log.debug(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
     setSessionWindow(browser, getDefaultWindowLabel());
-    return undefined;
+    return;
   }
   setSessionWindow(browser, label);
-  return label;
 }
 
 const LABEL_WINDOW_TIMEOUT = 10_000;
@@ -291,37 +290,24 @@ async function readWindowStates(browser: WebdriverIO.Browser, windowLabel?: stri
 }
 
 // External handles are opaque. Move the session before asking the plugin for the new window's label.
-// Returns undefined when the session's window is still open, and no states when it closed and no window can answer.
 async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<WindowState[] | undefined> {
   if (!(await sessionWindowClosed(browser))) {
     return undefined;
   }
-  let firstAnswer: { handle: string; states: WindowState[] } | undefined;
   for (const handle of await browser.getWindowHandles()) {
     try {
       await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
     } catch {
       continue;
     }
-    const label = await followSessionWindow(browser, handle);
+    await followSessionWindow(browser, handle);
     try {
-      const states = await readWindowStates(browser);
-      if (label && label === findActiveWindow(states)?.label) {
-        return states;
-      }
-      firstAnswer ??= { handle, states };
+      return await readWindowStates(browser);
     } catch {
       // This window can't answer either (for example, it is still loading); try the next one.
     }
   }
-  if (!firstAnswer) {
-    log.warn("The session's window has closed, and no open window could report the window states");
-    return [];
-  }
-  const { handle, states } = firstAnswer;
-  await withInternalWindowSwitch(browser, () => browser.switchToWindow(handle));
-  await followSessionWindow(browser, handle);
-  return states;
+  return undefined;
 }
 
 async function getWindowStates(browser: WebdriverIO.Browser): Promise<WindowState[]> {
