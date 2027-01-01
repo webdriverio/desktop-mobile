@@ -130,14 +130,16 @@ async function initSession(
     return failStartup(launcher, error, 'session-options cleanup');
   }
 
-  const browser = await remote(remoteOptions).catch((error: unknown) => {
-    log.error(`Failed to create remote session: ${errorMessage(error)}`);
-    return failStartup(launcher, error, 'remote() cleanup');
-  });
+  const service = new DioxusWorkerService(serviceOptions, capabilities);
+  const browser = await remote({ ...remoteOptions, onReload: [service.onReload.bind(service)] }).catch(
+    (error: unknown) => {
+      log.error(`Failed to create remote session: ${errorMessage(error)}`);
+      return failStartup(launcher, error, 'remote() cleanup');
+    },
+  );
 
   activeLaunchers.set(browser, launcher);
 
-  const service = new DioxusWorkerService(serviceOptions, capabilities);
   try {
     await service.before(capabilities, [], browser);
   } catch (error) {

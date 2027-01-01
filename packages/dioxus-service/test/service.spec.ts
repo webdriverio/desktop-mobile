@@ -190,6 +190,20 @@ describe('DioxusWorkerService', () => {
     expect(mockStore.getAllMocks()).toHaveLength(0);
   });
 
+  describe('onReload()', () => {
+    it('should restore the mocks, which the app keeps', async () => {
+      const browser = Object.assign(makeBrowser(), { sessionId: 'new' });
+      const service = new DioxusWorkerService({}, {});
+      await service.before({}, [], browser);
+      const mock = fakeMock('dioxus.greet');
+      mockStore.setMock(browser, mock);
+
+      await service.onReload('old', 'new');
+
+      expect(mock.mockRestore).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('beforeTest()', () => {
     async function setUp(options: DioxusServiceOptions, capabilities: unknown = {}) {
       const browser = makeBrowser();
@@ -284,6 +298,17 @@ describe('DioxusWorkerService', () => {
       expect(mockB.mockRestore).not.toHaveBeenCalled();
       expect(mockB.mockClear).toHaveBeenCalledOnce();
       expect(mockA.mockClear).not.toHaveBeenCalled();
+    });
+
+    it("should restore only the reloaded instance's mocks", async () => {
+      const { service, fakes, mocks } = await setUp();
+      const [mockA, mockB] = mocks;
+      Object.assign(fakes.browserA, { sessionId: 'session-a2' });
+
+      await service.onReload('session-a', 'session-a2');
+
+      expect(mockA.mockRestore).toHaveBeenCalledOnce();
+      expect(mockB.mockRestore).not.toHaveBeenCalled();
     });
 
     it("should cover every instance's mocks from the root's bulk ops", async () => {

@@ -5,6 +5,7 @@ const onPrepareMock = vi.fn().mockResolvedValue(undefined);
 const onCompleteMock = vi.fn().mockResolvedValue(undefined);
 const serviceBeforeMock = vi.fn().mockResolvedValue(undefined);
 const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
+const serviceOnReloadMock = vi.fn();
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const launcherState = { isBrowserMode: false };
@@ -41,6 +42,7 @@ vi.mock('../src/service.js', () => ({
     }
     before = serviceBeforeMock;
     afterSession = serviceAfterSessionMock;
+    onReload = serviceOnReloadMock;
   },
 }));
 
@@ -200,6 +202,14 @@ describe('session', () => {
       expect(remoteMock).toHaveBeenCalledTimes(1);
       expect(serviceBeforeMock).toHaveBeenCalledTimes(1);
       expect(browser).toBeDefined();
+    });
+
+    it('should tell the worker about a reload', async () => {
+      await init(makeCaps());
+
+      await remoteMock.mock.calls[0][0].onReload[0]('old', 'new');
+
+      expect(serviceOnReloadMock).toHaveBeenCalledWith('old', 'new');
     });
 
     it('should give the launcher and worker the global options with the capability options merged over them', async () => {
@@ -429,7 +439,7 @@ describe('session', () => {
 
       const browser = await init(caps);
 
-      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps });
+      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps, onReload: [expect.any(Function)] });
       expect(serviceBeforeMock).toHaveBeenCalledWith(caps, [], browser);
     });
 
@@ -438,7 +448,11 @@ describe('session', () => {
 
       await init(caps, { connectionRetryTimeout: 90_000 });
 
-      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps, connectionRetryTimeout: 90_000 });
+      expect(remoteMock).toHaveBeenCalledWith({
+        capabilities: caps,
+        connectionRetryTimeout: 90_000,
+        onReload: [expect.any(Function)],
+      });
     });
 
     it('should open a browser-mode session when mode comes from the global options', async () => {
@@ -446,7 +460,7 @@ describe('session', () => {
 
       await init(caps, { mode: 'browser', devServerUrl });
 
-      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps });
+      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps, onReload: [expect.any(Function)] });
     });
 
     it("should follow the launcher's browser-mode decision", async () => {
@@ -454,7 +468,7 @@ describe('session', () => {
 
       await init(caps);
 
-      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps });
+      expect(remoteMock).toHaveBeenCalledWith({ capabilities: caps, onReload: [expect.any(Function)] });
     });
 
     it("should keep WebdriverIO's capability writes off the caller's object", async () => {
@@ -483,7 +497,10 @@ describe('session', () => {
     it('should strip a user-supplied port and hostname from the browser session capabilities', async () => {
       await init({ ...makeBrowserModeCaps(), hostname: 'localhost', port: 9999 } as DioxusCapabilities);
 
-      expect(remoteMock).toHaveBeenCalledWith({ capabilities: makeBrowserModeCaps() });
+      expect(remoteMock).toHaveBeenCalledWith({
+        capabilities: makeBrowserModeCaps(),
+        onReload: [expect.any(Function)],
+      });
     });
 
     it('should stop the launcher, which stops the managed dev server, on cleanup', async () => {
