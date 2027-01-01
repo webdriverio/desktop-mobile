@@ -231,7 +231,7 @@ export default class TauriWorkerService {
 
       // Install command overrides to trigger mock updates after DOM interactions
       stage = 'installCommandOverrides';
-      this.installCommandOverrides();
+      await this.installCommandOverrides(browser);
       log.info('before() complete');
     } catch (error) {
       log.error(
@@ -415,7 +415,7 @@ export default class TauriWorkerService {
     }
     this.addTauriApi(browser, true);
     this.patchBrowserUrl(browser, injectionScript);
-    this.installCommandOverrides();
+    await this.installCommandOverrides(browser);
     log.debug('Browser-only mode initialized');
   }
 
@@ -599,20 +599,22 @@ export default class TauriWorkerService {
   }
 
   /**
-   * Install command overrides to trigger mock updates after DOM interactions
+   * Install command overrides to trigger mock updates after DOM interactions. In multiremote each instance gets its own,
+   * so a command syncs only that instance's mocks; a command on the root runs on every instance's element.
    */
-  private installCommandOverrides() {
+  private async installCommandOverrides(browser: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser): Promise<void> {
     const commandsToOverride: ElementCommands[] = ['click', 'doubleClick', 'setValue', 'clearValue'];
-    commandsToOverride.forEach((commandName) => {
-      this.overrideElementCommand(commandName);
+    await forEachInstance(browser, (instance) => {
+      for (const commandName of commandsToOverride) {
+        this.overrideElementCommand(commandName, instance);
+      }
     });
   }
 
   /**
    * Override an element-level command to add mock update after execution
    */
-  private overrideElementCommand(commandName: ElementCommands) {
-    const browser = this.browser as WebdriverIO.Browser;
+  private overrideElementCommand(commandName: ElementCommands, browser: WebdriverIO.Browser) {
     try {
       installMockSyncOverride(browser, commandName, () => getMockUpdateScheduler(browser).schedule());
     } catch (error) {

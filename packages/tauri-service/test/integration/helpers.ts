@@ -33,13 +33,7 @@ export interface FakeBrowser {
   scriptAddPreloadScript: ReturnType<typeof vi.fn>;
   tauri: Record<string, unknown>;
   overrides: Map<string, OverrideFn>;
-  /**
-   * Invoke a registered command override. The optional `ownerBrowser` is set as
-   * `this.browser` inside the override — kept for parity with the Electron
-   * harness, though Tauri's mock-sync override closes over the install-time
-   * browser and ignores `this.browser`.
-   */
-  triggerCommand: (name: string, ownerBrowser?: WebdriverIO.Browser) => Promise<unknown>;
+  triggerCommand: (name: string) => Promise<unknown>;
 }
 
 export function createFakeBrowser({ isBidi = false }: { isBidi?: boolean } = {}): FakeBrowser {
@@ -61,14 +55,13 @@ export function createFakeBrowser({ isBidi = false }: { isBidi?: boolean } = {})
     }),
     tauri: {} as Record<string, unknown>,
     overrides,
-    triggerCommand: (name: string, ownerBrowser?: WebdriverIO.Browser) => {
+    triggerCommand: (name: string) => {
       const fn = overrides.get(name);
       if (!fn) {
         throw new Error(`No override registered for command "${name}"`);
       }
       const originalCommand = vi.fn().mockResolvedValue(undefined);
-      const ctx = ownerBrowser ? { browser: ownerBrowser } : {};
-      return fn.call(ctx, originalCommand);
+      return fn.call({}, originalCommand);
     },
   };
   return browser;
@@ -104,6 +97,9 @@ export function createFakeMultiremoteBrowser(
       }
       return instance;
     },
+    // As in webdriverio, an element command on the root runs on every instance's element.
+    triggerCommand: (name: string) =>
+      Promise.all([...instances.values()].map((instance) => instance.triggerCommand(name))),
   });
   return { root, instances };
 }
