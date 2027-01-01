@@ -59,8 +59,8 @@ function setSessionWindow(browser: WebdriverIO.Browser, label: string): void {
   setCurrentWindowLabel(browser, label);
 }
 
-/** Point the service's window label at the window the session moved to. */
-export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<void> {
+/** Point the service's window label at the window the session moved to. Returns undefined if it can't be read. */
+export async function followSessionWindow(browser: WebdriverIO.Browser, handle: string): Promise<string | undefined> {
   // The embedded driver's handles are window labels
   const label =
     getSessionProvider(browser) === 'embedded' ? handle : await readSessionWindowLabel(browser).catch(() => null);
@@ -68,9 +68,10 @@ export async function followSessionWindow(browser: WebdriverIO.Browser, handle: 
     // On the external providers the default label runs scripts in the session's own window
     log.debug(`Could not read the label of window ${handle}; browser.tauri.execute() runs in the session's window`);
     setSessionWindow(browser, getDefaultWindowLabel());
-    return;
+    return undefined;
   }
   setSessionWindow(browser, label);
+  return label;
 }
 
 const LABEL_WINDOW_TIMEOUT = 10_000;
@@ -302,10 +303,10 @@ async function recoverExternalWindow(browser: WebdriverIO.Browser): Promise<Wind
     } catch {
       continue;
     }
-    await followSessionWindow(browser, handle);
+    const label = await followSessionWindow(browser, handle);
     try {
       const states = await readWindowStates(browser);
-      if (findActiveWindow(states)?.label === getCurrentWindowLabel(browser)) {
+      if (label && label === findActiveWindow(states)?.label) {
         return states;
       }
       firstAnswer ??= { handle, states };

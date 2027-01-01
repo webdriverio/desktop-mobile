@@ -693,6 +693,16 @@ describe('window management', () => {
         expect(getCurrentWindowLabel(browser)).toBe('main');
       });
 
+      it('should not take a window whose label it cannot read for the active window', async () => {
+        const browser = createClosedExternalSession(['settings', 'main']);
+        vi.mocked(browser.executeAsyncScript).mockResolvedValueOnce(null);
+
+        await ensureActiveWindowFocus(browser, 'getTitle');
+
+        expect(await browser.getWindowHandle()).toBe('uuid-main');
+        expect(getCurrentWindowLabel(browser)).toBe('main');
+      });
+
       it('should recover to the first window that answers when the active window cannot', async () => {
         const browser = createClosedExternalSession(['settings', 'main'], { denied: ['main'] });
 
