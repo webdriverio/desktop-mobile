@@ -66,4 +66,16 @@ describe('Tauri browser-mode E2E', () => {
       ),
     ).rejects.toMatchObject({ message: 'callback error' });
   });
+
+  it('should mock the page opened after reloadSession()', async () => {
+    const devServerUrl = await browser.getUrl();
+    await browser.reloadSession();
+    await browser.url(devServerUrl);
+    const mock = await browser.tauri.mock('get_app_version');
+    await mock.mockResolvedValue('after the reload');
+
+    await $('[data-testid="fetch-version"]').click();
+
+    await expect($('[data-testid="version-output"]')).toHaveText('after the reload');
+  });
 });

@@ -150,7 +150,7 @@ async function initSession(
 
     const service = new TauriWorkerService(serviceOptions, capabilities);
 
-    browser = await remote(remoteOptions);
+    browser = await remote({ ...remoteOptions, onReload: [service.onReload.bind(service)] });
 
     log.debug('Remote session created successfully, initializing service...');
 

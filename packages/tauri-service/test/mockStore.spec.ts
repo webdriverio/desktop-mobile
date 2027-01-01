@@ -106,6 +106,19 @@ describe('TauriServiceMockStore', () => {
     });
   });
 
+  describe('clearOwner', () => {
+    it("should drop one browser's mocks and keep the others'", () => {
+      const mockB = createMock('tauri.testCommand');
+      store.setMock(browserA, createMock('tauri.testCommand'));
+      store.setMock(browserB, mockB);
+
+      store.clearOwner(browserA);
+
+      expect(store.getMocks(browserA)).toEqual([]);
+      expect(store.getMocks(browserB)).toEqual([['tauri.testCommand', mockB]]);
+    });
+  });
+
   describe('clear', () => {
     it("should remove every browser's mocks", () => {
       store.setMock(browserA, createMock('tauri.command1'));

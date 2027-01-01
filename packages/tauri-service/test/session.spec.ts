@@ -9,6 +9,7 @@ const {
   mockBefore,
   mockAfter,
   mockAfterSession,
+  mockOnReload,
   mockLogWriterInitialize,
   mockLogWriterGetLogDir,
   mockLogWriterGetLogFile,
@@ -24,6 +25,7 @@ const {
   mockBefore: vi.fn().mockResolvedValue(undefined),
   mockAfter: vi.fn().mockResolvedValue(undefined),
   mockAfterSession: vi.fn().mockResolvedValue(undefined),
+  mockOnReload: vi.fn().mockResolvedValue(undefined),
   mockLogWriterInitialize: vi.fn(),
   mockLogWriterGetLogDir: vi.fn().mockReturnValue('/tmp/logs'),
   mockLogWriterGetLogFile: vi.fn().mockReturnValue('/tmp/logs/test.log'),
@@ -68,6 +70,7 @@ vi.mock('../src/service.js', () => ({
       before: mockBefore,
       after: mockAfter,
       afterSession: mockAfterSession,
+      onReload: mockOnReload,
     };
   }),
 }));
@@ -327,6 +330,17 @@ describe('session', () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+    });
+
+    it('should tell the worker about a reload', async () => {
+      mockOnPrepare.mockImplementation(async (_config: unknown, [caps]: [Record<string, unknown>]) => {
+        caps.port = 4444;
+      });
+      await init(createTauriCapabilities({ appBinaryPath: '/app' }));
+
+      await mockRemote.mock.calls[0][0].onReload[0]('old', 'new');
+
+      expect(mockOnReload).toHaveBeenCalledWith('old', 'new');
     });
 
     it('should throw if port is not set on capabilities', async () => {
@@ -731,7 +745,10 @@ describe('session', () => {
     it('should open the session through WebdriverIO without a driver port', async () => {
       const browser = await init(browserModeCapabilities());
 
-      expect(mockRemote).toHaveBeenCalledWith({ capabilities: chromeSessionCapabilities });
+      expect(mockRemote).toHaveBeenCalledWith({
+        capabilities: chromeSessionCapabilities,
+        onReload: [expect.any(Function)],
+      });
       expect(mockHttpGet).not.toHaveBeenCalled();
       expect(mockBefore).toHaveBeenCalledWith(chromeSessionCapabilities, [], browser);
     });
@@ -742,13 +759,17 @@ describe('session', () => {
       expect(mockRemote).toHaveBeenCalledWith({
         capabilities: chromeSessionCapabilities,
         connectionRetryTimeout: 90000,
+        onReload: [expect.any(Function)],
       });
     });
 
     it('should open a browser-mode session when mode comes from the global options', async () => {
       await init({} as TauriCapabilities, { mode: 'browser', devServerUrl });
 
-      expect(mockRemote).toHaveBeenCalledWith({ capabilities: { browserName: 'chrome' } });
+      expect(mockRemote).toHaveBeenCalledWith({
+        capabilities: { browserName: 'chrome' },
+        onReload: [expect.any(Function)],
+      });
       expect(TauriWorkerService).toHaveBeenCalledWith(expect.objectContaining({ mode: 'browser' }), {
         browserName: 'chrome',
       });
@@ -757,7 +778,10 @@ describe('session', () => {
     it("should follow the launcher's browser-mode decision", async () => {
       await init({ 'tauri:options': { application: '/app' } } as unknown as TauriCapabilities);
 
-      expect(mockRemote).toHaveBeenCalledWith({ capabilities: { browserName: 'chrome' } });
+      expect(mockRemote).toHaveBeenCalledWith({
+        capabilities: { browserName: 'chrome' },
+        onReload: [expect.any(Function)],
+      });
     });
 
     it("should leave the caller's capabilities untouched by the launcher's browser-mode rewrite", async () => {
@@ -771,7 +795,10 @@ describe('session', () => {
     it('should strip a user-supplied port and hostname from the browser session capabilities', async () => {
       await init({ ...browserModeCapabilities(), hostname: 'localhost', port: 9999 } as TauriCapabilities);
 
-      expect(mockRemote).toHaveBeenCalledWith({ capabilities: chromeSessionCapabilities });
+      expect(mockRemote).toHaveBeenCalledWith({
+        capabilities: chromeSessionCapabilities,
+        onReload: [expect.any(Function)],
+      });
     });
 
     it("should keep WebdriverIO's capability writes off the caller's object", async () => {
