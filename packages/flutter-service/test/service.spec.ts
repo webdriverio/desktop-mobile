@@ -296,3 +296,39 @@ describe('FlutterWorkerService', () => {
     discoverVmServiceUrl.mockResolvedValue('ws://host/ws'); // restore for any later tests
   });
 });
+
+describe('FlutterWorkerService.onReload', () => {
+  async function serviceWithMock() {
+    const browser = {} as WebdriverIO.Browser;
+    const service = new FlutterWorkerService({}, cap);
+    await service.before(cap, [], browser);
+    await browser.flutter.mock('Svc.m');
+    const { client } = service as unknown as { client: ReturnType<typeof fakeClient> };
+    return { service, browser, client };
+  }
+
+  it('should restore the mocks from before the reload', async () => {
+    const { service, browser, client } = await serviceWithMock();
+
+    await service.onReload();
+
+    expect(client.callServiceExtension).toHaveBeenCalledWith('ext.wdio.restoreMock', {
+      isolateId: 'i',
+      target: 'Svc.m',
+    });
+    expect(browser.flutter.isMockFunction('Svc.m')).toBe(false);
+  });
+
+  it('should drop the mocks without throwing when the app rejects the restore', async () => {
+    const { service, browser, client } = await serviceWithMock();
+    client.callServiceExtension.mockRejectedValue(new Error('socket closed'));
+
+    await expect(service.onReload()).resolves.toBeUndefined();
+
+    expect(browser.flutter.isMockFunction('Svc.m')).toBe(false);
+  });
+
+  it('should do nothing before the service has started', async () => {
+    await expect(new FlutterWorkerService({}, cap).onReload()).resolves.toBeUndefined();
+  });
+});

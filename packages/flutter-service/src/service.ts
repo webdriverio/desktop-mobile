@@ -216,6 +216,17 @@ export default class FlutterWorkerService {
     }
   }
 
+  async onReload(): Promise<void> {
+    if (!this.store) {
+      return;
+    }
+    try {
+      await restoreAllMocks(this.store);
+    } catch (error) {
+      log.warn(`Failed to restore mocks after the session reload: ${(error as Error).message}`);
+    }
+  }
+
   async beforeTest(): Promise<void> {
     const store = this.store;
     const wantsLifecycle = this.options.clearMocks || this.options.resetMocks || this.options.restoreMocks;
