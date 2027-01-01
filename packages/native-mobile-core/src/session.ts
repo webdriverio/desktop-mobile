@@ -42,6 +42,7 @@ interface MobileLauncherLike<TCap> {
 
 interface MobileWorkerLike<TCap> {
   before(capability: TCap, specs: string[], browser: WebdriverIO.Browser): Promise<void>;
+  onReload?(oldSessionId: string, newSessionId: string): Promise<void>;
   after(): Promise<void>;
   afterSession?(): Promise<void>;
 }
@@ -120,6 +121,7 @@ export function createMobileSession<TOptions extends object, TCap extends object
       ...connection,
       ...standaloneRequestTimeout({ connectionRetryTimeout }),
       capabilities: capabilities as WebdriverIO.Capabilities,
+      ...(service.onReload && { onReload: [service.onReload.bind(service)] }),
     }).catch((error: unknown) => {
       log.error(`Failed to create remote session: ${errorMessage(error)}`);
       return failStartup(launcher, error);

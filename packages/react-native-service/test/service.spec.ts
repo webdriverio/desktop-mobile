@@ -1,6 +1,7 @@
 import type { CdpBridge } from '@wdio/native-cdp-bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { buildInstallScript, buildRestoreScript } from '../src/innerRecorder.js';
 import { MetroBridge } from '../src/metroBridge.js';
 import { ReactNativeMockStore } from '../src/mockStore.js';
 import ReactNativeWorkerService from '../src/service.js';
@@ -84,5 +85,89 @@ describe('ReactNativeWorkerService reconnect rewiring', () => {
     await browser.reactNative.execute('1');
     expect(mock.mock.calls).toEqual([['arg']]);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ReactNativeWorkerService.onReload', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function startedService() {
+    const send = vi.fn(async (_method: string, _params?: { expression?: string }) => ({
+      result: { value: undefined },
+    }));
+    let connected = false;
+    const connect = vi.spyOn(MetroBridge.prototype, 'connect').mockImplementation(async () => {
+      connected = true;
+    });
+    const close = vi.spyOn(MetroBridge.prototype, 'close').mockImplementation(async () => {
+      connected = false;
+    });
+    vi.spyOn(MetroBridge.prototype, 'connected', 'get').mockImplementation(() => connected);
+    vi.spyOn(MetroBridge.prototype, 'bridge', 'get').mockReturnValue({ send } as unknown as CdpBridge);
+    const caps = {} as ReactNativeCapabilities;
+    const browser = {} as WebdriverIO.Browser;
+    const service = new ReactNativeWorkerService({}, caps);
+    await service.before(caps, [], browser);
+    return { service, browser, send, connect, close };
+  }
+
+  const sentScripts = (send: Awaited<ReturnType<typeof startedService>>['send']) =>
+    send.mock.calls.map(([, params]) => params?.expression ?? '');
+
+  it('should close the old connection and open a new one', async () => {
+    const { service, connect, close } = await startedService();
+    connect.mockClear();
+
+    await service.onReload();
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(connect.mock.invocationCallOrder[0]);
+  });
+
+  it('should restore the old mocks without installing them again', async () => {
+    const { service, browser, send } = await startedService();
+    await browser.reactNative.mock('greet');
+    send.mockClear();
+
+    await service.onReload();
+
+    expect(sentScripts(send)).toEqual([buildRestoreScript('greet')]);
+    expect(browser.reactNative.isMockFunction('greet')).toBe(false);
+  });
+
+  it('should restore the old mocks on the next command when the app is not ready yet', async () => {
+    const { service, browser, send, connect } = await startedService();
+    await browser.reactNative.mock('greet');
+    send.mockClear();
+    connect.mockRejectedValueOnce(new Error('no target'));
+
+    await service.onReload();
+    expect(send).not.toHaveBeenCalled();
+    await browser.reactNative.execute('1');
+
+    expect(sentScripts(send)[0]).toBe(buildRestoreScript('greet'));
+    expect(browser.reactNative.isMockFunction('greet')).toBe(false);
+  });
+
+  it('should keep mocks made after the reload when the connection drops', async () => {
+    const { service, browser, send, close } = await startedService();
+    await service.onReload();
+    await browser.reactNative.mock('greet');
+    await close.getMockImplementation()?.();
+    send.mockClear();
+
+    await browser.reactNative.execute('1');
+
+    expect(sentScripts(send)[0]).toBe(buildInstallScript('greet'));
+    expect(browser.reactNative.isMockFunction('greet')).toBe(true);
+  });
+
+  it('should do nothing before the service has started', async () => {
+    const connect = vi.spyOn(MetroBridge.prototype, 'connect');
+
+    await new ReactNativeWorkerService({}, {} as ReactNativeCapabilities).onReload();
+
+    expect(connect).not.toHaveBeenCalled();
   });
 });
