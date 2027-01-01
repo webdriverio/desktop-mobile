@@ -112,7 +112,8 @@ export function createWebDriverEvalBridge(browser: WebdriverIO.Browser): WebDriv
   const hostname = options.hostname ?? '127.0.0.1';
   const port = options.port ?? 4444;
   const baseUrl = `${protocol}://${hostname}:${port}`;
-  return new WebDriverEvalBridge(httpExecuteAsyncPoster(baseUrl, browser.sessionId));
+  // reloadSession() changes the session ID
+  return new WebDriverEvalBridge((script) => httpExecuteAsyncPoster(baseUrl, browser.sessionId)(script));
 }
 
 /**

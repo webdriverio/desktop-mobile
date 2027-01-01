@@ -7,6 +7,7 @@ const onCompleteMock = vi.fn().mockResolvedValue(undefined);
 const serviceBeforeMock = vi.fn().mockResolvedValue(undefined);
 const serviceAfterMock = vi.fn().mockResolvedValue(undefined);
 const serviceAfterSessionMock = vi.fn().mockResolvedValue(undefined);
+const serviceOnReloadMock = vi.fn();
 const remoteMock = vi.fn();
 const deleteSessionMock = vi.fn().mockResolvedValue(undefined);
 const serviceCtorArgs: unknown[][] = [];
@@ -28,6 +29,7 @@ vi.mock('../src/service.js', () => ({
     before = serviceBeforeMock;
     after = serviceAfterMock;
     afterSession = serviceAfterSessionMock;
+    onReload = serviceOnReloadMock;
     constructor(...args: unknown[]) {
       serviceCtorArgs.push(args);
     }
@@ -91,6 +93,14 @@ describe('session', () => {
       expect(remoteMock).toHaveBeenCalledTimes(1);
       expect(serviceBeforeMock).toHaveBeenCalledTimes(1);
       expect(browser).toBeDefined();
+    });
+
+    it('should tell the worker about a reload', async () => {
+      await init(createElectrobunCapabilities({ appBinaryPath: '/apps/Demo.app' }));
+
+      await remoteMock.mock.calls[0][0].onReload[0]('old', 'new');
+
+      expect(serviceOnReloadMock).toHaveBeenCalledWith('old', 'new');
     });
 
     it('should call launcher.onComplete when remote() fails', async () => {

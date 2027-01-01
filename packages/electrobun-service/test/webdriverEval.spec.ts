@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { remoteObjectValue } from '@wdio/native-cdp-bridge';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +15,7 @@ vi.mock('@wdio/native-utils', async (importOriginal) => {
   return { ...actual, createLogger: () => logSpies };
 });
 
-import { installConsoleShim, WebDriverEvalBridge } from '../src/webdriverEval.js';
+import { createWebDriverEvalBridge, installConsoleShim, WebDriverEvalBridge } from '../src/webdriverEval.js';
 
 const bridge = (poster: (script: string) => Promise<{ value: unknown }>) => new WebDriverEvalBridge(poster);
 
@@ -73,6 +76,26 @@ describe('WebDriverEvalBridge', () => {
     await expect(
       bridge(vi.fn()).send('Page.navigate', { expression: '' } as unknown as { expression: string }),
     ).rejects.toThrow(/Runtime\.evaluate/);
+  });
+});
+
+describe('createWebDriverEvalBridge', () => {
+  it("should use the browser's current session", async () => {
+    const urls: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+      urls.push(request.url);
+      response.end(JSON.stringify({ value: { ok: true, value: 1 } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const browser = { sessionId: 'old', options: { hostname: '127.0.0.1', port } } as unknown as WebdriverIO.Browser;
+    const evalBridge = createWebDriverEvalBridge(browser);
+
+    Object.assign(browser, { sessionId: 'new' });
+    await evalBridge.send('Runtime.evaluate', { expression: '1' });
+    server.close();
+
+    expect(urls).toEqual(['/session/new/execute/async']);
   });
 });
 
