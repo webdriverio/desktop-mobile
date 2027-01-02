@@ -276,14 +276,9 @@ export const config = {
   ],
   framework: 'mocha',
   reporters: ['spec'],
-  // Regression harness for user command-override composition (#422/#443): register
-  // a user element-command override for `click` BEFORE the service's before() runs
-  // (the config `before` precedes it — the ordering that let the service clobber
-  // it). The service must chain this override via installMockSyncOverride, not
-  // replace it; command-override.spec.ts asserts the flag. The flag lives on
-  // globalThis (shared with the spec in the same worker process) — an arbitrary
-  // WDIO browser property doesn't persist across every tauri provider. The
-  // passthrough chains origClick, so other specs behave identically.
+  // A user's `click` override, registered before the service adds its own. command-override.spec.ts checks that it
+  // runs once per click. The count is on globalThis because a property set on the browser doesn't persist with every
+  // provider.
   before: async (_caps: never, _specs: never, browser: WebdriverIO.Browser) => {
     await browser.overwriteCommand(
       'click',
@@ -292,7 +287,8 @@ export const config = {
         origClick: (...a: readonly unknown[]) => Promise<unknown>,
         ...args: readonly unknown[]
       ): Promise<unknown> {
-        (globalThis as unknown as Record<string, unknown>).__userClickOverrideRan = true;
+        const counter = globalThis as unknown as { __userClickOverrideRuns?: number };
+        counter.__userClickOverrideRuns = (counter.__userClickOverrideRuns ?? 0) + 1;
         return origClick(...args);
       } as Parameters<typeof browser.overwriteCommand>[1],
       { attachToElement: true },

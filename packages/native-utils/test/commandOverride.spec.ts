@@ -1,3 +1,4 @@
+import { webdriverMonad } from '@wdio/utils';
 import { describe, expect, it, vi } from 'vitest';
 import { installMockSyncOverride } from '../src/commandOverride.js';
 
@@ -8,13 +9,9 @@ type OverrideFn = (
   ...args: unknown[]
 ) => Promise<unknown>;
 
-function createBrowser(elementOverrides?: Record<string, unknown>) {
+function createBrowser() {
   const overwriteCommand = vi.fn();
-  const browser = {
-    overwriteCommand,
-    ...(elementOverrides ? { __propertiesObject__: { __elementOverrides__: { value: elementOverrides } } } : {}),
-  } as unknown as BrowserArg;
-  return { browser, overwriteCommand };
+  return { browser: { overwriteCommand } as unknown as BrowserArg, overwriteCommand };
 }
 
 function captureClickOverride(overwriteCommand: ReturnType<typeof vi.fn>): OverrideFn {
@@ -31,7 +28,7 @@ describe('installMockSyncOverride', () => {
     expect(overwriteCommand).toHaveBeenCalledWith('click', expect.any(Function), { attachToElement: true });
   });
 
-  it('should run the original command then sync mocks when there is no user override', async () => {
+  it('should run the original command then sync mocks', async () => {
     const { browser, overwriteCommand } = createBrowser();
     const order: string[] = [];
     const syncMocks = vi.fn(async () => {
@@ -67,54 +64,29 @@ describe('installMockSyncOverride', () => {
     expect(syncMocks).toHaveBeenCalledWith(element);
   });
 
-  it('should chain a user override so their origCommand runs the original then syncs', async () => {
+  it("should run the user's own override once, then sync mocks", async () => {
+    const browser = webdriverMonad({}, (client: unknown) => client, { __elementOverrides__: { value: {} } })('session');
     const order: string[] = [];
-    // The user's override as WDIO stores it: it receives the original command and
-    // calls it. Here we record ordering to prove the service mock-sync is wired
-    // into the user's `origClick`.
-    const userOverride = vi.fn(async function (
-      this: unknown,
-      origCommand: (...a: unknown[]) => Promise<unknown>,
-      ...args: unknown[]
-    ) {
-      order.push('user:before');
-      const r = await origCommand(...args);
-      order.push('user:after');
-      return r;
-    });
-    const { browser, overwriteCommand } = createBrowser({ click: userOverride });
-
-    const syncMocks = vi.fn(async () => {
+    browser.overwriteCommand(
+      'setValue',
+      async (original: (value: string) => Promise<unknown>, value: string) => {
+        order.push('user');
+        return original(`qa-${value}`);
+      },
+      { attachToElement: true },
+    );
+    installMockSyncOverride(browser, 'setValue', async () => {
       order.push('sync');
     });
-    installMockSyncOverride(browser, 'click', syncMocks);
 
-    const override = captureClickOverride(overwriteCommand);
-    const original = vi.fn(async () => {
-      order.push('original');
+    const setValue = browser.__propertiesObject__.__elementOverrides__.value.setValue as OverrideFn;
+    const original = vi.fn(async (value: unknown) => {
+      order.push(`original ${value}`);
       return 'ok';
     });
-    const result = await override.call({}, original, 'arg1');
+    const result = await setValue.call({}, original, 'alice');
 
-    expect(userOverride).toHaveBeenCalledOnce();
-    expect(original).toHaveBeenCalledOnce();
-    expect(syncMocks).toHaveBeenCalledOnce();
-    // User stays the outer wrapper; its origCommand ran the real command + sync.
-    expect(order).toEqual(['user:before', 'original', 'sync', 'user:after']);
+    expect(order).toEqual(['user', 'original qa-alice', 'sync']);
     expect(result).toBe('ok');
-  });
-
-  it('should fall back to service-only sync when the WDIO internals are absent', async () => {
-    const { browser, overwriteCommand } = createBrowser(); // no __propertiesObject__
-    const syncMocks = vi.fn(async () => {});
-    installMockSyncOverride(browser, 'click', syncMocks);
-
-    const override = captureClickOverride(overwriteCommand);
-    await override.call(
-      {},
-      vi.fn(async () => undefined),
-    );
-
-    expect(syncMocks).toHaveBeenCalledOnce();
   });
 });
