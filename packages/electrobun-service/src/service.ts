@@ -57,6 +57,7 @@ export default class ElectrobunWorkerService {
   private mockOwners: MockOwner[] = [];
   private consoleDrains: Array<() => Promise<void>> = [];
   private w3cAppBinaries: string[] = [];
+  private reloadHandlers = new Map<WebdriverIO.Browser, () => Promise<void>>();
   private warnedOptions = new Set<string>();
 
   constructor(options: ElectrobunServiceOptions, capabilities: unknown) {
@@ -140,7 +141,7 @@ export default class ElectrobunWorkerService {
       if (w3cOptions.binary) {
         this.w3cAppBinaries.push(w3cOptions.binary);
       }
-      await this.attachW3CInstance(browser, context);
+      await this.attachW3CInstance(browser, context, w3cOptions.binary);
       return;
     }
 
@@ -197,18 +198,30 @@ export default class ElectrobunWorkerService {
     }
     this.bridges.push(bridge);
 
-    installApi(browser, bridge, this.addMockStore(context));
+    const mockStore = this.addMockStore(context);
+    installApi(browser, bridge, mockStore);
 
     await syncWebDriverWindow(browser, bridge);
+
+    // The app outlives the session and keeps its mocks, but the new session may start in another window
+    this.reloadHandlers.set(browser, async () => {
+      await syncWebDriverWindow(browser, bridge);
+      await restoreAllMocks(mockStore);
+    });
   }
 
-  private async attachW3CInstance(browser: WebdriverIO.Browser, context: InstanceContext): Promise<void> {
+  private async attachW3CInstance(
+    browser: WebdriverIO.Browser,
+    context: InstanceContext,
+    appBinary: string | undefined,
+  ): Promise<void> {
     log.info('Installing browser.electrobun.* over W3C WebDriver (WebKitGTK)');
     const evalBridge = createWebDriverEvalBridge(browser);
     const mockStore = this.addMockStore(context);
     const { captureBackendLogs, captureFrontendLogs, frontendLogLevel } = this.instanceOptions(context);
-    if (captureFrontendLogs) {
-      this.consoleDrains.push(await installConsoleShim(browser, frontendLogLevel));
+    const drainConsole = captureFrontendLogs ? await installConsoleShim(browser, frontendLogLevel) : undefined;
+    if (drainConsole) {
+      this.consoleDrains.push(drainConsole);
     }
     if (captureBackendLogs) {
       this.warnOnce(
@@ -218,6 +231,24 @@ export default class ElectrobunWorkerService {
       );
     }
     installApiW3C(browser, evalBridge, mockStore);
+
+    browser.overwriteCommand('reloadSession', async (reloadSession, ...args) => {
+      if (drainConsole) {
+        await drainWithTimeout(drainConsole);
+      }
+      // Deleting the old session hangs while the app is running
+      if (appBinary) {
+        reapW3CApp(appBinary);
+      }
+      return reloadSession(...args);
+    });
+    // The driver starts the app again, so the old mocks and the console shim are gone
+    this.reloadHandlers.set(browser, async () => {
+      mockStore.clear();
+      if (captureFrontendLogs) {
+        await installConsoleShim(browser, frontendLogLevel);
+      }
+    });
   }
 
   private warnOnce(option: string, message: string): void {
@@ -231,6 +262,14 @@ export default class ElectrobunWorkerService {
     const store = new ElectrobunMockStore();
     this.mockOwners.push({ name: context.name, store, options: this.instanceOptions(context) });
     return store;
+  }
+
+  async onReload(_oldSessionId: string, newSessionId: string): Promise<void> {
+    for (const [browser, handleReload] of this.reloadHandlers) {
+      if (browser.sessionId === newSessionId) {
+        await handleReload();
+      }
+    }
   }
 
   async beforeTest(): Promise<void> {
@@ -258,52 +297,19 @@ export default class ElectrobunWorkerService {
     // `after` runs before WDIO's deleteSession, so reaping the app here lets that DELETE return fast.
     // closeBridges() first — the console-shim drain needs the session still alive.
     await this.closeBridges();
-    this.reapW3CApps();
+    for (const binary of this.w3cAppBinaries) {
+      reapW3CApp(binary);
+    }
+    this.w3cAppBinaries = [];
   }
 
   async afterSession(): Promise<void> {
     await this.after();
   }
 
-  /**
-   * Kill the WebKitGTK app tree(s) driven this session (Linux/W3C only). Without this,
-   * WebKitWebDriver can't cleanly close the app's controlled webview and `DELETE /session` hangs ~120s.
-   */
-  private reapW3CApps(): void {
-    if (process.platform !== 'linux' || this.w3cAppBinaries.length === 0) {
-      return;
-    }
-    for (const binary of this.w3cAppBinaries) {
-      const bundleRoot = dirname(dirname(binary)); // <bundle>/bin/launcher -> <bundle>
-      // Safety: skip a too-generic bundle path (e.g. `/`, `/bin`) that could match unrelated processes.
-      if (!bundleRoot.startsWith('/') || bundleRoot.length < 8 || bundleRoot.split('/').filter(Boolean).length < 2) {
-        log.warn(`Skipping WebKitGTK app reap: bundle path too generic to match safely (${bundleRoot})`);
-        continue;
-      }
-      // `pkill -f` matches the pattern as an unanchored regex over the whole command line, so escape
-      // the path's regex metacharacters and anchor with `^…/`. The trailing slash pins the match to
-      // the app's own processes (argv0 under `<bundle>/bin/…`) — not a process that mentions the path
-      // in a later argument, nor a `<bundle>-x` sibling.
-      const pattern = `^${bundleRoot.replace(/[.^$*+?()[\]{}|\\]/g, '\\$&')}/`;
-      try {
-        execFileSync('pkill', ['-9', '-f', pattern], { stdio: 'ignore' });
-        log.debug(`Reaped WebKitGTK app tree under ${bundleRoot}`);
-      } catch {
-        // pkill exits non-zero when nothing matched — not an error.
-      }
-    }
-    this.w3cAppBinaries = [];
-  }
-
   private async closeBridges(): Promise<void> {
     // Bounded and in parallel, so a hung app can't stop after() from killing the Linux app processes.
-    await Promise.all(
-      this.consoleDrains.map((drain) =>
-        runBounded(drain, CONSOLE_DRAIN_TIMEOUT_MS, () =>
-          log.warn('Console log drain timed out; the final console output may be missing'),
-        ).catch(() => {}),
-      ),
-    );
+    await Promise.all(this.consoleDrains.map(drainWithTimeout));
     this.consoleDrains = [];
     for (const bridge of this.bridges) {
       await bridge.close().catch((error: unknown) => {
@@ -315,6 +321,40 @@ export default class ElectrobunWorkerService {
       store.clear();
     }
     this.mockOwners = [];
+    this.reloadHandlers.clear();
+  }
+}
+
+async function drainWithTimeout(drain: () => Promise<void>): Promise<void> {
+  await runBounded(drain, CONSOLE_DRAIN_TIMEOUT_MS, () =>
+    log.warn('Console log drain timed out; the final console output may be missing'),
+  ).catch(() => {});
+}
+
+/**
+ * Kill a WebKitGTK app tree (Linux/W3C only). Without this, WebKitWebDriver can't cleanly close
+ * the app's controlled webview and `DELETE /session` hangs ~120s.
+ */
+function reapW3CApp(binary: string): void {
+  if (process.platform !== 'linux') {
+    return;
+  }
+  const bundleRoot = dirname(dirname(binary)); // <bundle>/bin/launcher -> <bundle>
+  // Safety: skip a too-generic bundle path (e.g. `/`, `/bin`) that could match unrelated processes.
+  if (!bundleRoot.startsWith('/') || bundleRoot.length < 8 || bundleRoot.split('/').filter(Boolean).length < 2) {
+    log.warn(`Skipping WebKitGTK app reap: bundle path too generic to match safely (${bundleRoot})`);
+    return;
+  }
+  // `pkill -f` matches the pattern as an unanchored regex over the whole command line, so escape
+  // the path's regex metacharacters and anchor with `^…/`. The trailing slash pins the match to
+  // the app's own processes (argv0 under `<bundle>/bin/…`) — not a process that mentions the path
+  // in a later argument, nor a `<bundle>-x` sibling.
+  const pattern = `^${bundleRoot.replace(/[.^$*+?()[\]{}|\\]/g, '\\$&')}/`;
+  try {
+    execFileSync('pkill', ['-9', '-f', pattern], { stdio: 'ignore' });
+    log.debug(`Reaped WebKitGTK app tree under ${bundleRoot}`);
+  } catch {
+    // pkill exits non-zero when nothing matched — not an error.
   }
 }
 

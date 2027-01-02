@@ -60,9 +60,11 @@ export async function init(
     return failStartup(launcher, error);
   }
 
+  const service = new ElectrobunWorkerService(serviceOptions, capabilities);
   const browser = await remote({
     capabilities: capabilities as WebdriverIO.Capabilities,
     ...standaloneRequestTimeout(globalOptions),
+    onReload: [service.onReload.bind(service)],
   }).catch((error: unknown) => {
     log.error(`Failed to create remote session: ${errorMessage(error)}`);
     return failStartup(launcher, error);
@@ -70,7 +72,6 @@ export async function init(
 
   activeLaunchers.set(browser, launcher);
 
-  const service = new ElectrobunWorkerService(serviceOptions, capabilities);
   try {
     await service.before(capabilities, [], browser);
   } catch (error) {

@@ -52,6 +52,7 @@ vi.mock('../src/webdriverEval.js', async (importOriginal) => {
 
 import { mockPlatform, restorePlatform } from '@repo/test-utils';
 import type { ElectrobunServiceAPI } from '@wdio/native-types';
+import { buildRestoreScript } from '../src/innerRecorder.js';
 import ElectrobunWorkerService from '../src/service.js';
 import type { ElectrobunServiceOptions } from '../src/types.js';
 import { createWebDriverEvalBridge, WebDriverEvalBridge } from '../src/webdriverEval.js';
@@ -625,6 +626,49 @@ describe('ElectrobunWorkerService', () => {
     });
   });
 
+  describe('onReload()', () => {
+    const restores = () => sendMock.mock.calls.filter(([, { expression }]) => expression === restoreScript);
+    const restoreScript = buildRestoreScript('api.fetchData');
+
+    it('should move the new session back to the active window and restore the mocks, which the app keeps', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(nativeCap(), [], browser);
+      const { electrobun } = browser as unknown as Installed;
+      await electrobun.mock('api.fetchData');
+      await browser.switchToWindow('win-blank');
+      Object.assign(browser, { sessionId: 'new' });
+
+      await service.onReload('abc', 'new');
+
+      expect(await browser.getWindowHandle()).toBe('win-main');
+      expect(restores()).toHaveLength(1);
+      expect(electrobun.isMockFunction('api.fetchData')).toBe(false);
+    });
+
+    it("should restore only the reloaded instance's mocks", async () => {
+      const instanceA = makeBrowser();
+      const instanceB = makeBrowser();
+      const mrBrowser = {
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      } as unknown as WebdriverIO.MultiRemoteBrowser;
+      const caps = { browserA: { capabilities: nativeCap(9411) }, browserB: { capabilities: nativeCap(9412) } };
+      const service = new ElectrobunWorkerService({}, {});
+      await service.before(caps, [], mrBrowser);
+      const [apiA, apiB] = [instanceA, instanceB].map((instance) => (instance as unknown as Installed).electrobun);
+      await apiA.mock('api.fetchData');
+      await apiB.mock('api.fetchData');
+      Object.assign(instanceA, { sessionId: 'new' });
+
+      await service.onReload('abc', 'new');
+
+      expect(apiA.isMockFunction('api.fetchData')).toBe(false);
+      expect(apiB.isMockFunction('api.fetchData')).toBe(true);
+    });
+  });
+
   describe('beforeTest mock options', () => {
     async function spyOnLifecycle(electrobun: ElectrobunServiceAPI, target: string) {
       const mock = await electrobun.mock(target);
@@ -787,6 +831,7 @@ describe('ElectrobunWorkerService', () => {
         sessionId: 'w3c',
         options: { protocol: 'http', hostname: '127.0.0.1', port: 9333 },
         execute: vi.fn().mockResolvedValue([]),
+        overwriteCommand: vi.fn(),
         getWindowHandle: vi.fn().mockResolvedValue('h0'),
         getWindowHandles: vi.fn().mockResolvedValue(['h0', 'h1']),
         switchToWindow: vi.fn().mockResolvedValue(undefined),
@@ -1007,6 +1052,53 @@ describe('ElectrobunWorkerService', () => {
       } finally {
         Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
       }
+    });
+
+    it('should read the console and stop the app before reloadSession() deletes the session', async () => {
+      mockPlatform('linux');
+      try {
+        const browser = makeW3CBrowser();
+        const cap = { 'webkitgtk:browserOptions': { binary: '/tmp/clone-a/Demo/bin/launcher' } };
+        const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
+        await service.before(cap, [], browser);
+        execFileSyncMock.mockClear();
+        browser.execute.mockClear();
+        const [name, reload] = vi.mocked(browser.overwriteCommand).mock.calls[0] as unknown as [
+          string,
+          (original: () => Promise<string>) => Promise<string>,
+        ];
+        const original = vi.fn().mockResolvedValue('new');
+
+        expect(name).toBe('reloadSession');
+        await expect(reload(original)).resolves.toBe('new');
+
+        expect(browser.execute).toHaveBeenCalledWith(expect.stringContaining('return l'));
+        expect(execFileSyncMock).toHaveBeenCalledWith('pkill', ['-9', '-f', '^/tmp/clone-a/Demo/'], expect.anything());
+        const [drained, stopped, reloaded] = [browser.execute, execFileSyncMock, original].map(
+          ({ mock }) => mock.invocationCallOrder[0],
+        );
+        expect(drained).toBeLessThan(stopped);
+        expect(stopped).toBeLessThan(reloaded);
+      } finally {
+        restorePlatform();
+      }
+    });
+
+    it('should drop the old mocks and capture the console again after a reload, which restarts the app', async () => {
+      const browser = makeW3CBrowser();
+      const service = new ElectrobunWorkerService({ captureFrontendLogs: true }, {});
+      await service.before(w3cCap, [], browser);
+      const { electrobun } = browser as unknown as Installed;
+      await electrobun.mock('api.fetchData');
+      browser.execute.mockClear();
+      poster.mockClear();
+      Object.assign(browser, { sessionId: 'new' });
+
+      await service.onReload('w3c', 'new');
+
+      expect(electrobun.isMockFunction('api.fetchData')).toBe(false);
+      expect(poster).not.toHaveBeenCalled();
+      expect(browser.execute).toHaveBeenCalledWith(expect.stringContaining('__WDIO_ELECTROBUN_LOGS_INSTALLED__'));
     });
 
     it('should escape regex metacharacters in the reap pattern (no pkill injection)', async () => {
