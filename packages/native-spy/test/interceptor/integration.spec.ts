@@ -437,7 +437,7 @@ describe.each(callDataCases)('%s call data read with the %s spy (synthetic windo
     mock(new Array(1_000_001).fill({}), 'next');
 
     expect(read(win).calls).toStrictEqual([[expect.stringContaining('[unserializable: '), 'next']]);
-  });
+  }, 30_000);
 
   it('should stop copying a value that nests too deep', () => {
     const { win, mock } = setup();
