@@ -12,6 +12,9 @@ import {
   errorMessage,
   installMockSyncOverride,
   isMultiremote,
+  MockCleanup,
+  type MockCleanupPhase,
+  mockCleanupSteps,
   waitUntilWindowAvailable,
   wrapStringScriptBody,
 } from '@wdio/native-utils';
@@ -55,12 +58,6 @@ const browserInterceptor = createIpcInterceptor('tauri');
  */
 type ElementCommands = 'click' | 'doubleClick' | 'setValue' | 'clearValue';
 
-const MOCK_OPTION_COMMANDS = [
-  ['clearMocks', 'clearAllMocks'],
-  ['resetMocks', 'resetAllMocks'],
-  ['restoreMocks', 'restoreAllMocks'],
-] as const;
-
 export default class TauriWorkerService {
   private browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
   private capabilities: TauriCapabilities;
@@ -70,6 +67,7 @@ export default class TauriWorkerService {
   private mode?: string;
   private devServerUrl?: string;
   private instancesShareApp = false;
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
 
   constructor(options: TauriServiceOptions & TauriServiceGlobalOptions, capabilities: TauriCapabilities) {
     // Options may be supplied service-level (services: [['tauri', {...}]]) or capability-level
@@ -243,20 +241,35 @@ export default class TauriWorkerService {
     }
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest(_test: unknown, _context: unknown): Promise<void> {
+    await this.mockCleanup.beforeTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
     if (!this.browser) {
       return;
     }
     const targets = getMockTargets(this.browser, this.capabilities);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, commandName] of MOCK_OPTION_COMMANDS) {
-      const enabled = targets.filter((target) => this.mockOptions(target.caps)[option]);
+    for (const { options, command } of mockCleanupSteps(phase)) {
+      const enabled = targets.filter((target) => {
+        const configured = this.mockOptions(target.caps);
+        return options.some((option) => configured[option]);
+      });
       if (enabled.length === 0) {
         continue;
       }
       try {
-        await runOnMockTargets(commandName, enabled);
+        await runOnMockTargets(command, enabled);
       } catch (error) {
         failures.push(error);
       }
@@ -316,7 +329,7 @@ export default class TauriWorkerService {
   }
 
   async afterTest(_test: unknown, _context: unknown, _results: unknown): Promise<void> {
-    // Post-test logic if needed
+    this.mockCleanup.afterTest();
   }
 
   async after(_results: unknown, _capabilities: TauriCapabilities, _specs: string[]): Promise<void> {

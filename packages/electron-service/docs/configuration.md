@@ -198,24 +198,26 @@ See the [Browser Mode Guide](./browser-mode.md) for a complete walkthrough.
 
 ### `clearMocks`:
 
-Calls `mockClear()` on every mock before each test, clearing their call history.
+Calls `mockClear()` on every mock before each test, clearing their call history, including calls made in the test's `beforeEach` hooks.
 
 Type: `boolean`
 Default: `false`
 
 ### `resetMocks`:
 
-Calls `mockReset()` on every mock before each test, clearing their call history and resetting their implementations.
+Calls `mockReset()` on every mock before each test's `beforeEach` hooks, clearing their call history and resetting their implementations. Mocks set up in those hooks keep their implementation, and their call history is cleared before the test.
 
 Type: `boolean`
 Default: `false`
 
 ### `restoreMocks`:
 
-Calls `mockRestore()` on every mock before each test, removing them and restoring the original functions.
+Calls `mockRestore()` on every mock before each test's `beforeEach` hooks, removing them and restoring the original functions. Mocks created in those hooks stay in place, and their call history is cleared before the test.
 
 Type: `boolean`
 Default: `false`
+
+With `resetMocks` or `restoreMocks`, set up mocks in `beforeEach` or in the test. A mock set up in `before`, or in a root hook loaded through `mochaOpts.require`, is cleaned up before the first `beforeEach`.
 
 To limit one of these to some mocks, call `clearAllMocks(target)`, `resetAllMocks(target)` or `restoreAllMocks(target)` in a `beforeEach` hook instead. See [Targets](./api-reference.md#targets).
 

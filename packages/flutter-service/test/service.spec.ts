@@ -104,6 +104,20 @@ describe('FlutterWorkerService', () => {
     await expect(service.beforeTest()).resolves.toBeUndefined();
   });
 
+  it('should keep a mock that beforeEach creates with restoreMocks, and remove older ones', async () => {
+    const browser = {} as WebdriverIO.Browser;
+    const service = new FlutterWorkerService({ restoreMocks: true }, cap);
+    await service.before(cap, [], browser);
+    await browser.flutter.mock('Svc.old');
+
+    await service.beforeHook({}, {}, 'beforeEach');
+    await browser.flutter.mock('Svc.new');
+    await service.beforeTest();
+
+    expect(browser.flutter.isMockFunction('Svc.old')).toBe(false);
+    expect(browser.flutter.isMockFunction('Svc.new')).toBe(true);
+  });
+
   it.each([
     [{ clearMocks: true }, 'mockClear'],
     [{ clearMocks: true, resetMocks: true }, 'mockReset'],

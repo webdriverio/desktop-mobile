@@ -1,7 +1,14 @@
 import { forEachInstance, requireInstance, runOnEachInstance } from '@wdio/native-core';
 import { createIpcInterceptor } from '@wdio/native-spy/interceptor';
 import type { DioxusMock, DioxusServiceAPI } from '@wdio/native-types';
-import { createLogger, errorMessage, isMultiremote } from '@wdio/native-utils';
+import {
+  createLogger,
+  errorMessage,
+  isMultiremote,
+  MockCleanup,
+  type MockCleanupPhase,
+  mockCleanupSteps,
+} from '@wdio/native-utils';
 
 import {
   clearAllMocks,
@@ -22,12 +29,6 @@ import { listWindowLabels, switchWindowByLabel } from './window.js';
 const log = createLogger('dioxus-service', 'service');
 const interceptor = createIpcInterceptor('dioxus');
 
-const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
-] as const;
-
 export default class DioxusWorkerService {
   private browser?: WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
   private devServerUrl?: string;
@@ -35,6 +36,7 @@ export default class DioxusWorkerService {
   private capabilities: unknown;
   private options: DioxusServiceOptions;
   private instancesShareApp = false;
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
 
   constructor(_options: DioxusServiceOptions, _capabilities: unknown) {
     const capOptions = (_capabilities as { 'wdio:dioxusServiceOptions'?: DioxusServiceOptions })[
@@ -112,20 +114,39 @@ export default class DioxusWorkerService {
     }
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest(_test: unknown, _context: unknown): Promise<void> {
+    await this.mockCleanup.beforeTest();
+  }
+
+  afterTest(): void {
+    this.mockCleanup.afterTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
     if (!this.browser) {
       return;
     }
     const targets = await getMockOwners(this.browser, this.capabilities);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.filter((target) => this.instanceOptions(target.caps)[option]);
+    for (const { options, command, op } of mockCleanupSteps(phase)) {
+      const enabled = targets.filter((target) => {
+        const configured = this.instanceOptions(target.caps);
+        return options.some((option) => configured[option]);
+      });
       if (enabled.length === 0) {
         continue;
       }
       try {
-        await runOnMockOwners(commandName, enabled, op);
+        await runOnMockOwners(command, enabled, op);
       } catch (error) {
         failures.push(error);
       }

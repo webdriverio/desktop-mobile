@@ -18,6 +18,9 @@ import {
   errorMessage,
   installMockSyncOverride,
   isMultiremote,
+  MockCleanup,
+  type MockCleanupPhase,
+  mockCleanupSteps,
   waitUntilWindowAvailable,
 } from '@wdio/native-utils';
 import type { Services } from '@wdio/types';
@@ -287,12 +290,6 @@ interface ElectronInstance {
   options: ElectronServiceGlobalOptions;
 }
 
-const MOCK_OPTION_OPS = [
-  ['clearMocks', 'clearAllMocks', 'mockClear'],
-  ['resetMocks', 'resetAllMocks', 'mockReset'],
-  ['restoreMocks', 'restoreAllMocks', 'mockRestore'],
-] as const;
-
 interface LogCapture {
   manager: LogCaptureManager;
   options: ElectronServiceGlobalOptions;
@@ -303,6 +300,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   #logCaptures = new Map<WebdriverIO.Browser, LogCapture>();
   #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
+  private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
 
   constructor(
     globalOptions: ElectronServiceGlobalOptions = {},
@@ -468,20 +466,39 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
     }
   }
 
+  async beforeHook(_test: unknown, _context: unknown, hookName?: string): Promise<void> {
+    await this.mockCleanup.beforeHook(hookName);
+  }
+
+  afterHook(_test: unknown, _context: unknown, result: { passed: boolean }, hookName?: string): void {
+    this.mockCleanup.afterHook(result.passed, hookName);
+  }
+
   async beforeTest() {
+    await this.mockCleanup.beforeTest();
+  }
+
+  afterTest(): void {
+    this.mockCleanup.afterTest();
+  }
+
+  private async cleanUpMocks(phase: MockCleanupPhase): Promise<void> {
     if (!this.browser) {
       return;
     }
     const targets = await getMockOwners(this.browser);
     // Run every configured op so one failure can't skip the others, then report them together.
     const failures: unknown[] = [];
-    for (const [option, commandName, op] of MOCK_OPTION_OPS) {
-      const enabled = targets.filter(({ caps }) => this.instanceOptions(caps)[option]);
+    for (const { options, command, op } of mockCleanupSteps(phase)) {
+      const enabled = targets.filter(({ caps }) => {
+        const configured = this.instanceOptions(caps);
+        return options.some((option) => configured[option]);
+      });
       if (enabled.length === 0) {
         continue;
       }
       try {
-        await runOnMockOwners(commandName, enabled, (owner) => runMockOp(owner, op));
+        await runOnMockOwners(command, enabled, (owner) => runMockOp(owner, op));
       } catch (error) {
         failures.push(error);
       }

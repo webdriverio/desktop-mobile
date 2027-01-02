@@ -66,4 +66,40 @@ describe('Tauri browser-mode E2E', () => {
       ),
     ).rejects.toMatchObject({ message: 'callback error' });
   });
+
+  describe('with restoreMocks and a mock created in beforeEach', () => {
+    let mock: Awaited<ReturnType<typeof browser.tauri.mock>>;
+    let version: string;
+    let tests = 0;
+
+    const showVersion = async () => {
+      await $('[data-testid="fetch-version"]').click();
+      await browser.waitUntil(async () => (await $('[data-testid="version-output"]').getText()) === version, {
+        timeout: 5000,
+        timeoutMsg: 'expected mocked version to render',
+      });
+    };
+
+    beforeEach(async () => {
+      version = `beforeEach-${++tests}`;
+      mock = await browser.tauri.mock('get_app_version');
+      await mock.mockResolvedValue(version);
+      await showVersion();
+    });
+
+    it('should use the mock and count only the calls the test makes', async () => {
+      await browser.tauri.mock('left-by-first-test');
+
+      await showVersion();
+
+      expect(mock).toHaveBeenCalledTimes(1);
+    });
+
+    it("should use the mock again in the next test, without the last test's mocks", async () => {
+      await showVersion();
+
+      expect(mock).toHaveBeenCalledTimes(1);
+      expect(await browser.tauri.isMockFunction('left-by-first-test')).toBe(false);
+    });
+  });
 });

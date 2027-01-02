@@ -46,7 +46,8 @@ export const validateBinaryPaths = vi.fn();
 // (they capture and invoke the registered override) — re-export the real source.
 export { installMockSyncOverride } from '../../../native-utils/src/commandOverride.js';
 export { errorMessage } from '../../../native-utils/src/errors.js';
-// beforeTest runs the real bulk mock ops against the mock store.
+// The test hooks run the real mock cleanup against the mock store.
+export { MockCleanup, mockCleanupSteps } from '../../../native-utils/src/mockCleanup.js';
 export { runBulkMockOp } from '../../../native-utils/src/mockLifecycle.js';
 export { targetMatcher } from '../../../native-utils/src/mockTarget.js';
 export { isMultiremote } from '../../../native-utils/src/multiremote.js';

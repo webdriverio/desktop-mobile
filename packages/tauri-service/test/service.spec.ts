@@ -1884,6 +1884,17 @@ describe('TauriWorkerService', () => {
       expect(vi.mocked(runOnMockTargets).mock.calls[0][1][0].resolve()).toBe(mockBrowser);
     });
 
+    it('should restore mocks before beforeEach, and only clear their calls before the test', async () => {
+      const service = new TauriWorkerService({ restoreMocks: true }, { 'wdio:tauriServiceOptions': {} });
+      (service as any).browser = createMockBrowser();
+
+      await service.beforeHook({}, {}, 'beforeEach');
+      expect(ranOps()).toEqual([['restoreAllMocks', [undefined]]]);
+      await service.beforeTest({}, {});
+
+      expect(ranOps().slice(1)).toEqual([['clearAllMocks', [undefined]]]);
+    });
+
     it('should not run any op when all options are false', async () => {
       const service = new TauriWorkerService(
         { clearMocks: false, resetMocks: false, restoreMocks: false },

@@ -97,6 +97,7 @@ export const config: WebdriverIO.Config = {
       browserName: 'tauri',
       'wdio:tauriServiceOptions': {
         mode: 'browser',
+        restoreMocks: true,
         devServerUrl,
       },
     },

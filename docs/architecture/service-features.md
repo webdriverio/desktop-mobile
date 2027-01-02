@@ -44,7 +44,7 @@ Every service has the same Vitest-like mocks: an inner mock in the app and an ou
 To choose, ask whether the service can replace the target by running code in the app. If it can, use Tier 1. The API is the same either way, except that a Tier 2 service leaves out methods that need JavaScript in the app, such as `mockImplementation`.
 
 - `clearAllMocks`, `resetAllMocks` and `restoreAllMocks` take an optional `target` to limit them to matching mocks.
-- The `clearMocks`, `resetMocks` and `restoreMocks` options run the matching method before each test.
+- `resetMocks` and `restoreMocks` run the matching method before a test's first `beforeEach`, so mocks that its `beforeEach` hooks set up are kept. Each of the options, `clearMocks` included, clears call history before the test itself. `MockCleanup` in `@wdio/native-utils` does the timing.
 
 ### Deeplinks
 

@@ -1115,6 +1115,22 @@ describe('Electron Worker Service', () => {
       expect(mockStore.getMocks).toHaveBeenCalledWith(browser);
     });
 
+    it('should restore old mocks before beforeEach, and only clear the calls of the mocks it creates', async () => {
+      instance = new ElectronWorkerService({ restoreMocks: true }, {});
+      await instance.before({}, [], browser);
+      const oldMock = createLifecycleMock();
+      storeMocks(new Map([[browser, oldMock]]));
+
+      await instance.beforeHook({}, {}, 'beforeEach');
+      const newMock = createLifecycleMock();
+      storeMocks(new Map([[browser, newMock]]));
+      await instance.beforeTest();
+
+      expect(oldMock.mockRestore).toHaveBeenCalledOnce();
+      expect(newMock.mockRestore).not.toHaveBeenCalled();
+      expect(newMock.mockClear).toHaveBeenCalledOnce();
+    });
+
     it('should read the options set in the capabilities', async () => {
       instance = new ElectronWorkerService({}, { 'wdio:electronServiceOptions': { restoreMocks: true } });
       await instance.before({}, [], browser);

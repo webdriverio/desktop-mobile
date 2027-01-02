@@ -676,6 +676,22 @@ describe('ElectrobunWorkerService', () => {
       expect(mock.mockRestore).toHaveBeenCalledOnce();
     });
 
+    it('should restore old mocks before beforeEach, and only clear the calls of the mocks it creates', async () => {
+      const browser = makeBrowser();
+      const service = new ElectrobunWorkerService({ restoreMocks: true }, {});
+      await service.before(nativeCap(), [], browser);
+      const { electrobun } = browser as unknown as Installed;
+      const oldMock = await spyOnLifecycle(electrobun, 'api.old');
+
+      await service.beforeHook({}, {}, 'beforeEach');
+      const newMock = await spyOnLifecycle(electrobun, 'api.new');
+      await service.beforeTest();
+
+      expect(oldMock.mockRestore).toHaveBeenCalledOnce();
+      expect(newMock.mockRestore).not.toHaveBeenCalled();
+      expect(newMock.mockClear).toHaveBeenCalledOnce();
+    });
+
     it('should leave the mocks alone when no option is set', async () => {
       const browser = makeBrowser();
       const service = new ElectrobunWorkerService({}, {});

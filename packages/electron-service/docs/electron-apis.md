@@ -192,15 +192,15 @@ export const config = {
       'electron',
       {
         clearMocks: true, // Calls mockClear() before each test
-        resetMocks: false, // Calls mockReset() before each test
-        restoreMocks: false, // Calls mockRestore() before each test
+        resetMocks: false, // Calls mockReset() before each test's beforeEach hooks
+        restoreMocks: false, // Calls mockRestore() before each test's beforeEach hooks
       },
     ],
   ],
 };
 ```
 
-These apply to every mock. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
+These apply to every mock. Mocks that a `beforeEach` hook sets up are kept for the test, with their calls cleared before it starts. To limit one to some mocks, call the matching method with a [target](./api-reference.md#targets) in a `beforeEach` hook.
 
 ### Mocking in Multiremote
 

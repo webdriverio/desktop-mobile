@@ -96,6 +96,7 @@ export const config: WebdriverIO.Config = {
       browserName: 'electron',
       'wdio:electronServiceOptions': {
         mode: 'browser',
+        restoreMocks: true,
         devServerUrl,
       },
     },
