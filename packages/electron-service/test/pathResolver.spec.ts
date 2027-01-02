@@ -1,4 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { AppBuildInfo, BinaryPathResult, NormalizedReadResult } from '@wdio/native-types';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { getElectronBinaryPath, resolveAppPaths, validateFilePath } from '../src/pathResolver.js';
@@ -87,6 +90,65 @@ describe('pathResolver', () => {
         expect(result.appArgs).toEqual(['--app=/path/to/app.js', '--no-sandbox']);
         expect(result.logMessages).toHaveLength(1);
         expect(result.logMessages[0].level).toBe('debug');
+      });
+
+      describe('finding the Electron binary', () => {
+        let projectDir: string;
+
+        beforeEach(() => {
+          projectDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'wdio-electron-')));
+        });
+
+        afterEach(() => {
+          rmSync(projectDir, { recursive: true, force: true });
+        });
+
+        const install = (pkgName: string, indexJs: string) => {
+          const dir = path.join(projectDir, 'node_modules', pkgName);
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(path.join(dir, 'package.json'), '{}');
+          writeFileSync(path.join(dir, 'index.js'), indexJs);
+        };
+        const resolveFrom = async (...appDir: string[]) => {
+          const pkg = { ...mockPkg, path: path.join(projectDir, ...appDir, 'package.json') };
+          return (await resolveAppPaths({ appEntryPoint: '/path/to/app.js', appArgs: [], pkg })).appBinaryPath;
+        };
+
+        it.each(['electron', 'electron-nightly'])(
+          'should start the binary of %s, not its npm wrapper',
+          async (name) => {
+            install(name, "module.exports = '/dist/electron-binary'");
+
+            expect(await resolveFrom()).toBe('/dist/electron-binary');
+          },
+        );
+
+        it.each(['electron', 'electron-nightly'])(
+          'should start %s when the project declares only that and both are installed',
+          async (name) => {
+            mockPkg.packageJson.devDependencies = { [name]: '*' };
+            install('electron', "module.exports = '/dist/electron'");
+            install('electron-nightly', "module.exports = '/dist/electron-nightly'");
+
+            expect(await resolveFrom()).toBe(`/dist/${name}`);
+          },
+        );
+
+        it('should find Electron hoisted to a parent directory', async () => {
+          install('electron', "module.exports = '/dist/electron-binary'");
+
+          expect(await resolveFrom('packages', 'app')).toBe('/dist/electron-binary');
+        });
+
+        it('should fall back to the npm wrapper when neither package is found', async () => {
+          expect(path.dirname(await resolveFrom())).toBe(path.join(projectDir, 'node_modules', '.bin'));
+        });
+
+        it('should report an Electron that failed to install', async () => {
+          install('electron', "throw new Error('Electron failed to install correctly')");
+
+          await expect(resolveFrom()).rejects.toThrow('Electron failed to install correctly');
+        });
       });
 
       it('should throw error when appEntryPoint does not exist', async () => {

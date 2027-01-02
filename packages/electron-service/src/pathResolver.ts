@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { type NormalizedReadResult, readPackageUp } from '@wdio/native-utils';
 import { getAppBuildInfo } from './appBuildInfo.js';
 import { getBinaryPath } from './binaryPath.js';
+import { PKG_NAME_ELECTRON } from './constants.js';
 
 /**
  * Validate that a file path exists and is accessible
@@ -36,22 +39,34 @@ export async function validateFilePath(filePath: string, pathType: string): Prom
   }
 }
 
-/**
- * Configure app to use entry point (development mode with electron binary)
- * @param appEntryPoint - Path to the app entry point
- * @param pkg - Package information
- * @param existingAppArgs - Existing app arguments to prepend to
- * @returns Configuration object with binary path and arguments
- */
+// chromedriver stops only the process it starts, and the wrapper in node_modules/.bin runs the app in a child process
+function resolveElectronBinary({ packageJson, path: pkgPath }: NormalizedReadResult): string {
+  const projectDir = path.dirname(path.normalize(pkgPath));
+  const { STABLE, NIGHTLY } = PKG_NAME_ELECTRON;
+  const declared = { ...packageJson.dependencies, ...packageJson.devDependencies };
+  // A nightly project can have `electron` installed too, as npm adds it when a dependency has it as a peer
+  const pkgNames = declared[NIGHTLY] && !declared[STABLE] ? [NIGHTLY, STABLE] : [STABLE, NIGHTLY];
+  // require('electron') would also search NODE_PATH, which can hold an unrelated Electron
+  for (const pkgName of pkgNames) {
+    for (let dir = projectDir; ; dir = path.dirname(dir)) {
+      const electronDir = path.join(dir, 'node_modules', pkgName);
+      if (existsSync(path.join(electronDir, 'package.json'))) {
+        return createRequire(pkgPath)(electronDir) as string;
+      }
+      if (dir === path.dirname(dir)) {
+        break;
+      }
+    }
+  }
+  return path.join(projectDir, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.CMD' : 'electron');
+}
+
 function configureEntryPoint(
   appEntryPoint: string,
   pkg: NormalizedReadResult,
   existingAppArgs: string[],
 ): { appBinaryPath: string; appArgs: string[] } {
-  const electronBinary = process.platform === 'win32' ? 'electron.CMD' : 'electron';
-  // Normalize pkg.path to ensure consistent path separators across platforms
-  const packageDir = path.dirname(path.normalize(pkg.path));
-  const appBinaryPath = path.normalize(path.join(packageDir, 'node_modules', '.bin', electronBinary));
+  const appBinaryPath = resolveElectronBinary(pkg);
   const appArgs = [`--app=${appEntryPoint}`, ...existingAppArgs];
   return { appBinaryPath, appArgs };
 }
