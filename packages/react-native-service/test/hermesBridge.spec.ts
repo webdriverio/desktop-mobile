@@ -8,10 +8,10 @@ vi.mock('@wdio/native-cdp-bridge', () => ({
       h.opts.push(options);
     }
   },
+  TargetSelectionError: class extends Error {},
 }));
 
 import { createHermesBridge, metroOrigin } from '../src/hermesBridge.js';
-import { selectHermesTarget } from '../src/hermesTarget.js';
 
 beforeEach(() => {
   h.opts.length = 0;
@@ -39,9 +39,11 @@ describe('createHermesBridge', () => {
     expect(h.opts[0]).toMatchObject({ host: 'localhost', port: 8081, origin: 'http://localhost:8081' });
   });
 
-  it('should inject the Hermes target selector', () => {
-    createHermesBridge();
-    expect(h.opts[0].selectTarget).toBe(selectHermesTarget);
+  it("should select the app on the worker's device", () => {
+    createHermesBridge({ deviceNames: ['A'] });
+    const on = (deviceName: string) => ({ title: 'React Native', deviceName, webSocketDebuggerUrl: 'ws://x' });
+    const select = h.opts[0].selectTarget as (targets: unknown[]) => unknown;
+    expect(select([on('A'), on('B')])).toMatchObject({ deviceName: 'A' });
   });
 
   it('should honour a custom host/port and derive the matching origin', () => {

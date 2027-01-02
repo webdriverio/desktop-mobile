@@ -1,3 +1,4 @@
+import { TargetSelectionError } from '@wdio/native-cdp-bridge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -32,9 +33,9 @@ beforeEach(() => {
 describe('MetroBridge', () => {
   it('should run adb reverse then connect on Android', async () => {
     const adbReverse = vi.fn(async () => {});
-    const metro = new MetroBridge({ platform: 'android', port: 8081, adbReverse });
+    const metro = new MetroBridge({ platform: 'android', port: 8081, udid: 'emulator-5556', adbReverse });
     await metro.connect();
-    expect(adbReverse).toHaveBeenCalledWith(8081);
+    expect(adbReverse).toHaveBeenCalledWith(8081, 'emulator-5556');
     expect(h.connect).toHaveBeenCalledOnce();
     expect(metro.connected).toBe(true);
   });
@@ -90,6 +91,31 @@ describe('MetroBridge', () => {
     expect(h.connect).toHaveBeenCalledTimes(2);
     expect(h.bridges).toHaveLength(2);
     expect(metro.connected).toBe(true);
+  });
+
+  it("should read the device's names again on the next connect until it has them", async () => {
+    const getDeviceNames = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockResolvedValue(['A']);
+    const metro = new MetroBridge({ platform: 'ios', getDeviceNames });
+    for (const expected of [[], ['A'], ['A']]) {
+      await metro.connect();
+      expect(h.lastOptions).toMatchObject({ deviceNames: expected });
+      h.bridges[h.bridges.length - 1].isOpen = false;
+    }
+    expect(getDeviceNames).toHaveBeenCalledTimes(2);
+  });
+
+  it('should keep the retries but fail on the next name clash after one outlasted them', async () => {
+    const metro = new MetroBridge({ platform: 'ios', connectionRetryCount: 60, getDeviceNames: async () => ['A'] });
+    h.connect.mockRejectedValueOnce(new TargetSelectionError('clash'));
+    await expect(metro.connect()).rejects.toThrow('clash');
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: false });
+
+    h.connect.mockRejectedValueOnce(new Error('not found'));
+    await expect(metro.connect()).rejects.toThrow('not found');
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: true });
+
+    await metro.connect();
+    expect(h.lastOptions).toMatchObject({ connectionRetryCount: 60, failOnNameClash: false });
   });
 
   it('should throw when the bridge is accessed before connect()', () => {

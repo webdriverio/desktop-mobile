@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { CdpBridge } from '@wdio/native-cdp-bridge';
+import { type CdpBridge, TargetSelectionError } from '@wdio/native-cdp-bridge';
 import { createLogger } from '@wdio/native-utils';
 
 import { DEFAULT_METRO_HOST, DEFAULT_METRO_PORT, SERVICE_NAME } from './constants.js';
@@ -12,15 +12,20 @@ const execFileAsync = promisify(execFile);
 
 /** Forwards the device's Metro port to the host so the app↔Metro link (and thus the
  *  Hermes inspector target) exists. Injectable for tests / a custom adb path. */
-export type AdbReverse = (port: number) => Promise<void>;
+export type AdbReverse = (port: number, udid?: string) => Promise<void>;
 
-const defaultAdbReverse: AdbReverse = async (port) => {
-  await execFileAsync('adb', ['reverse', `tcp:${port}`, `tcp:${port}`]);
+const defaultAdbReverse: AdbReverse = async (port, udid) => {
+  // Without -s, adb fails when several devices are connected
+  await execFileAsync('adb', [...(udid ? ['-s', udid] : []), 'reverse', `tcp:${port}`, `tcp:${port}`]);
 };
 
-export interface MetroBridgeOptions extends HermesBridgeOptions {
+export interface MetroBridgeOptions extends Omit<HermesBridgeOptions, 'deviceNames' | 'failOnNameClash'> {
+  /** Reads the names React Native may give the worker's device. Called on each connect until it returns some. */
+  getDeviceNames?: () => Promise<string[]>;
   /** Target platform; `android` triggers the best-effort `adb reverse` step. */
   platform?: 'android' | 'ios';
+  /** The Android device to run `adb reverse` on. */
+  udid?: string;
   /** Override the adb-reverse runner (tests / custom adb path). */
   adbReverse?: AdbReverse;
 }
@@ -37,6 +42,8 @@ export interface MetroBridgeOptions extends HermesBridgeOptions {
 export class MetroBridge {
   #bridge: CdpBridge | undefined;
   #connecting: Promise<void> | undefined;
+  #deviceNames: string[] = [];
+  #nameClash = false;
   readonly #options: MetroBridgeOptions;
   readonly #port: number;
   readonly #adbReverse: AdbReverse;
@@ -89,15 +96,29 @@ export class MetroBridge {
     }
     if (this.#options.platform === 'android') {
       try {
-        await this.#adbReverse(this.#port);
+        await this.#adbReverse(this.#port, this.#options.udid);
       } catch (error) {
         log.warn(
           `adb reverse tcp:${this.#port} failed (continuing — Metro may already be reachable): ${(error as Error).message}`,
         );
       }
     }
-    const bridge = createHermesBridge(this.#options);
-    await bridge.connect();
+    if (this.#deviceNames.length === 0) {
+      this.#deviceNames = (await this.#options.getDeviceNames?.()) ?? [];
+    }
+    const bridge = createHermesBridge({
+      ...this.#options,
+      deviceNames: this.#deviceNames,
+      // A clash that outlasted the retries once is real, so report it before the test times out
+      failOnNameClash: this.#nameClash,
+    });
+    try {
+      await bridge.connect();
+      this.#nameClash = false;
+    } catch (error) {
+      this.#nameClash = error instanceof TargetSelectionError && this.#deviceNames.length > 0;
+      throw error;
+    }
     this.#bridge = bridge;
   }
 

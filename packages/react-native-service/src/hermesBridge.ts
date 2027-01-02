@@ -1,13 +1,13 @@
 import { CdpBridge, type CdpBridgeOptions } from '@wdio/native-cdp-bridge';
 
 import { DEFAULT_METRO_HOST, DEFAULT_METRO_PORT } from './constants.js';
-import { selectHermesTarget } from './hermesTarget.js';
+import { createHermesSelector, type HermesTargetOptions } from './hermesTarget.js';
 
 /**
  * Options for {@link createHermesBridge}. Everything {@link CdpBridgeOptions}
  * accepts except `selectTarget`, which is fixed to the Hermes selector.
  */
-export type HermesBridgeOptions = Omit<CdpBridgeOptions, 'selectTarget'>;
+export type HermesBridgeOptions = Omit<CdpBridgeOptions, 'selectTarget'> & HermesTargetOptions;
 
 /**
  * The WebSocket `Origin` React Native's Fusebox inspector-proxy requires. Its
@@ -23,7 +23,7 @@ export const metroOrigin = (host: string, port: number): string => {
 /**
  * Build a single-target {@link CdpBridge} for a React Native app's Hermes
  * inspector behind Metro's inspector-proxy. Defaults the host/port to Metro's
- * (`localhost:8081`), wires in the {@link selectHermesTarget Hermes target
+ * (`localhost:8081`), wires in the {@link createHermesSelector Hermes target
  * selector}, and sets the Fusebox-required `Origin` header (unless the caller
  * supplied one). The bridge stays dormant until `connect()`.
  */
@@ -35,6 +35,6 @@ export const createHermesBridge = (options: HermesBridgeOptions = {}): CdpBridge
     host,
     port,
     origin: options.origin ?? metroOrigin(host, port),
-    selectTarget: selectHermesTarget,
+    selectTarget: createHermesSelector(options),
   });
 };

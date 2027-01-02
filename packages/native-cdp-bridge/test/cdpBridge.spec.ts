@@ -80,7 +80,7 @@ vi.mock('../src/connection.js', async () => {
   };
 });
 
-import { CdpBridge } from '../src/cdpBridge.js';
+import { CdpBridge, TargetSelectionError } from '../src/cdpBridge.js';
 import { CDP_DISCONNECT_EVENT, ERROR_MESSAGE } from '../src/constants.js';
 
 const target = (id: string, url: string, ws = `ws://localhost:8081/inspector/debug?page=${id}`): Debugger => ({
@@ -122,6 +122,25 @@ describe('CdpBridge (single-target)', () => {
     const bridge = new CdpBridge({ selectTarget: (list) => list.find((t) => t.id === 'B') });
     await bridge.connect();
     expect(h.ctors[0].url).toContain('page=B');
+  });
+
+  it('should not retry when selectTarget throws a TargetSelectionError', async () => {
+    h.targets = [target('A', 'http://app/a')];
+    const selectTarget = vi.fn(() => {
+      throw new TargetSelectionError('ambiguous');
+    });
+    const bridge = new CdpBridge({ selectTarget, connectionRetryCount: 5, waitInterval: 1 });
+    await expect(bridge.connect()).rejects.toThrow('ambiguous');
+    expect(selectTarget).toHaveBeenCalledOnce();
+  });
+
+  it('should tell selectTarget which attempt is the last', async () => {
+    h.targets = [target('A', 'http://app/a')];
+    const selectTarget = vi.fn((list: Debugger[], isLastAttempt: boolean) => (isLastAttempt ? list[0] : undefined));
+    const bridge = new CdpBridge({ selectTarget, connectionRetryCount: 2, waitInterval: 1 });
+    await bridge.connect();
+    expect(selectTarget.mock.calls.map(([, isLastAttempt]) => isLastAttempt)).toEqual([false, false, true]);
+    expect(h.ctors).toHaveLength(1);
   });
 
   it('should pass the origin header through to the Connection', async () => {

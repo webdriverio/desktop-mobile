@@ -135,6 +135,7 @@ Each of these applies only what you haven't set yourself.
 - **`autoInstallDriver: true`** installs the platform's Appium driver, `uiautomator2` or `xcuitest`, if it's missing, at a version that works with your Appium. It's off by default, as CI usually installs drivers itself. It needs `appium`, which `@wdio/appium-service` brings.
 - **`doctor`** checks the setup before the run: that `@wdio/appium-service` is in `services`, that Metro answers on its port, and on iOS that the Xcode toolchain is ready. By default it logs what's wrong and carries on. `{ strict: true }` stops the run on an error, and `false` turns the checks off.
 - **iOS launch capabilities.** On iOS, the service sets generous `appium:wdaLaunchTimeout` and `appium:simulatorStartupTimeout` values, and `appium:isHeadless` in CI. When you give `appium:deviceName` but no `appium:udid`, it looks up the simulator's UDID, choosing the newest runtime, so Appium doesn't boot a second simulator with the same name. On Android it sets `appium:autoGrantPermissions`.
+- **Idle timeout.** The service sets `appium:newCommandTimeout` to 240 seconds, so Appium doesn't end the session while a worker waits for its app to connect to Metro.
 
 ## API
 
@@ -237,12 +238,19 @@ export const config = {
   maxInstances: 2,
   services: [
     'appium',
-    ['@wdio/react-native-service', { devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_7_API_35' }] }],
+    ['@wdio/react-native-service', { devices: [{ avd: 'Pixel_8_API_35' }, { avd: 'Pixel_8_API_34' }] }],
   ],
 };
 ```
 
 Each worker takes the next free device. If every device is in use, workers share them. Without `devices`, Appium uses whichever device is connected.
+
+All workers share one Metro, and the service finds each worker's app on it by the device's name. So the devices need different names:
+
+- **iOS simulators:** the simulator's name.
+- **Android:** the model and Android version, such as `sdk_gphone64_arm64 - 15 - API 35`. Every emulator of one Android version has the same model, whatever its AVD is called, so give each one a different version.
+
+If two of them have the same name, `execute`, `mock` and `emitEvent` throw an error when Metro lists the app on both. When it lists only one, they can run in the app on the wrong device.
 
 ## Standalone Sessions
 

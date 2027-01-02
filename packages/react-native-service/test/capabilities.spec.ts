@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SevereServiceError } from 'webdriverio';
 import { prepareReactNativeCapability } from '../src/capabilities.js';
+import { HERMES_CONNECT_INTERVAL_MS, HERMES_CONNECT_RETRIES } from '../src/constants.js';
 import type { ReactNativeCapabilities } from '../src/types.js';
 
 const cap = (over: Record<string, unknown> = {}): ReactNativeCapabilities =>
@@ -29,6 +30,19 @@ describe('prepareReactNativeCapability', () => {
     const c = cap({ platformName: 'Android', 'appium:automationName': 'XCUITest' });
     prepareReactNativeCapability(c);
     expect(c['appium:automationName']).toBe('XCUITest');
+  });
+
+  it('should keep the session open for longer than the wait for Hermes', () => {
+    const c = cap();
+    prepareReactNativeCapability(c);
+    const waitSeconds = (HERMES_CONNECT_RETRIES * HERMES_CONNECT_INTERVAL_MS) / 1000;
+    expect(c['appium:newCommandTimeout']).toBeGreaterThan(waitSeconds);
+  });
+
+  it('should not override an explicit appium:newCommandTimeout', () => {
+    const c = cap({ 'appium:newCommandTimeout': 0 });
+    prepareReactNativeCapability(c);
+    expect(c['appium:newCommandTimeout']).toBe(0);
   });
 
   it('should map appBinaryPath onto appium:app', () => {

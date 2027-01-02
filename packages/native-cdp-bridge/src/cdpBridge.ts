@@ -24,8 +24,13 @@ type MethodParams<T extends Methods> = ProtocolMapping.Commands[T]['paramsType']
 type MethodReturn<T extends Methods> = ProtocolMapping.Commands[T]['returnType'];
 type SendParams<T extends Methods> = MethodParams<T> extends [] ? [] : [MethodParams<T>[number]];
 
-/** Pick the target to attach to from the `/json` listing. */
-export type SelectTarget = (targets: DebuggerList) => Debugger | undefined;
+/** Pick the target to attach to from the `/json` listing, or return `undefined` to retry until the last attempt. */
+export type SelectTarget = (targets: DebuggerList, isLastAttempt: boolean) => Debugger | undefined;
+
+/** Thrown by a `selectTarget` to make `connect()` fail at once instead of retrying. */
+export class TargetSelectionError extends Error {
+  override name = 'TargetSelectionError';
+}
 
 export type CdpBridgeOptions = DevToolOptions & {
   /** Interval in ms between connection retries once the debugger port is open. */
@@ -132,7 +137,7 @@ export class CdpBridge extends EventEmitter {
       }
       try {
         const list = await this.#devTool.list();
-        const target = this.#selectTarget(list);
+        const target = this.#selectTarget(list, retries >= this.#options.connectionRetryCount);
         if (target?.webSocketDebuggerUrl) {
           const connection = new Connection(target.webSocketDebuggerUrl, {
             timeout: this.#options.timeout,
@@ -172,7 +177,12 @@ export class CdpBridge extends EventEmitter {
         }
       } catch (error) {
         // A port that didn't open isn't retried: its wait used the whole `timeout`, or hit an error retrying won't fix.
-        if (this.#closed || !this.#devTool.isPortOpened || retries >= this.#options.connectionRetryCount) {
+        if (
+          error instanceof TargetSelectionError ||
+          this.#closed ||
+          !this.#devTool.isPortOpened ||
+          retries >= this.#options.connectionRetryCount
+        ) {
           throw error;
         }
         log.warn(`Connection attempt ${retries + 1} failed: ${(error as Error).message}`);
