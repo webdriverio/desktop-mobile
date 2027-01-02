@@ -6,6 +6,7 @@ const driverProvider = process.env.DRIVER_PROVIDER as 'official' | 'crabnebula' 
 
 describe('element send-keys', () => {
   beforeEach(async () => {
+    await browser.$('#text-input').waitForExist();
     await browser.execute('document.querySelector("#text-input").value = "";');
   });
 
