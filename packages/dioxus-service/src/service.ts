@@ -112,6 +112,18 @@ export default class DioxusWorkerService {
     }
   }
 
+  async onReload(_oldSessionId: string, newSessionId: string): Promise<void> {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(this.browser, async (instance) => {
+      if (instance.sessionId === newSessionId) {
+        // The embedded driver runs inside the app, which outlives the session and keeps its mocks
+        await restoreAllMocks(instance);
+      }
+    });
+  }
+
   async beforeTest(_test: unknown, _context: unknown): Promise<void> {
     if (!this.browser) {
       return;
