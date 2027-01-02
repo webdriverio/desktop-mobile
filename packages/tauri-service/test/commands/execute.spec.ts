@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { execute, executeWithElementRefs } from '../../src/commands/execute.js';
-import { CONSOLE_WRAPPER_SCRIPT } from '../../src/scripts/console-wrapper.js';
 import { clearWindowState } from '../../src/window.js';
 import { setCurrentWindowLabel, setSessionProvider } from '../../src/windowState.js';
 
@@ -489,12 +488,6 @@ describe('execute — external and CrabNebula providers (WebDriver)', () => {
       await executeWithElementRefs<string, []>(browser, 'return "hello"');
 
       expect(sentScript(browser)).toContain('(async function() { return "hello"\n}).apply(null, __wdio_args)');
-    });
-
-    it('should install console forwarding before the script', async () => {
-      await executeWithElementRefs(browser, '() => 1');
-
-      expect(sentScript(browser).startsWith(CONSOLE_WRAPPER_SCRIPT)).toBe(true);
     });
 
     it('should leave out the IPC route when no window is chosen', async () => {

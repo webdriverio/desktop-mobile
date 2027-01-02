@@ -97,7 +97,7 @@ console.error('This is an error');
 
 `console.log` and `console.info` are `info` level, so the default `frontendLogLevel`, `'info'`, captures them. Set `frontendLogLevel: 'debug'` to also capture `console.debug`, or `'trace'` to capture both `console.debug` and `console.trace`.
 
-If the app has `tauri-plugin-log`'s JavaScript API (`window.__TAURI__.log`), the frontend plugin logs through it instead of `log_frontend`. The service sees those logs only if `tauri-plugin-log` writes to stdout or stderr, and counts a line as a frontend log only if it contains `[frontend]`.
+This doesn't use `tauri-plugin-log`, so your app doesn't need it, and forwarded console calls don't reach its log targets.
 
 ## Independent Configuration
 

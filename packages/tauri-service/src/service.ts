@@ -29,7 +29,6 @@ import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { toElementReferences } from './elementReferences.js';
 import mockStore from './mockStore.js';
 import { getMocksInScope, getMockUpdateScheduler } from './mockUpdateScheduler.js';
-import { CONSOLE_WRAPPER_SCRIPT } from './scripts/console-wrapper.js';
 import { mergeServiceOptions, resolveDriverProvider } from './serviceConfig.js';
 
 import type { DriverProvider, TauriCapabilities, TauriServiceGlobalOptions, TauriServiceOptions } from './types.js';
@@ -184,8 +183,7 @@ export default class TauriWorkerService {
       );
       this.instancesShareApp = new Set(instanceApps).size < instanceApps.length;
 
-      // Wait for the plugin to fully initialize (specifically attachConsole())
-      // This ensures frontend console logs will be captured
+      // Frontend console logs are only captured once the plugin has initialized
       // Skip for CrabNebula - browser.execute() not supported
       if (this.driverProvider !== 'crabnebula') {
         stage = 'waitForPluginInit:root';
@@ -203,10 +201,6 @@ export default class TauriWorkerService {
           log.error('Failed to wait for plugin initialization — tauri.execute() and mocking may not work:', error);
         }
       }
-
-      // Frontend log capture is handled automatically by the @wdio/tauri-plugin
-      // The plugin calls attachConsole() during initialization to forward console logs
-      // to the Tauri log plugin, which outputs to stdout for capture by the launcher
 
       // In embedded mode the Tauri app process persists between WDIO runs, so
       // window.__wdio_mocks__ can carry stale state from a previous run into a
@@ -621,8 +615,7 @@ export default class TauriWorkerService {
   }
 
   /**
-   * Patch browser.execute() to automatically inject console forwarding code
-   * This ensures console logs from browser.execute() contexts are captured
+   * Patch browser.execute() so it awaits promises on drivers whose sync execute doesn't
    */
   private patchBrowserExecute(browser: WebdriverIO.Browser): void {
     interface PatchedBrowser extends WebdriverIO.Browser {
@@ -658,7 +651,6 @@ export default class TauriWorkerService {
         // Function scripts: use executeAsyncScript with .then() callbacks to handle async results
         // Wrap in Promise.resolve to handle both sync and async function return values
         const wrappedScript = `
-            ${CONSOLE_WRAPPER_SCRIPT}
             Promise.resolve((${scriptString}\n).apply(null, Array.from(arguments).slice(0, arguments.length - 1))).then(
                 (r) => arguments[arguments.length-1](r),
                 (e) => arguments[arguments.length-1]({ __wdio_error__: e instanceof Error ? e.message : String(e) })
@@ -674,7 +666,6 @@ export default class TauriWorkerService {
         // WebKit (macOS/iOS Tauri) doesn't auto-await returned Promises - must call callback explicitly
         const wrappedBody = wrapStringScriptBody(scriptString);
         const wrappedScript = `
-            ${CONSOLE_WRAPPER_SCRIPT}
             (async function() { ${wrappedBody}}).apply(null, Array.from(arguments).slice(0, arguments.length - 1)).then(
                 (r) => arguments[arguments.length-1](r),
                 (e) => arguments[arguments.length-1]({ __wdio_error__: e instanceof Error ? e.message : String(e) })
@@ -695,7 +686,7 @@ export default class TauriWorkerService {
     });
 
     patchedBrowser[EXECUTE_PATCHED] = true;
-    log.debug('browser.execute() patched with console forwarding');
+    log.debug('browser.execute() patched');
   }
 }
 

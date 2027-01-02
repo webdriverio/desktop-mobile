@@ -97,6 +97,26 @@ describe('Tauri Log Integration', () => {
       expect(logs).toMatch(/\[Tauri:Frontend[^\]]*\].*ERROR from execute/s);
     });
 
+    it('should capture each console call once', async () => {
+      const id = Date.now();
+      // The first call finds the page as the app left it, the second after a script has run in it
+      await browser.execute((message) => console.info(message), `once-a-${id}`);
+      await browser.execute((message) => console.log(message), `once-b-${id}`);
+      await browser.execute((message) => console.info(message), `once-end-${id}`);
+
+      const captured = async (message: string) => {
+        const logs = await readWdioLogs(getLogDir());
+        return logs.split('\n').filter((line) => line.includes('[Tauri:Frontend') && line.includes(message)).length;
+      };
+      await browser.waitUntil(async () => (await captured(`once-end-${id}`)) > 0, {
+        timeout: 5000,
+        timeoutMsg: 'Frontend logs not captured',
+      });
+
+      expect(await captured(`once-a-${id}`)).toBe(1);
+      expect(await captured(`once-b-${id}`)).toBe(1);
+    });
+
     it('should capture console.log with various message types', async function () {
       // Use console.info for reliable capture across all driver providers
       await browser.execute(() => {

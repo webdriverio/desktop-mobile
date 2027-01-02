@@ -447,6 +447,10 @@ describe('setupConsoleForwarding', () => {
     originalWarn = console.warn;
     originalError = console.error;
     originalTrace = console.trace;
+    // Earlier suites leave their wrappers on the console, and each one would forward the call again
+    for (const method of ['log', 'debug', 'info', 'warn', 'error', 'trace'] as const) {
+      Object.defineProperty(console, method, { value: vi.fn(), writable: true, configurable: true });
+    }
   });
 
   afterEach(() => {
@@ -487,112 +491,32 @@ describe('setupConsoleForwarding', () => {
     expect(logSpy).toHaveBeenCalled();
   });
 
-  it('should forward console.log to Tauri log plugin at info level', async () => {
-    vi.resetModules();
-    const tauriMock = createTauriMock();
-    (window as any).__TAURI__ = tauriMock;
+  it.each([
+    ['log', 'info'],
+    ['debug', 'debug'],
+    ['info', 'info'],
+    ['warn', 'warn'],
+    ['error', 'error'],
+    ['trace', 'trace'],
+  ] as const)(
+    'should send console.%s once to log_frontend at %s level, not to tauri-plugin-log',
+    async (method, level) => {
+      vi.resetModules();
+      const tauriMock = createTauriMock();
+      (window as any).__TAURI__ = tauriMock;
 
-    const mod = await import('../index.js');
-    await mod.init();
-    tauriMock.log.info.mockClear();
-    tauriMock.log.trace.mockClear();
+      const mod = await import('../index.js');
+      await mod.init();
+      tauriMock.core.invoke.mockClear();
 
-    console.log('log message');
+      console[method]('message');
 
-    await vi.waitFor(() => {
-      expect(tauriMock.log.info).toHaveBeenCalledWith('log message');
-    });
-    expect(tauriMock.log.trace).not.toHaveBeenCalled();
-  });
-
-  it('should fall back to log_frontend with level info for console.log', async () => {
-    vi.resetModules();
-    const mockInvoke = vi.fn().mockResolvedValue(undefined);
-    (window as any).__TAURI__ = {
-      core: { invoke: mockInvoke },
-    };
-
-    const mod = await import('../index.js');
-    await mod.init();
-    mockInvoke.mockClear();
-
-    console.log('fallback log message');
-
-    await vi.waitFor(() => {
-      expect(mockInvoke).toHaveBeenCalledWith('plugin:wdio|log_frontend', {
-        message: 'fallback log message',
-        level: 'info',
-      });
-    });
-  });
-
-  it('should keep console.trace at trace level', async () => {
-    vi.resetModules();
-    const tauriMock = createTauriMock();
-    (window as any).__TAURI__ = tauriMock;
-
-    const mod = await import('../index.js');
-    await mod.init();
-    tauriMock.log.trace.mockClear();
-    tauriMock.log.info.mockClear();
-
-    console.trace('trace message');
-
-    await vi.waitFor(() => {
-      expect(tauriMock.log.trace).toHaveBeenCalledWith('trace message');
-    });
-    expect(tauriMock.log.info).not.toHaveBeenCalled();
-  });
-
-  it('should forward console.warn to Tauri log plugin', async () => {
-    vi.resetModules();
-    const tauriMock = createTauriMock();
-    (window as any).__TAURI__ = tauriMock;
-
-    const mod = await import('../index.js');
-    await mod.init();
-
-    console.warn('warning message');
-
-    await vi.waitFor(() => {
-      expect(tauriMock.log.warn).toHaveBeenCalled();
-    });
-  });
-
-  it('should fall back to WDIO plugin log_frontend when log plugin is not available', async () => {
-    vi.resetModules();
-    const mockInvoke = vi.fn().mockResolvedValue(undefined);
-    (window as any).__TAURI__ = {
-      core: { invoke: mockInvoke },
-    };
-
-    const mod = await import('../index.js');
-    await mod.init();
-
-    console.warn('fallback warning');
-
-    await vi.waitFor(() => {
-      const logFrontendCalls = mockInvoke.mock.calls.filter(
-        (call: unknown[]) => call[0] === 'plugin:wdio|log_frontend',
-      );
-      expect(logFrontendCalls.length).toBeGreaterThan(0);
-    });
-  });
-
-  it('should forward console.error to Tauri log plugin', async () => {
-    vi.resetModules();
-    const tauriMock = createTauriMock();
-    (window as any).__TAURI__ = tauriMock;
-
-    const mod = await import('../index.js');
-    await mod.init();
-
-    console.error('error message');
-
-    await vi.waitFor(() => {
-      expect(tauriMock.log.error).toHaveBeenCalled();
-    });
-  });
+      expect(tauriMock.core.invoke.mock.calls).toEqual([['plugin:wdio|log_frontend', { message: 'message', level }]]);
+      for (const logMethod of Object.values(tauriMock.log)) {
+        expect(logMethod).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('should stringify non-string arguments', async () => {
     vi.resetModules();
@@ -604,11 +528,9 @@ describe('setupConsoleForwarding', () => {
 
     console.warn({ key: 'value' });
 
-    await vi.waitFor(() => {
-      const calls = tauriMock.log.warn.mock.calls;
-      expect(calls.length).toBeGreaterThan(0);
-      const lastCall = calls[calls.length - 1];
-      expect(lastCall[0]).toContain('{"key":"value"}');
+    expect(tauriMock.core.invoke).toHaveBeenLastCalledWith('plugin:wdio|log_frontend', {
+      message: '{"key":"value"}',
+      level: 'warn',
     });
   });
 });

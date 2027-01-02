@@ -3,7 +3,6 @@ import { assertSerialisableArgs, createLogger } from '@wdio/native-utils';
 import { DirectEvalClient } from '../directEvalClient.js';
 import { hasReference, toElementReferences } from '../elementReferences.js';
 import { isPluginAvailabilityCached, setPluginAvailabilityCached } from '../pluginCache.js';
-import { CONSOLE_WRAPPER_SCRIPT } from '../scripts/console-wrapper.js';
 import { getCurrentWindowLabel, getDefaultWindowLabel, getSessionProvider } from '../windowState.js';
 import { wrapScriptForDirectEval, wrapScriptForPluginIpc, wrapScriptForWebDriver } from '../wrapForDirectEval.js';
 
@@ -209,7 +208,7 @@ async function sendScript<ReturnValue>(
   wrapped: { script: string; args: unknown[] },
 ): Promise<Awaited<ReturnValue>> {
   const outcome = (await browser.executeAsyncScript(
-    `${CONSOLE_WRAPPER_SCRIPT}\n${wrapped.script}`,
+    wrapped.script,
     wrapped.args as Parameters<WebdriverIO.Browser['executeAsyncScript']>[1],
   )) as ScriptOutcome;
   if (!outcome.ok) {

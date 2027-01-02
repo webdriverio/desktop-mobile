@@ -319,7 +319,7 @@ The plugin consists of two parts:
    - Auto-initializes on import
    - Exposes `window.wdioTauri` API
    - Routes the commands the app invokes to `browser.tauri.mock()` mocks
-   - Forwards console logs to Tauri logger
+   - Forwards console logs to the `log_frontend` command
 
 ### Plugin Lifecycle
 
