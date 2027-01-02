@@ -69,6 +69,29 @@ describe('createFlutterMock', () => {
     expect(mock.mock.results).toEqual([{ type: 'return', value: 'mocked' }]);
   });
 
+  it('should start without the calls the app made before the mock', async () => {
+    const { client } = makeClient();
+    let recorded = [['before']];
+    (client.callServiceExtension as ReturnType<typeof vi.fn>).mockImplementation((method: string) => {
+      if (method === 'ext.wdio.resetMock') {
+        recorded = [];
+      }
+      return Promise.resolve({ calls: recorded, results: [], invocationCallOrder: [] });
+    });
+    const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
+    recorded.push(['after']);
+    await mock.update();
+    expect(mock.mock.calls).toEqual([['after']]);
+  });
+
+  it('should not register a mock the app failed to reset', async () => {
+    const { client } = makeClient();
+    (client.callServiceExtension as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('socket drop'));
+    const store = new FlutterMockStore();
+    await expect(createFlutterMock('Svc.m', () => Promise.resolve(client), store)).rejects.toThrow('socket drop');
+    expect(store.getMock('Svc.m')).toBeUndefined();
+  });
+
   it('update() does not resurrect call data when a clear races its fetch (TOCTOU)', async () => {
     const { client } = makeClient();
     let releaseGetCalls: () => void = () => undefined;
@@ -164,6 +187,7 @@ describe('createFlutterMock', () => {
   it('mockReset should call ext.wdio.resetMock', async () => {
     const { client, calls } = makeClient();
     const mock = await createFlutterMock('Svc.m', () => Promise.resolve(client), new FlutterMockStore());
+    calls.length = 0;
     await mock.mockReset();
     expect(calls.some(([method]) => method === 'ext.wdio.resetMock')).toBe(true);
   });
@@ -187,6 +211,7 @@ describe('createFlutterMock', () => {
     const first = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
     await first.mockReturnValue('a');
     await first.update();
+    calls.length = 0;
     const second = await createFlutterMock('Svc.m', () => Promise.resolve(client), store);
     expect(second).toBe(first);
     expect(second.mock.calls).toHaveLength(0);
