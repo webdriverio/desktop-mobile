@@ -389,9 +389,8 @@ export default class TauriLaunchService {
     if (process.platform === 'darwin' && isCrabNebula && !this.perWorkerMode && !isMultiremote) {
       const manageBackend = mergedOptions.crabnebulaManageBackend ?? true;
       if (manageBackend) {
-        const backendPort = mergedOptions.crabnebulaBackendPort ?? 3000;
-        // Allocate port to prevent collision with worker backends
-        await this.backendPortManager.allocatePortPair(backendPort, backendPort + 1);
+        const preferredPort = mergedOptions.crabnebulaBackendPort ?? 3000;
+        const { port: backendPort } = await this.backendPortManager.allocatePortPair(preferredPort, preferredPort + 1);
         const proc = await this.startReadyBackend('127.0.0.1', { port: backendPort, serviceOptions: mergedOptions });
 
         this.testRunnerBackend = proc;
