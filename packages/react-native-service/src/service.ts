@@ -109,18 +109,8 @@ export default class ReactNativeWorkerService {
     // Connect on demand: the eager warm-up above races Hermes' registration, so the first
     // execute/mock/emitEvent may be the point at which the target finally exists. Retries
     // via the bridge's discovery budget; throws a friendly error only if it still can't.
-    const ensureHermes = async (command: string): Promise<void> => {
-      if (bridge.connected) {
-        return;
-      }
-      try {
-        await bridge.connect();
-      } catch (error) {
-        throw new Error(
-          `browser.reactNative.${command}: Hermes inspector is not connected ` +
-            `(${(error as Error).message}). Ensure Metro is running and the app is in the foreground.`,
-        );
-      }
+    const reconnect = async (): Promise<void> => {
+      await bridge.connect();
       if (this.options.captureFrontendLogs) {
         this.stopJsLogs?.();
         this.stopJsLogs = await startJsLogForwarding(bridge.bridge, this.options.frontendLogLevel ?? 'info');
@@ -145,6 +135,25 @@ export default class ReactNativeWorkerService {
         } catch (error) {
           log.warn(`Mock cleanup after reconnect failed: ${(error as Error).message}`);
         }
+      }
+    };
+
+    // The bridge is connected before old mocks are rewired and cleaned up, so every command waits for all of it.
+    let reconnecting: Promise<void> | undefined;
+    const ensureHermes = async (command: string): Promise<void> => {
+      if (!reconnecting && bridge.connected) {
+        return;
+      }
+      reconnecting ??= reconnect().finally(() => {
+        reconnecting = undefined;
+      });
+      try {
+        await reconnecting;
+      } catch (error) {
+        throw new Error(
+          `browser.reactNative.${command}: Hermes inspector is not connected ` +
+            `(${(error as Error).message}). Ensure Metro is running and the app is in the foreground.`,
+        );
       }
     };
 

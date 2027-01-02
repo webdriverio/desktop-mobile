@@ -140,5 +140,31 @@ describe('ReactNativeWorkerService reconnect rewiring', () => {
 
       expect(browser.reactNative.isMockFunction('old')).toBe(false);
     });
+
+    it('should keep every mock created in parallel while the app reconnects', async () => {
+      const { app, browser, service } = await setUp({ restoreMocks: true });
+      await browser.reactNative.mock('old');
+      app.connected = false;
+      await service.beforeTest();
+
+      await Promise.all(['a', 'b', 'c'].map((target) => browser.reactNative.mock(target)));
+
+      expect(browser.reactNative.isMockFunction('old')).toBe(false);
+      expect(['a', 'b', 'c'].filter((target) => browser.reactNative.isMockFunction(target))).toEqual(['a', 'b', 'c']);
+    });
+
+    it('should hold a command sent after the app reconnects until old mocks are removed', async () => {
+      const { app, browser, service } = await setUp({ restoreMocks: true });
+      await browser.reactNative.mock('old');
+      app.connected = false;
+      await service.beforeTest();
+
+      const first = browser.reactNative.execute('1');
+      expect(app.connected).toBe(true);
+      await browser.reactNative.execute('2');
+
+      expect(browser.reactNative.isMockFunction('old')).toBe(false);
+      await first;
+    });
   });
 });
