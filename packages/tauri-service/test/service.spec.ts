@@ -30,6 +30,7 @@ vi.mock('../src/commands/mock.js', async (importOriginal) => ({
 vi.mock('../src/mockStore.js', () => ({
   default: {
     clear: vi.fn(),
+    clearOwner: vi.fn(),
     deleteMock: vi.fn(),
     getMocks: vi.fn().mockReturnValue([]),
     getAllMocks: vi.fn().mockReturnValue([]),
@@ -1859,6 +1860,91 @@ describe('TauriWorkerService', () => {
       (mockBrowser as any).tauri.isMockFunction({});
 
       expect(baseMockFn).toHaveBeenCalledWith({});
+    });
+  });
+
+  describe('onReload()', () => {
+    async function startThenReload(
+      options: TauriServiceOptions & { driverProvider?: string },
+      overrides: Record<string, unknown> = {},
+    ) {
+      const browser = createMockBrowser({ sessionId: 'old', ...overrides });
+      const capabilities = { 'wdio:tauriServiceOptions': options } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+      await service.before(capabilities, [], browser);
+      vi.clearAllMocks();
+      (browser as { sessionId: string }).sessionId = 'new';
+      await service.onReload('old', 'new');
+      return browser;
+    }
+
+    it.each(['external', 'crabnebula'] as const)(
+      "should drop the old app's mocks without restoring them on the %s provider",
+      async (driverProvider) => {
+        const browser = await startThenReload({ driverProvider });
+
+        expect(mockStore.clearOwner).toHaveBeenCalledWith(browser);
+        expect(restoreAllMocks).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should restore the mocks on the embedded provider, once the session is in its window', async () => {
+      const browser = await startThenReload({ driverProvider: 'embedded' });
+
+      expect(mockStore.clearOwner).not.toHaveBeenCalled();
+      expect(vi.mocked(restoreAllMocks).mock.contexts).toEqual([{ browser }]);
+      expect(vi.mocked(startSessionInLabelWindow).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(restoreAllMocks).mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should set up the new session as before() set up the old one', async () => {
+      const browser = await startThenReload({ driverProvider: 'external', windowLabel: 'settings' });
+
+      expect(clearWindowState).toHaveBeenCalledWith('old');
+      expect(setSessionProvider).toHaveBeenCalledWith(browser, 'external');
+      expect(setCurrentWindowLabel).toHaveBeenCalledWith(browser, 'settings');
+      expect(waitUntilWindowAvailable).toHaveBeenCalledWith(browser);
+      expect(startSessionInLabelWindow).toHaveBeenCalledWith(browser);
+      // Wrapping these commands again would run their service code twice
+      expect(followSwitchToWindow).not.toHaveBeenCalled();
+      expect(browser.overwriteCommand).not.toHaveBeenCalled();
+    });
+
+    it('should set up mocking in the new browser in browser mode', async () => {
+      const scriptAddPreloadScript = vi.fn().mockResolvedValue(undefined);
+      const browser = await startThenReload(
+        { mode: 'browser', devServerUrl: 'http://localhost:1420' },
+        { isBidi: true, scriptAddPreloadScript },
+      );
+
+      expect(mockStore.clearOwner).toHaveBeenCalledWith(browser);
+      expect(scriptAddPreloadScript).toHaveBeenCalledTimes(1);
+      expect(waitUntilWindowAvailable).not.toHaveBeenCalled();
+    });
+
+    it('should leave the other multiremote instances alone', async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const capabilities = {
+        browserA: { capabilities: { 'wdio:tauriServiceOptions': { driverProvider: 'external', windowLabel: 'a' } } },
+        browserB: { capabilities: {} },
+      } as unknown as TauriCapabilities;
+      const service = new TauriWorkerService({}, capabilities);
+      await service.before(capabilities, [], mrBrowser);
+      vi.clearAllMocks();
+
+      (instanceA as { sessionId: string }).sessionId = 'session-a2';
+      await service.onReload('session-a', 'session-a2');
+
+      expect(vi.mocked(mockStore.clearOwner).mock.calls).toEqual([[instanceA]]);
+      expect(vi.mocked(setCurrentWindowLabel).mock.calls).toEqual([[instanceA, 'a']]);
+      expect(vi.mocked(startSessionInLabelWindow).mock.calls).toEqual([[instanceA]]);
     });
   });
 

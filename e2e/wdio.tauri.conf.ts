@@ -105,7 +105,7 @@ switch (envContext.testType) {
     break;
   case 'window':
     // Window tests - only window-specific functionality
-    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-close.spec.ts'];
+    specs = ['./test/tauri/window.spec.ts', './test/tauri/window-reload.spec.ts', './test/tauri/window-close.spec.ts'];
     break;
   case 'deeplink':
     // Deeplink tests require single-instance mode and sequential execution

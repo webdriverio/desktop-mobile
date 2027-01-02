@@ -51,6 +51,11 @@ export class TauriServiceMockStore {
     return true;
   }
 
+  /** Drop the owner's mocks without restoring them, because a new app has replaced the one they were in. */
+  clearOwner(owner: MockOwner): void {
+    this.#mocksByOwner.delete(owner);
+  }
+
   /**
    * Clear all mocks from the store
    * Called during session cleanup to prevent memory leaks

@@ -29,6 +29,7 @@ import { triggerDeeplink } from './commands/triggerDeeplink.js';
 import { toElementReferences } from './elementReferences.js';
 import mockStore from './mockStore.js';
 import { getMocksInScope, getMockUpdateScheduler } from './mockUpdateScheduler.js';
+import { clearPluginAvailabilityCache } from './pluginCache.js';
 import { CONSOLE_WRAPPER_SCRIPT } from './scripts/console-wrapper.js';
 import { mergeServiceOptions, resolveDriverProvider } from './serviceConfig.js';
 
@@ -142,67 +143,17 @@ export default class TauriWorkerService {
           this.addTauriApi(instance);
           this.patchBrowserExecute(instance);
           followSwitchToWindow(instance);
-          const instanceOptions = (caps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions'];
           const app = (caps as TauriCapabilities | undefined)?.['tauri:options']?.application;
           if (name !== undefined && app) {
             instanceApps.push(app);
           }
-          setCurrentWindowLabel(instance, instanceOptions?.windowLabel || this.windowLabel);
-          setSessionProvider(instance, this.driverProvider);
-          stage = `waitUntilWindowAvailable:${name ?? 'single'}`;
-          await waitUntilWindowAvailable(instance);
-          log.info(name === undefined ? 'Standard browser window available' : `Instance ${name} window available`);
-          stage = `startSessionInLabelWindow:${name ?? 'single'}`;
-          try {
-            await startSessionInLabelWindow(instance);
-          } catch (error) {
-            log.warn("Failed to move the session to its label's window:", error);
-          }
-
-          // A single session waits for the plugin once, below.
-          // Skip for CrabNebula - browser.execute() not supported
-          if (name !== undefined && this.driverProvider !== 'crabnebula') {
-            stage = `waitForPluginInit:${name}`;
-            log.info(`Waiting for Tauri plugin initialization on ${name}...`);
-            try {
-              await instance.execute(async function checkMultiremotePluginInit() {
-                // @ts-expect-error - window exists in browser context
-                if (typeof window.wdioTauri !== 'undefined' && typeof window.wdioTauri.waitForInit === 'function') {
-                  // @ts-expect-error - window exists in browser context
-                  await window.wdioTauri.waitForInit();
-                  return true;
-                }
-                return false;
-              });
-              log.info(`Tauri plugin initialization complete for ${name}`);
-            } catch (error) {
-              log.warn(`Failed to wait for plugin initialization on ${name}:`, error);
-            }
-          }
+          stage = `startSession:${name ?? 'single'}`;
+          await this.startSession(instance, caps);
+          log.info(name === undefined ? 'Standard browser initialized' : `Instance ${name} initialized`);
         },
         capabilities,
       );
       this.instancesShareApp = new Set(instanceApps).size < instanceApps.length;
-
-      // Wait for the plugin to fully initialize (specifically attachConsole())
-      // This ensures frontend console logs will be captured
-      // Skip for CrabNebula - browser.execute() not supported
-      if (this.driverProvider !== 'crabnebula') {
-        stage = 'waitForPluginInit:root';
-        log.info('Waiting for Tauri plugin initialization...');
-        try {
-          await (browser as WebdriverIO.Browser).execute(async function checkPluginInit() {
-            // @ts-expect-error - window exists in browser context
-            if (typeof window.wdioTauri !== 'undefined' && typeof window.wdioTauri.waitForInit === 'function') {
-              // @ts-expect-error - window exists in browser context
-              await window.wdioTauri.waitForInit();
-            }
-          });
-          log.info('Tauri plugin initialization complete');
-        } catch (error) {
-          log.error('Failed to wait for plugin initialization — tauri.execute() and mocking may not work:', error);
-        }
-      }
 
       // Frontend log capture is handled automatically by the @wdio/tauri-plugin
       // The plugin calls attachConsole() during initialization to forward console logs
@@ -241,6 +192,67 @@ export default class TauriWorkerService {
       );
       throw error;
     }
+  }
+
+  /** Set up a new session, at the start of the run or after a reload. */
+  private async startSession(instance: WebdriverIO.Browser, caps?: WebdriverIO.Capabilities): Promise<void> {
+    const windowLabel = (caps as TauriCapabilities | undefined)?.['wdio:tauriServiceOptions']?.windowLabel;
+    clearPluginAvailabilityCache(instance);
+    setCurrentWindowLabel(instance, windowLabel || this.windowLabel);
+    setSessionProvider(instance, this.driverProvider);
+    await waitUntilWindowAvailable(instance);
+    try {
+      await startSessionInLabelWindow(instance);
+    } catch (error) {
+      log.warn("Failed to move the session to its label's window:", error);
+    }
+
+    // Skip for CrabNebula - browser.execute() not supported
+    if (this.driverProvider === 'crabnebula') {
+      return;
+    }
+    // Frontend logs are captured only once the plugin has run attachConsole()
+    try {
+      await instance.execute(async function waitForPluginInit() {
+        // @ts-expect-error - window exists in browser context
+        if (typeof window.wdioTauri !== 'undefined' && typeof window.wdioTauri.waitForInit === 'function') {
+          // @ts-expect-error - window exists in browser context
+          await window.wdioTauri.waitForInit();
+        }
+      });
+    } catch (error) {
+      log.error('Failed to wait for plugin initialization — tauri.execute() and mocking may not work:', error);
+    }
+  }
+
+  async onReload(oldSessionId: string, newSessionId: string): Promise<void> {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(
+      this.browser,
+      async (instance, { caps }) => {
+        if (instance.sessionId !== newSessionId) {
+          return;
+        }
+        if (this.mode === 'browser') {
+          mockStore.clearOwner(instance);
+          await this.registerBidiPreload(instance, browserInterceptor.buildBrowserIpcInjectionScript());
+          return;
+        }
+        // The embedded driver runs inside the app, which outlives the session. Other drivers start a new app.
+        const appKeptRunning = this.driverProvider === 'embedded';
+        if (!appKeptRunning) {
+          mockStore.clearOwner(instance);
+        }
+        clearWindowState(oldSessionId);
+        await this.startSession(instance, caps);
+        if (appKeptRunning) {
+          await restoreAllMocks.call({ browser: instance });
+        }
+      },
+      this.capabilities,
+    );
   }
 
   async beforeTest(_test: unknown, _context: unknown): Promise<void> {
