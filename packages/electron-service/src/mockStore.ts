@@ -5,6 +5,7 @@ export type MockOwner = WebdriverIO.Browser | WebdriverIO.MultiRemoteBrowser;
 // Keyed by browser, so each multiremote instance has its own mocks.
 export class ElectronServiceMockStore {
   #mocksByOwner: Map<MockOwner, Map<string, ElectronFunctionMock>>;
+  #generations = new WeakMap<MockOwner, number>();
 
   constructor() {
     this.#mocksByOwner = new Map<MockOwner, Map<string, ElectronFunctionMock>>();
@@ -42,6 +43,17 @@ export class ElectronServiceMockStore {
       this.#mocksByOwner.delete(owner);
     }
     return true;
+  }
+
+  /** Drop the owner's mocks without restoring them, because a new app has replaced the one they were in. */
+  clearOwner(owner: MockOwner): void {
+    this.#mocksByOwner.delete(owner);
+    this.#generations.set(owner, this.generation(owner) + 1);
+  }
+
+  /** Goes up each time the owner's mocks are dropped, so an older mock can tell that its app is gone. */
+  generation(owner: MockOwner): number {
+    return this.#generations.get(owner) ?? 0;
   }
 
   clear(): void {

@@ -26,6 +26,7 @@ import {
 import type { Services } from '@wdio/types';
 import { SevereServiceError } from 'webdriverio';
 import { ElectronCdpBridge, getDebuggerEndpoint } from './bridge.js';
+import { clearClassMocks } from './classMock.js';
 import { clearAllMocks } from './commands/clearAllMocks.js';
 import { execute } from './commands/executeCdp.js';
 import { getMockOwners, runMockOp, runOnMockOwners } from './commands/forEachMock.js';
@@ -289,8 +290,15 @@ interface ElectronInstance {
   options: ElectronServiceGlobalOptions;
 }
 
+interface LogCapture {
+  manager: LogCaptureManager;
+  options: ElectronServiceGlobalOptions;
+  instanceId?: string;
+}
+
 export default class ElectronWorkerService extends ServiceConfig implements Services.ServiceInstance {
-  #logCaptureManagers: LogCaptureManager[] = [];
+  #logCaptures = new Map<WebdriverIO.Browser, LogCapture>();
+  #cdpBridges = new WeakMap<WebdriverIO.Browser, ElectronCdpBridge>();
   #mode: ElectronServiceGlobalOptions['mode'];
   private mockCleanup = new MockCleanup((phase) => this.cleanUpMocks(phase));
 
@@ -340,6 +348,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         ? NO_BRIDGE
         : await initCdpBridge(this.cdpOptions, sessionCapabilities(capabilities));
       const cdpBridge = connectedBridge(bridge);
+      if (cdpBridge) {
+        this.#cdpBridges.set(this.browser, cdpBridge);
+      }
 
       // Initialize log capture if enabled
       // Note: Renderer logs work via Puppeteer and don't require CDP bridge
@@ -392,6 +403,9 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           log.info(`Initialising CDP bridge for instance: ${instance}`);
           const mrBridge = await initCdpBridge(this.cdpOptions, caps);
           const mrCdpBridge = connectedBridge(mrBridge);
+          if (mrCdpBridge) {
+            this.#cdpBridges.set(mrInstance, mrCdpBridge);
+          }
 
           if (this.shouldCaptureElectronLogs(options)) {
             stage = `initializeLogCapture:${instance}`;
@@ -419,6 +433,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
           const hasElectronApiForMrInstance = isElectronApiAvailable(mrInstance, mrCdpBridge);
 
           if (hasElectronApiForMrInstance) {
+            stage = `installCommandOverrides:${instance}`;
+            this.installCommandOverrides(mrInstance);
             stage = `copyOriginalApi:${instance}`;
             await copyOriginalApi(mrInstance);
           }
@@ -506,11 +522,50 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   after() {
-    for (const logCaptureManager of this.#logCaptureManagers) {
-      logCaptureManager.stopCapture();
+    for (const { manager } of this.#logCaptures.values()) {
+      manager.stopCapture();
     }
-    this.#logCaptureManagers = [];
+    this.#logCaptures.clear();
     clearPuppeteerSessions();
+  }
+
+  async onReload(_oldSessionId: string, newSessionId: string) {
+    if (!this.browser) {
+      return;
+    }
+    await forEachInstance(this.browser, async (owner) => {
+      if (owner.sessionId !== newSessionId) {
+        return;
+      }
+      const logCapture = this.#logCaptures.get(owner);
+      logCapture?.manager.stopCapture();
+      const cdpBridge = this.#cdpBridges.get(owner);
+      if (cdpBridge?.isOpen) {
+        // With appEntryPoint, the old app can outlive its session. It keeps its mocks and the debugger port.
+        log.warn('The old app is still running after the reload, so browser.electron controls it, not the new app');
+      } else {
+        mockStore.clearOwner(owner);
+        clearClassMocks(owner);
+        await this.reconnectCdpBridge(owner, cdpBridge);
+      }
+      if (logCapture) {
+        const connected = cdpBridge?.isOpen ? cdpBridge : undefined;
+        await this.initializeLogCapture(connected, owner, logCapture.options, logCapture.instanceId);
+      }
+    });
+  }
+
+  private async reconnectCdpBridge(browser: WebdriverIO.Browser, cdpBridge: ElectronCdpBridge | undefined) {
+    if (!cdpBridge) {
+      return;
+    }
+    try {
+      // The new app listens on the same debugger port
+      await cdpBridge.connect();
+      await copyOriginalApi(browser);
+    } catch (error) {
+      log.error(`CDP bridge could not reconnect after the session reloaded: ${errorMessage(error)}`);
+    }
   }
 
   async afterSession() {
@@ -547,16 +602,11 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
         await instance.execute(injectionScript);
         (instance as unknown as Record<string, boolean>).__wdioElectronBrowserMode__ = true;
         instance.electron = this.getElectronBrowserModeAPI(instance);
+        this.installCommandOverrides(instance);
       }
 
-      // WDIO's multiremote overwriteCommand wrapper forwards the call to origOverwriteCommand
-      // with all per-instance browsers as the `instances` argument. The underlying implementation
-      // then registers the override on every instance's __elementOverrides__ directly, so both
-      // mrBrowser.$('btn').click() and mrBrowser.getInstance('a').$('btn').click() go through
-      // the override. Calling it on each instance separately would double-wrap element commands.
       browser.electron = this.getElectronBrowserModeAPI<'root'>(browser);
       this.patchBrowserUrl(browser, injectionScript);
-      this.installCommandOverrides(browser as unknown as WebdriverIO.Browser);
     } else {
       const devServerUrl = this.globalOptions.devServerUrl;
       if (!devServerUrl) {
@@ -719,7 +769,8 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   }
 
   /**
-   * Install command overrides to trigger mock updates after DOM interactions
+   * Install command overrides to trigger mock updates after DOM interactions. In multiremote each instance needs its
+   * own, as mocks belong to an instance; clicks through the root run on the instances' elements, so it reaches them too.
    */
   private installCommandOverrides(targetBrowser?: WebdriverIO.Browser) {
     const commandsToOverride = ['click', 'doubleClick', 'setValue', 'clearValue'];
@@ -734,14 +785,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
   private overrideElementCommand(commandName: ElementCommands, targetBrowser?: WebdriverIO.Browser) {
     const browser = (targetBrowser ?? this.browser) as WebdriverIO.Browser;
     try {
-      // In multiremote, the override is registered on the root but fires per
-      // instance — element.browser is the per-instance owning session. Route
-      // through that browser's scheduler so per-instance mock keys match;
-      // otherwise the root scheduler filters everything out.
-      installMockSyncOverride(browser, commandName, (element) => {
-        const ownerBrowser = (element as { browser?: WebdriverIO.Browser }).browser ?? browser;
-        return getMockUpdateScheduler(ownerBrowser).schedule();
-      });
+      installMockSyncOverride(browser, commandName, () => getMockUpdateScheduler(browser).schedule());
     } catch (error) {
       log.warn(`Failed to override element command '${commandName}':`, error);
     }
@@ -791,7 +835,7 @@ export default class ElectronWorkerService extends ServiceConfig implements Serv
       };
 
       const logCaptureManager = new LogCaptureManager();
-      this.#logCaptureManagers.push(logCaptureManager);
+      this.#logCaptures.set(browser, { manager: logCaptureManager, options, instanceId });
 
       // Main process logs require CDP bridge
       if (logOptions.captureMainProcessLogs) {

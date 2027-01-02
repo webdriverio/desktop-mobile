@@ -18,10 +18,9 @@ class FakeChildProcess extends EventEmitter {
   signalCode: string | null = null;
   stdout = new EventEmitter() as unknown as NodeJS.ReadableStream;
   stderr = new EventEmitter() as unknown as NodeJS.ReadableStream;
-  /** Whether kill() should emit an 'exit' event (set false for spawn-error tests). */
-  killEmitsExit = true;
+  ignoresSigterm = false;
   kill = vi.fn((signal?: string) => {
-    if (this.killEmitsExit && (signal === 'SIGTERM' || signal === 'SIGKILL')) {
+    if (signal === 'SIGKILL' || (signal === 'SIGTERM' && !this.ignoresSigterm)) {
       this.exitCode = 0;
       this.emit('exit', 0, null);
     }
@@ -94,7 +93,7 @@ describe('startEmbeddedDriver', () => {
 
   it('should reject when spawn fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
-    fakeChild.killEmitsExit = false; // kill() is called during cleanup; don't let it race with the error
+    fakeChild.pid = undefined as unknown as number;
 
     const promise = startEmbeddedDriver('/bad/path', 4444, {
       startTimeout: 200,
@@ -104,6 +103,26 @@ describe('startEmbeddedDriver', () => {
 
     await expect(promise).rejects.toThrow(/Failed to spawn Dioxus app/);
     await expect(promise).rejects.toThrow(/dx build --desktop/);
+  });
+
+  it('should kill an app that never becomes ready and ignores SIGTERM before rejecting', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+      fakeChild.ignoresSigterm = true;
+
+      const promise = startEmbeddedDriver('/app/dioxus-app', 4444, { startTimeout: 200 } as DioxusServiceOptions);
+      const exitedWhenRejected = promise.then(
+        () => undefined,
+        () => fakeChild.exitCode !== null,
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(await exitedWhenRejected).toBe(true);
+      expect(fakeChild.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should say the server never started when nothing answers', async () => {

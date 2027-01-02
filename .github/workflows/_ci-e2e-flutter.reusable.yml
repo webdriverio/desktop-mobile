@@ -157,8 +157,10 @@ jobs:
           script: |
             set -eu
             # On a slow boot the launcher can stop responding, and Android's dialog about it covers the app.
-            # The setting prevents new dialogs, and the broadcast closes one that's already open.
+            # The setting prevents new ones, and the broadcast closes an open one. The second catches one still opening.
             adb shell settings put global hide_error_dialogs 1
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
+            sleep 5
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
             # Run the e2e suite and the package smoke DECOUPLED so a flaky e2e can't mask the smoke's
             # signal (does the PACKED tarball install + compose?): `|| rc=$?` captures each exit code,

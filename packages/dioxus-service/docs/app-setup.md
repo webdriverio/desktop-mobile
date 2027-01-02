@@ -36,7 +36,7 @@ wdio-dioxus = "2"
 
 ### Step 2: Call `install()` in `main.rs`
 
-Call `wdio_dioxus::install(config)` inside a `#[cfg(debug_assertions)]` block. Call it last in your `Config` chain: a later `with_on_window` or `with_custom_head` call replaces the ones `install()` sets. If your app sets its own `with_on_window` callback, see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback).
+Call `wdio_dioxus::install(config)` inside a `#[cfg(debug_assertions)]` block. Call it last in your `Config` chain: a later `with_on_window` or `with_custom_head` call replaces the ones `install()` sets. If your app sets either itself, see [Apps With Their Own Window Callback](#apps-with-their-own-window-callback) or [Apps With Their Own Custom Head](#apps-with-their-own-custom-head).
 
 ```rust
 use dioxus::prelude::*;
@@ -140,7 +140,25 @@ config = config.with_on_window(|window, dom| {
 
 Without it, the service never sees the app's windows, and startup fails with "the app's window never registered with the bridge".
 
-`with_custom_head` has no equivalent: under test, `install()` replaces a head your app sets, so stylesheets or scripts loaded there are missing. Normal runs aren't affected. Load stylesheets from a component with `document::Stylesheet { href: asset!("/assets/main.css") }` instead, which doesn't use the custom head. See [#718](https://github.com/webdriverio/desktop-mobile/issues/718).
+## Apps With Their Own Custom Head
+
+Dioxus keeps only one custom head. Under test, `install()` uses it to inject the bridge's scripts, replacing any head your app set before it. Where you can, load stylesheets from a component with `document::Stylesheet { href: asset!("/assets/main.css") }` instead, which doesn't use the custom head.
+
+If your app still needs `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, which is empty unless `@wdio/dioxus-service` launched the app. It goes first so that the driver's focus listeners run before your own:
+
+```rust
+#[cfg(debug_assertions)]
+{
+    config = wdio_dioxus::install(config);
+}
+
+let mut head = String::new();
+#[cfg(debug_assertions)]
+head.push_str(&wdio_dioxus::custom_head());
+head.push_str("<!-- your head HTML -->");
+
+config = config.with_custom_head(head);
+```
 
 ## What Happens Internally
 

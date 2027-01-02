@@ -26,7 +26,7 @@ Call `install()` last in your `Config` chain: a later `with_on_window` or `with_
 
 See the [App Setup guide](https://github.com/webdriverio/desktop-mobile/blob/main/packages/dioxus-service/docs/app-setup.md) for building and verifying the app.
 
-### Apps With Their Own `with_on_window`
+### Apps With Their Own `with_on_window` or `with_custom_head`
 
 `install()` registers each window from a `with_on_window` callback, and with the embedded driver turns on the focus emulation it needs on Windows. If your app sets its own callback, set it after `install()` and call `wdio_dioxus::on_window` from it:
 
@@ -38,7 +38,7 @@ config = config.with_on_window(|window, dom| {
 });
 ```
 
-There's no equivalent for `with_custom_head`: under test, `install()` replaces a head your app sets, so stylesheets or scripts loaded there are missing. Normal runs aren't affected. See [#718](https://github.com/webdriverio/desktop-mobile/issues/718).
+`install()` also sets `with_custom_head`, replacing any head your app set before it. Load stylesheets with `document::Stylesheet` instead where you can. If you still need `with_custom_head`, call it after `install()` and start the head with `wdio_dioxus::custom_head()`, as shown in [Apps With Their Own Custom Head](https://github.com/webdriverio/desktop-mobile/blob/main/packages/dioxus-service/docs/app-setup.md#apps-with-their-own-custom-head).
 
 ## What `install()` Does
 

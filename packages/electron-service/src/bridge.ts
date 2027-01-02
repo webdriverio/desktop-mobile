@@ -59,6 +59,10 @@ export class ElectronCdpBridge {
     return this.#contextId;
   }
 
+  get isOpen() {
+    return this.#bridge.isOpen;
+  }
+
   send<T extends Methods>(method: T, ...params: SendParams<T>): Promise<MethodReturn<T>> {
     return this.#bridge.send(method, ...params);
   }
