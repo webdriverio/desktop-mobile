@@ -127,11 +127,15 @@ describe('triggerDeeplink', () => {
       restorePlatform();
     });
 
-    it('should throw error if appBinaryPath is missing on Windows', async () => {
+    it('should trigger the deeplink on Windows without appBinaryPath (auto-detected binary)', async () => {
       mockContext.globalOptions = {};
 
-      await expect(triggerDeeplink.call(mockContext, 'myapp://test')).rejects.toThrow(
-        'triggerDeeplink requires appBinaryPath to be configured on Windows',
+      await expect(triggerDeeplink.call(mockContext, 'myapp://test')).resolves.toBeUndefined();
+
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'rundll32.exe',
+        ['url.dll,FileProtocolHandler', expect.stringContaining('myapp://test')],
+        expect.any(Object),
       );
     });
 
