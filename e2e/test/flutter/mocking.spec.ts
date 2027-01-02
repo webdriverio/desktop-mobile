@@ -21,6 +21,19 @@ describe('browser.flutter.mock', () => {
     expect(await browser.flutter.isMockFunction('GreetingService.greet')).toBe(true);
   });
 
+  it('should record only the calls made after the mock', async () => {
+    await browser.flutter.byValueKey('increment').tap();
+    expect(await browser.flutter.byValueKey('greeting').getText()).toBe('Hello, WDIO!');
+
+    const greet = await browser.flutter.mock('GreetingService.greet');
+    await greet.update();
+    expect(greet.mock.calls).toEqual([]);
+
+    await browser.flutter.byValueKey('increment').tap();
+    await greet.update();
+    expect(greet.mock.calls).toEqual([['WDIO']]);
+  });
+
   it('should fall through to the real implementation after restore', async () => {
     await browser.flutter.byValueKey('increment').tap();
     expect(await browser.flutter.byValueKey('greeting').getText()).toBe('Hello, WDIO!');

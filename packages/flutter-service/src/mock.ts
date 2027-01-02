@@ -177,10 +177,9 @@ export async function createFlutterMock(
     return mock;
   };
 
+  // The app records calls before a target is mocked, so a new mock needs the reset too.
+  await mock.mockReset();
   store.setMock(target, mock);
-  if (existing) {
-    await mock.mockReset();
-  }
   log.debug(`[${target}] flutter mock ready`);
   return mock;
 }
