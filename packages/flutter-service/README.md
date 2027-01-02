@@ -139,7 +139,7 @@ To limit `clearMocks`, `resetMocks` or `restoreMocks` to some mocks, call `brows
 These don't work as described yet:
 
 - `devices` set in a capability is ignored; set it on the service ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)).
-- `captureBackendLogs` writes every line at `debug`, so with WebdriverIO's default `logLevel: 'info'` nothing shows. Set `logLevel: 'debug'` to see the device's logs. It also does nothing in a standalone session ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)).
+- `captureBackendLogs` does nothing in a standalone session ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)).
 - The `platform` option can't override the capability's `platformName`; set `platformName` instead ([#941](https://github.com/webdriverio/desktop-mobile/issues/941)).
 - `captureFrontendLogs`, `frontendLogLevel` and `backendLogLevel` are accepted but do nothing, and the `vmServicePort` and `vmServiceHost` options are mostly ignored; set `appium:dartVmServicePort` instead ([#941](https://github.com/webdriverio/desktop-mobile/issues/941), [#942](https://github.com/webdriverio/desktop-mobile/issues/942)).
 
@@ -183,6 +183,7 @@ expect(track.mock.calls).toHaveLength(1);
 
 Calling `mock(target)` again returns the same mock, reset: its calls and its stubbed value are cleared. Set the return value in `beforeEach`, after `mock()`, rather than in `beforeAll`.
 
+- Until you set a value, and again after a reset, the app's real function runs and the mock only records the calls.
 - You can mock only the functions the app routes through the registry, not any function in the app.
 - There's no `mockImplementation`, `mockImplementationOnce`, `withImplementation` or `mockReturnThis`, because a mock's result is sent to the app as JSON. Use `mockReturnValue`, `mockResolvedValue` or `mockRejectedValue` with values that convert to JSON. For a result that depends on the arguments, register an `execute` handler that swaps in a fake inside the app.
 - Call arguments and real return values come back as JSON. A value that doesn't convert, such as an instance of your own class, comes back as its `toString()`.

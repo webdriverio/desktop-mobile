@@ -62,8 +62,11 @@ export function forwardDeviceLogs(entries: LogEntry[]): void {
       log.error(msg);
     } else if (level === 'warn' || level === 'warning') {
       log.warn(msg);
-    } else {
+    } else if (level === 'debug' || level === 'verbose' || level === 'trace') {
       log.debug(msg);
+    } else {
+      // Appium gives every logcat and syslog line the level ALL
+      log.info(msg);
     }
   }
 }

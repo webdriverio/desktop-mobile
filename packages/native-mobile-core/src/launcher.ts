@@ -78,8 +78,8 @@ export abstract class MobileBaseLauncher<
     protected logNamespace: string,
   ) {
     // Secondary (realm) ports only — the Appium server port is @wdio/appium-service's (4723).
-    // Base at 8200 to stay clear of 4444 (WDIO), 4723 (Appium) and 8081 (Metro).
-    super({ basePort: 8200, baseNativePort: 8300 });
+    // Clear of the ports Appium's drivers pick for themselves, such as UiAutomator2's 8200-8299.
+    super({ basePort: 10100, baseNativePort: 10200 });
     this.deviceManager = new DeviceManager(options.devices ?? []);
     this.log = createLogger(logNamespace, 'launcher');
     this.log.debug(`Mobile launcher initialised (device pool: ${this.deviceManager.size})`);

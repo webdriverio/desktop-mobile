@@ -20,6 +20,7 @@ import { executeScript } from './commands/execute.js';
 import { byTextFinder, byValueKeyFinder, createFlutterElement } from './commands/finder.js';
 import {
   CUSTOM_CAPABILITY_NAME,
+  FLUTTER_CONTEXT,
   NATIVE_CONTEXT,
   SERVICE_NAME,
   VM_SERVICE_CONNECT_INTERVAL_MS,
@@ -240,7 +241,19 @@ export default class FlutterWorkerService {
       return;
     }
     const logType = this.platform === 'android' ? 'logcat' : 'syslog';
-    forwardDeviceLogs(await collectDeviceLogs(this.browser, logType));
+    const { browser } = this;
+    // The driver serves device logs only outside the FLUTTER context
+    const context = await browser.getContext();
+    if (context === FLUTTER_CONTEXT) {
+      await switchContext(browser, NATIVE_CONTEXT);
+    }
+    try {
+      forwardDeviceLogs(await collectDeviceLogs(browser, logType));
+    } finally {
+      if (context === FLUTTER_CONTEXT) {
+        await switchContext(browser, FLUTTER_CONTEXT);
+      }
+    }
   }
 
   async after(): Promise<void> {
