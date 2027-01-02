@@ -13,8 +13,7 @@ _First release of `{{ v.packageName }}`._
 ### {{ section.label }}
 
 {% for entry in section.entries -%}
-{%- comment -%}Workaround for goosewobbler/releasekit#1194; drop once a fix lands{%- endcomment -%}
-{{ entry.line | replace: "\\@wdio/*", "WDIO" | replace: "\\@wdio/", "WDIO " | replace: "\\@wdio", "WDIO" }}
+{{ entry.line }}
 {% endfor -%}
 {%- endfor -%}
 {%- assign linked = "" -%}
@@ -38,7 +37,7 @@ _First release of `{{ v.packageName }}`._
 #### {{ section.label }}
 
 {% for entry in section.entries -%}
-{{ entry.line | replace: "\\@wdio/*", "WDIO" | replace: "\\@wdio/", "WDIO " | replace: "\\@wdio", "WDIO" }}
+{{ entry.line }}
 {% endfor -%}
 {%- endfor -%}
 {%- endunless -%}
