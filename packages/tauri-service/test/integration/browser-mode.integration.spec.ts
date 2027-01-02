@@ -562,7 +562,7 @@ describe('browser mode — multiremote mocks', () => {
     expect(instance('browserB').execute).toHaveBeenCalledWith(expect.any(Function), targetPattern('gr*').source);
   });
 
-  it("should sync only an instance's mocks after it emits, and every instance's after a click", async () => {
+  it("should sync only an instance's mocks after it emits or is clicked, and every instance's after a click on the root", async () => {
     await setUp();
     const fakeA = seedMock(instance('browserA'), 'greet');
     const fakeB = seedMock(instance('browserB'), 'greet');
@@ -572,9 +572,14 @@ describe('browser mode — multiremote mocks', () => {
     expect(fakeA.update).toHaveBeenCalledOnce();
     expect(fakeB.update).not.toHaveBeenCalled();
 
-    await root.triggerCommand('click');
+    await instance('browserA').triggerCommand('click');
 
     expect(fakeA.update).toHaveBeenCalledTimes(2);
+    expect(fakeB.update).not.toHaveBeenCalled();
+
+    await root.triggerCommand('click');
+
+    expect(fakeA.update).toHaveBeenCalledTimes(3);
     expect(fakeB.update).toHaveBeenCalledOnce();
   });
 });

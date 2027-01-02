@@ -48,6 +48,24 @@ describe('Tauri mocking using Multiremote', () => {
       expect(root().tauri.isMockFunction('get_platform_info')).toBe(true);
     });
 
+    it("should sync only the clicked instance's mock after a click", async () => {
+      const [mockA, mockB] = await mockBoth();
+
+      await instance('browserA').$('#invoke-api-button').click();
+
+      expect(mockA).toHaveBeenCalledTimes(1);
+      expect(mockB).not.toHaveBeenCalled();
+    });
+
+    it("should sync every instance's mock after a click on the root", async () => {
+      const [mockA, mockB] = await mockBoth();
+
+      await root().$('#invoke-api-button').click();
+
+      expect(mockA).toHaveBeenCalledTimes(1);
+      expect(mockB).toHaveBeenCalledTimes(1);
+    });
+
     it('should throw when a mock is created on the root', async () => {
       await expect(root().tauri.mock('get_platform_info')).rejects.toThrow(/multiremote root/);
 

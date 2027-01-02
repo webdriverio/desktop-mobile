@@ -1297,6 +1297,35 @@ describe('TauriWorkerService', () => {
       expect(mockStore.getAllMocks).toHaveBeenCalledOnce();
     });
 
+    it("should sync only the clicked instance's mocks after an element command", async () => {
+      const instanceA = createMockBrowser({ sessionId: 'session-a' });
+      const instanceB = createMockBrowser({ sessionId: 'session-b' });
+      const mrBrowser = createMockBrowser({
+        isMultiremote: true,
+        instances: ['browserA', 'browserB'],
+        getInstance: (name: string) => (name === 'browserA' ? instanceA : instanceB),
+      });
+      const service = new TauriWorkerService({}, {
+        browserA: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+        browserB: { capabilities: { 'wdio:tauriServiceOptions': {} } },
+      } as unknown as TauriCapabilities);
+      await service.before({} as never, [], mrBrowser);
+      vi.mocked(mockStore.getMocks).mockClear();
+      vi.mocked(mockStore.getAllMocks).mockClear();
+
+      const click = vi
+        .mocked(instanceA.overwriteCommand)
+        .mock.calls.find(([name]) => name === 'click')?.[1] as unknown as
+        | ((original: () => Promise<unknown>) => Promise<unknown>)
+        | undefined;
+      expect(click).toBeDefined();
+      await click?.call({}, vi.fn().mockResolvedValue(undefined));
+
+      expect(mockStore.getMocks).toHaveBeenCalledExactlyOnceWith(instanceA);
+      expect(mockStore.getAllMocks).not.toHaveBeenCalled();
+      expect(mrBrowser.overwriteCommand).not.toHaveBeenCalledWith('click', expect.anything(), expect.anything());
+    });
+
     describe('on the multiremote root', () => {
       afterEach(() => {
         vi.mocked(executeWithElementRefs).mockReset().mockResolvedValue(undefined);
