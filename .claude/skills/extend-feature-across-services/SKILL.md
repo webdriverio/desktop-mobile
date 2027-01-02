@@ -122,7 +122,7 @@ For each service:
 - [ ] Unit tests, including one for a single multiremote instance if the change holds state
 - [ ] An E2E test that fails without the change. "Doesn't throw" isn't enough: assert the effect in the app
 - [ ] Docs: the service's `docs/` folder, or its README if it has none. No feature is listed as supported without a test that shows it
-- [ ] For an upstream block, a test that asserts today's broken behaviour, so it fails when the fix arrives, and an open issue
+- [ ] For an upstream block, an open issue and a test that notices the fix ([file-upstream-gap](../file-upstream-gap/SKILL.md))
 
 Across the change:
 

@@ -37,7 +37,7 @@ The Electron Builder, Electron Forge and Tauri deep-link tests need the app's pr
 
 ## Debugging
 
-Suites that call `wdio run` directly, such as Dioxus, Electrobun and the mobile suites, take WebdriverIO's CLI flags:
+Every suite except `:standalone` takes WebdriverIO's CLI flags:
 
 ```bash
 pnpm --filter @repo/e2e test:e2e:dioxus --spec test/dioxus/api.spec.ts --logLevel debug

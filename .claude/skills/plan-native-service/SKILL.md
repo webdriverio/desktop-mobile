@@ -55,7 +55,7 @@ Build a throwaway app and scripts in `/spike/`, which is gitignored. Answer each
 
 Mark anything you couldn't run **unconfirmed**, and make it an early step of the build.
 
-When something doesn't work, find the cause before you call it blocked. Search the framework's issues, open and closed, as a closed one often explains today's behaviour.
+When something doesn't work, find the cause before you call it blocked. Search the framework's issues, open and closed, as a closed one often explains today's behaviour. [file-upstream-gap](../file-upstream-gap/SKILL.md) covers how to prove it.
 
 ## 4. Decide on every feature
 
@@ -103,7 +103,7 @@ Draft one tracking issue with these parts. A design that's too long for it goes 
 2. **Features:** the table from step 4.
 3. **PRs:** a checklist, in order. Every "Build" row is in one of them.
 4. **Spike findings:** what you ran, what it showed, and what's still unconfirmed.
-5. **Blocked by upstream:** each gap with its cause and the framework's issue. If it has none, draft one. Put three or more related gaps in one upstream issue, about what a test tool needs from the framework, and link the existing issues from it.
+5. **Blocked by upstream:** each gap with its cause and the framework's issue. If it has none, draft one with the [file-upstream-gap skill](../file-upstream-gap/SKILL.md).
 
 Show the user the draft, with the decisions that are theirs:
 

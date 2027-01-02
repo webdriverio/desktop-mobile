@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import pLimit from 'p-limit';
 import { createEnvironmentContext, type EnvironmentContext } from '../config/envSchema.js';
 import { StatusBar, type TestResult, TestStatusTracker } from '../lib/statusBar.js';
-import { execWdio, formatDuration, getE2EAppDirName, getLogDirName } from '../lib/utils.js';
+import { execWdio, formatDuration, getE2EAppDirName, getLogDirName, quoteShellArg } from '../lib/utils.js';
 import BuildManager from './build-apps.js';
 
 /**
@@ -283,10 +283,14 @@ async function runTest(
 
       result = lastResult;
     } else {
-      result = await execWdio('wdio run wdio.conf.ts', testEnv, {
-        cwd: process.cwd(),
-        timeout: 300000, // 5 minutes
-      });
+      result = await execWdio(
+        ['wdio run wdio.conf.ts', ...process.argv.slice(2).map(quoteShellArg)].join(' '),
+        testEnv,
+        {
+          cwd: process.cwd(),
+          timeout: 300000, // 5 minutes
+        },
+      );
     }
 
     const duration = Date.now() - startTime;
