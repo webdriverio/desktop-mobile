@@ -1,0 +1,65 @@
+name: Upstream Fixes
+
+# Opens an issue when an upstream issue that one of our workarounds or blocked issues mentions has closed.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-fixes
+
+jobs:
+  check:
+    name: Check
+    if: github.repository == 'webdriverio/desktop-mobile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: 👷 Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 🛠️ Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: 🔍 Report newly closed upstream issues
+        shell: bash
+        run: |
+          set -euo pipefail
+          title='Upstream fixes to check'
+          report=$(node scripts/check-upstream-fixes.ts --workarounds-only)
+
+          last=$(gh issue list --repo "$REPO" --state all --app github-actions --search "in:title \"$title\" sort:created-desc" \
+            --json number,state,title,body | jq --arg t "$title" '[.[] | select(.title == $t)][0] // {}')
+          refs() { grep -oE '^- [^ ]+' | sort -u || true; }
+          # Closing the issue acknowledges everything it lists, so only a ref it doesn't have opens another.
+          new=$(comm -23 <(refs <<<"$report") <(jq -r '.body // ""' <<<"$last" | refs))
+          if [ -z "$new" ]; then
+            echo 'Nothing new.'
+            exit 0
+          fi
+
+          body="These upstream issues have closed, and a workaround or a \`status:blocked\` issue here mentions them. Closed doesn't always mean fixed for us: follow step 5 of the [file-upstream-gap skill](https://github.com/$REPO/blob/main/.claude/skills/file-upstream-gap/SKILL.md#5-check-for-a-fix) for each.
+
+          Close this issue once they're dealt with. The weekly check only opens another when something else closes.
+
+          $report"
+          if [ "$(jq -r '.state // ""' <<<"$last")" = OPEN ]; then
+            number=$(jq -r .number <<<"$last")
+            gh issue edit "$number" --repo "$REPO" --body "$body"
+            gh issue comment "$number" --repo "$REPO" --body "Also closed since the last check:
+
+          $new"
+          else
+            gh issue create --repo "$REPO" --title "$title" --label area:dependencies --body "$body"
+          fi
